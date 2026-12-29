@@ -271,14 +271,14 @@ No demo scenario text, file selection or PDF dataset was changed by this UI upda
 
 ## Prerequisites
 
-- Node.js 20+.
+- Node.js 24 LTS (the same major as CI and the production container).
 - FastAPI backend; see the [root README](../README.md).
 
 ## Quick start
 
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev          # http://localhost:3000
 ```
 
