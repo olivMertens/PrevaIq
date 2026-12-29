@@ -115,6 +115,8 @@ task/Blob contract and the separate simulation flow.
 
 ## Quick start
 
+Use Python 3.12 and Node.js 24 LTS.
+
 ```bash
 git clone https://github.com/olivMertens/PrevaIq.git && cd PrevaIq
 cp .env.example .env              # set Content Understanding and Azure OpenAI values
