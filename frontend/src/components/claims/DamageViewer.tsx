@@ -6,12 +6,15 @@ import type { DamageArea, MediaItem } from '@/lib/api';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatAmount, type CurrencyCode } from '@/lib/currency';
 import { useReferenceCurrency } from '@/lib/CurrencyProvider';
-import { damageDescription, damageLocation, vehiclePart } from '@/lib/damageDisplay';
+import { damageLocation, damageSummary, vehiclePart } from '@/lib/damageDisplay';
+import RepairLines from './RepairLines';
 
 interface DamageViewerProps {
   damageAreas: DamageArea[];
   totalEstimate: number;
   currency?: CurrencyCode;
+  /** VAT rate of the repair cost reference, when the zones were priced with it. */
+  vatRate?: number;
   onDamageSelect?: (damage: DamageArea) => void;
   selectedDamageId?: string;
   images: MediaItem[];
@@ -47,17 +50,21 @@ const severityConfig = {
 
 interface DamageCardProps {
   currency: CurrencyCode;
+  vatRate: number;
   damage: DamageArea;
+  zoneLabel: (areaId: string) => string;
   isSelected: boolean;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onOpenSource?: () => void;
-  t: (key: string) => string;
+  t: (key: string, values?: Record<string, string | number>) => string;
 }
 
 const DamageCard: React.FC<DamageCardProps> = ({
   currency,
+  vatRate,
   damage,
+  zoneLabel,
   isSelected,
   isExpanded,
   onToggleExpand,
@@ -66,7 +73,15 @@ const DamageCard: React.FC<DamageCardProps> = ({
 }) => {
   const config = severityConfig[damage.severity];
   const locale = useLocale();
-  const cost = formatAmount(damage.estimated_cost, currency, locale, { maximumFractionDigits: 0 });
+  const lines = damage.repair_lines ?? [];
+  const includedParts = damage.included_parts ?? [];
+  const includedIn = damage.included_in ?? [];
+  const notPriced = damage.priced === false;
+  const cost = notPriced
+    ? t('zoneEstimate.notPriced')
+    : !damage.estimated_cost && includedIn.length > 0
+      ? t('zoneEstimate.included')
+      : formatAmount(damage.estimated_cost, currency, locale, { maximumFractionDigits: 0 });
 
   return (
     <div
@@ -110,7 +125,21 @@ const DamageCard: React.FC<DamageCardProps> = ({
       {/* Expanded Details */}
       {isExpanded && (
         <div className="px-4 pb-4 pt-0 border-t border-gray-100">
-          <p className="text-gray-600 text-sm mt-3">{damageDescription(damage.description, t)}</p>
+          <p className="text-gray-600 text-sm mt-3">{damageSummary(damage, t)}</p>
+
+          {lines.length > 0 && (
+            <div className="mt-3">
+              <h5 className="text-xs font-medium uppercase tracking-wider text-gray-500">{t('zoneEstimate.repairLines')}</h5>
+              <RepairLines lines={lines} currency={currency} vatRate={vatRate} />
+            </div>
+          )}
+          {includedParts.length > 0 && (
+            <p className="mt-2 text-xs text-gray-500">
+              {includedParts.map(part => t(`repairParts.${part}`)).join(', ')} ·{' '}
+              {t('zoneEstimate.includedIn', { zones: includedIn.map(zoneLabel).join(', ') })}
+            </p>
+          )}
+          {notPriced && <p className="mt-2 text-xs text-amber-700">{t('zoneEstimate.notPricedHint')}</p>}
 
           {/* Source Media Link */}
           {onOpenSource && (
@@ -229,6 +258,7 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
   damageAreas,
   totalEstimate,
   currency: explicitCurrency,
+  vatRate = 0,
   images,
   onOpenImage,
   onDamageSelect,
@@ -247,6 +277,10 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
   };
 
   const severityOrder = { total_loss: 0, severe: 1, moderate: 2, minor: 3 };
+  const zoneLabel = (areaId: string) => {
+    const zone = damageAreas.find(area => area.area_id === areaId);
+    return zone ? damageLocation(zone.location, t) : areaId;
+  };
 
   const sortedDamageAreas = [...damageAreas].sort((a, b) => {
     if (sortBy === 'severity') {
@@ -354,6 +388,8 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
               return (
                 <DamageCard
                   currency={currency}
+                  vatRate={vatRate}
+                  zoneLabel={zoneLabel}
                   key={damage.area_id}
                   damage={damage}
                   isSelected={damage.area_id === (selectedDamageId ?? expandedId)}

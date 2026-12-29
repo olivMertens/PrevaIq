@@ -57,6 +57,7 @@ export const DOMMAGES_FIELDS = new Set([
   'MesuresConservatoires', 'NombreItemsEndommages', 'FranchiseApplicable',
   'TiersImplique', 'NiveauUrgence', 'StatutTabac', 'NiveauRisque',
   'OverallDamageSeverity', 'DamageAreas', 'ConstatAmiable', 'Vehicule',
+  'VehicleMake', 'VehicleModel', 'VehicleYear', 'EstimateTotal', 'Deductible',
 ]);
 
 // Get translated label for a field name (t = useTranslations('claims') from caller)

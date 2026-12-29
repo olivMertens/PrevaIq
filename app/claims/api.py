@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-import re
 from datetime import datetime, UTC
 from typing import Any, Dict, List, Optional
 
@@ -39,6 +38,7 @@ from ..multimodal import (
 from ..multimodal.aggregator import aggregate_claim_results
 from ..storage import load_application, load_cu_result
 from .habitation_analyzer import HabitationClaimsAnalyzer, AlertLevel
+from .repair_costs import estimate_for_application, estimate_repair_costs
 import json
 from pathlib import Path
 
@@ -68,62 +68,6 @@ _DAMAGE_AREA_KEYS = (
     "detected_damage",
     "detected_damages",
 )
-
-
-def _humanize_filename(filename: str) -> str:
-    stem = Path(filename).stem
-    for prefix in ("crash_", "accident_", "sinistre_", "photo_", "image_"):
-        if stem.lower().startswith(prefix):
-            stem = stem[len(prefix):]
-            break
-    return re.sub(r"[_-]+", " ", stem).strip()
-
-
-def _damage_area_from_evidence_file(filename: str, claim_id: str, index: int) -> Optional[dict]:
-    ext = Path(filename).suffix.lower()
-    if ext not in {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif", ".mp4", ".mov", ".avi", ".mkv"}:
-        return None
-
-    label = _humanize_filename(filename)
-    normalized = label.lower()
-    if not re.search(
-        r"dommage|crash|accident|choc|enfonc|fissur|rayur|cass|bris|porti[eè]re|pare.?chocs|aile|capot|coffre|phare|feu|vitr",
-        normalized,
-    ):
-        return None
-
-    location = "Zone endommagée"
-    location_patterns = [
-        (r"porti[eè]re|door", "Portière"),
-        (r"pare.?chocs|bumper", "Pare-chocs"),
-        (r"aile|fender", "Aile"),
-        (r"capot|hood", "Capot"),
-        (r"coffre|trunk", "Coffre"),
-        (r"phare|feu", "Optique"),
-        (r"pare.?brise|vitr", "Vitrage"),
-    ]
-    for pattern, candidate in location_patterns:
-        if re.search(pattern, normalized):
-            location = candidate
-            break
-
-    severity = "moderate"
-    if re.search(r"cass|bris|fissur|grave|important|total", normalized):
-        severity = "severe"
-    elif re.search(r"rayur|leger|l[eé]ger", normalized):
-        severity = "minor"
-
-    return {
-        "area_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}-evidence-{index}-{filename}")),
-        "location": location,
-        "severity": severity,
-        "from_filename": True,
-        "confidence": None,
-        "estimated_cost": 0.0,
-        "description": label or f"Dommage visible dans {filename}",
-        "bounding_box": None,
-        "source_media_id": None,
-    }
 
 
 def _damage_confidence(value: Any) -> Optional[float]:
@@ -174,16 +118,22 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
 
     components = raw_dict.get("components")
     if isinstance(components, list):
-        component_text = ", ".join(str(c) for c in components if c)
+        component_list = [str(c) for c in components if c]
     else:
-        component_text = str(components or "").strip()
-    damage_types = raw_dict.get("damageTypes")
+        component_list = [str(components).strip()] if components else []
+    component_text = ", ".join(component_list)
+    damage_types = raw_dict.get("damageTypes") or raw_dict.get("damage_types")
+    damage_type_list = (
+        [str(t) for t in damage_types if t]
+        if isinstance(damage_types, list)
+        else [str(raw_dict.get("damage_type") or raw_dict.get("damageType") or "").strip()]
+    )
+    damage_type_list = [t for t in damage_type_list if t]
     damage_type = (
-        raw_dict.get("damage_type") or raw_dict.get("damageType")
-        or (", ".join(str(t) for t in damage_types if t) if isinstance(damage_types, list) else None)
-        or raw_dict.get("type") or raw_dict.get("nature")
+        ", ".join(damage_type_list) or raw_dict.get("type") or raw_dict.get("nature")
     )
     repair = raw_dict.get("repair_method") or raw_dict.get("recommended_repair") or raw_dict.get("reparation")
+    parts = raw_dict.get("parts")
     description = (
         raw_dict.get("description")
         or raw_dict.get("details")
@@ -207,6 +157,10 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
         "description": str(description),
         "bounding_box": raw_dict.get("bounding_box"),
         "source_media_id": raw_dict.get("source_media_id"),
+        "parts": [str(part) for part in parts if part] if isinstance(parts, list) else [],
+        "components": component_list,
+        "damage_types": damage_type_list,
+        "repair_method": str(repair) if repair else None,
     }
 
 
@@ -303,13 +257,61 @@ def _extract_damage_areas_from_metadata(app_metadata, claim_id: str) -> list[dic
             covered.add(location)
             damage_areas.append(area)
 
-    if not damage_areas:
-        for file_index, stored_file in enumerate(app_metadata.files or []):
-            area = _damage_area_from_evidence_file(stored_file.filename, claim_id, file_index)
-            if area:
-                damage_areas.append(area)
-
     return damage_areas
+
+
+AUTOMOTIVE_PERSONA = "automotive_claims"
+
+
+def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
+    """Price the assessment's damage areas with the repair cost reference.
+
+    Every displayed amount of a motor claim then comes from the same estimate: each zone's
+    cost, the total damage and the recommended payout (net of the deductible). Areas whose
+    parts are priced in another zone show them as included rather than counting them twice.
+    """
+    areas = [area for area in assessment.get("damage_areas") or [] if isinstance(area, dict)]
+    if not areas:
+        return
+    estimate = estimate_for_application(app_metadata, areas)
+    if not any(zone["priced"] for zone in estimate["zones"]):
+        return
+    zones = {zone["area_id"]: zone for zone in estimate["zones"]}
+    for area in areas:
+        zone = zones.get(str(area.get("area_id")))
+        if not zone:
+            continue
+        area.update(
+            estimated_cost=zone["total"],
+            priced=zone["priced"],
+            repair_lines=zone["lines"],
+            included_parts=zone["included_parts"],
+            included_in=zone["included_in"],
+        )
+    totals = estimate["totals"]
+    settlement = estimate["settlement"]
+    deductible = settlement["deductible"]
+    amounts = [totals["total"]]
+    if estimate["quote"]:
+        amounts.append(estimate["quote"]["amount"])
+    payout = dict(assessment.get("payout_recommendation") or {})
+    payout.update(
+        recommended_amount=settlement["net"],
+        min_amount=round(max(min(amounts) - deductible, 0.0), 2),
+        max_amount=round(max(max(amounts) - deductible, 0.0), 2),
+        breakdown={
+            "parts": totals["parts"],
+            "labour": totals["labour"],
+            "paint": totals["paint"],
+            "ingredients": totals["ingredients"],
+            "fees": totals["fees"],
+            "vat": totals["vat"],
+            "deductible": deductible,
+        },
+    )
+    assessment["payout_recommendation"] = payout
+    assessment["total_estimated_damage"] = totals["total"]
+    assessment["repair_estimate"] = estimate
 
 
 def _get_assessment_from_files(claim_id: str) -> Optional[dict]:
@@ -775,11 +777,18 @@ class DamageAreaItem(BaseModel):
     location: str
     severity: str  # minor, moderate, severe, total_loss
     confidence: Optional[float] = None
-    from_filename: bool = False
     estimated_cost: float = 0.0
     description: str = ""
     bounding_box: Optional[dict] = None
     source_media_id: Optional[str] = None
+    parts: List[str] = []
+    damage_types: List[str] = []
+    repair_method: Optional[str] = None
+    # Repair cost reference: priced lines of the zone, and parts priced in another zone.
+    priced: Optional[bool] = None
+    repair_lines: List[dict] = []
+    included_parts: List[str] = []
+    included_in: List[str] = []
 
 
 class LiabilityAssessmentResponse(BaseModel):
@@ -828,6 +837,7 @@ class ClaimAssessmentResponse(BaseModel):
     fraud_indicators: List[FraudIndicatorItem] = []
     policy_citations: List[PolicyCitationItem] = []
     payout_recommendation: PayoutRecommendationResponse
+    repair_estimate: Optional[dict] = None
     adjuster_decision: Optional[dict] = None
     created_at: str = ""
     updated_at: Optional[str] = None
@@ -1145,12 +1155,13 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     
     Falls back to file-based storage if database has no data (backward compatibility).
     """
-    claim_id = _canonical_claim_id(claim_id)
+    settings = load_settings()
+    app_metadata = load_application(settings.app.storage_root, claim_id)
+    claim_id = app_metadata.id if app_metadata else claim_id
     assessment_data = None
     
     # Try database first (if available)
     try:
-        settings = load_settings()
         repository = ClaimsMediaRepository(settings)
         assessment_data = await repository.get_claim_assessment(claim_id)
     except Exception as db_error:
@@ -1163,6 +1174,12 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     
     if not assessment_data:
         raise HTTPException(status_code=404, detail="Assessment not found")
+
+    if app_metadata and app_metadata.persona == AUTOMOTIVE_PERSONA:
+        try:
+            _apply_repair_estimate(assessment_data, app_metadata)
+        except Exception as error:
+            logger.warning("Repair cost reference failed for %s: %s", claim_id, error)
     
     try:
         # Build damage areas
@@ -1174,11 +1191,17 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
                     location=area.get("location", "unknown"),
                     severity=area.get("severity", "moderate"),
                     confidence=_damage_confidence(area.get("confidence")),
-                    from_filename=area.get("from_filename", False),
                     estimated_cost=area.get("estimated_cost", 0.0),
                     description=area.get("description") or "",
                     bounding_box=area.get("bounding_box"),
                     source_media_id=area.get("source_media_id"),
+                    parts=area.get("parts") or [],
+                    damage_types=area.get("damage_types") or [],
+                    repair_method=area.get("repair_method"),
+                    priced=area.get("priced"),
+                    repair_lines=area.get("repair_lines") or [],
+                    included_parts=area.get("included_parts") or [],
+                    included_in=area.get("included_in") or [],
                 ))
         
         # Build liability
@@ -1234,6 +1257,7 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
             fraud_indicators=fraud_indicators,
             policy_citations=policy_citations,
             payout_recommendation=payout,
+            repair_estimate=assessment_data.get("repair_estimate"),
             adjuster_decision=assessment_data.get("adjuster_decision"),
             created_at=assessment_data.get("created_at", ""),
             updated_at=assessment_data.get("updated_at"),
@@ -1241,6 +1265,71 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     except Exception as e:
         logger.error(f"Failed to build assessment response: {e}")
         raise HTTPException(status_code=500, detail="Failed to retrieve assessment")
+
+
+class RepairEstimateArea(BaseModel):
+    """A damaged zone to price."""
+    area_id: Optional[str] = None
+    location: str = Field(..., description="Zone code (front_left, rear, hood...) or part code")
+    severity: str = "moderate"
+    parts: List[str] = Field(default_factory=list, description="Damaged part codes")
+    damage_types: List[str] = Field(default_factory=list)
+    repair_method: Optional[str] = None
+
+
+class RepairEstimateRequest(BaseModel):
+    """Inputs of a standalone repair cost reference estimate."""
+    make: str = ""
+    model: str = ""
+    year: Optional[int] = None
+    country: str = Field("FR", description="FR (EUR) or CH (CHF)")
+    areas: List[RepairEstimateArea]
+    deductible: Optional[float] = None
+    quote_total: Optional[float] = None
+    airbag_deployed: bool = False
+    seed: str = Field("", description="Stable key, such as a claim id, for per-claim variation")
+
+
+def repair_estimate_for_claim(claim_id: str) -> Optional[dict]:
+    """Repair cost reference of a stored motor claim, or None when it is not one."""
+    settings = load_settings()
+    app_metadata = load_application(settings.app.storage_root, claim_id)
+    if not app_metadata or app_metadata.persona != AUTOMOTIVE_PERSONA:
+        return None
+    areas = _extract_damage_areas_from_metadata(app_metadata, app_metadata.id)
+    estimate = estimate_for_application(app_metadata, areas)
+    estimate["claim_id"] = app_metadata.id
+    return estimate
+
+
+@router.get("/{claim_id}/repair-estimate")
+async def get_repair_estimate(claim_id: str) -> dict:
+    """Simulated repair cost reference of a motor claim's damage zones.
+
+    Prices are invented but coherent with the vehicle's make (tier), age (brand dealer or
+    approved body shop) and market (France EUR, Switzerland CHF): replaced and repaired
+    parts, labour levels T1-T3, paint, related costs, VAT, quote check and deductible.
+    """
+    estimate = repair_estimate_for_claim(claim_id)
+    if estimate is None:
+        raise HTTPException(status_code=404, detail="Motor claim not found")
+    return estimate
+
+
+@router.post("/repair-estimate")
+async def create_repair_estimate(request: RepairEstimateRequest) -> dict:
+    """Price damage zones without a stored claim (same reference as the claim view)."""
+    return estimate_repair_costs(
+        make=request.make,
+        model=request.model,
+        year=request.year,
+        areas=[area.model_dump() for area in request.areas],
+        country=request.country.upper(),
+        seed=request.seed,
+        deductible=request.deductible,
+        quote_total=request.quote_total,
+        airbag_deployed=request.airbag_deployed,
+    )
 
 
 @router.put("/{claim_id}/assessment/decision")

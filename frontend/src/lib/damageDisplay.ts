@@ -38,13 +38,23 @@ export function damageLocation(location: string, t: Translate) {
   return part ? t(`vehicleParts.${part}`) : location.replaceAll('_', ' ');
 }
 
-export function damageDescription(description: string, t: Translate) {
-  // The assessment joins damage type, components and repair method with " - ".
-  // Only translate complete terms, never substrings of source prose (e.g. "accident").
-  return description.split(/(\s+[-–—]\s+|,\s*|\s*[+/]\s*)/).map(fragment => {
-    const key = code(fragment);
-    if (Object.hasOwn(terms, key)) return t(`terms.${terms[key]}`);
-    const part = vehiclePart(fragment);
-    return part ? t(`vehicleParts.${part}`) : fragment;
-  }).join('');
+export interface DamageCodes {
+  description: string;
+  damage_types?: string[];
+  repair_method?: string | null;
+}
+
+function term(value: string, t: Translate) {
+  const key = code(value);
+  return Object.hasOwn(terms, key) ? t(`terms.${terms[key]}`) : undefined;
+}
+
+/**
+ * Damage types and repair method of an area, in the UI language. The analysis prose is
+ * written in the model's language, so it is shown only for an area without known codes.
+ */
+export function damageSummary(area: DamageCodes, t: Translate) {
+  const types = (area.damage_types ?? []).map(value => term(value, t)).filter(Boolean);
+  const repair = area.repair_method ? term(area.repair_method, t) : undefined;
+  return [types.join(', '), repair].filter(Boolean).join(' · ') || area.description;
 }

@@ -226,7 +226,112 @@
       "repair": "Reparatur",
       "replace": "Austausch"
     },
-    "assessmentNote": "Links und rechts gelten vom Fahrersitz aus. Vergleichen Sie die Schäden mit den Fotos und der Meldung. Die Schätzungen sind vorläufig."
+    "assessmentNote": "Links und rechts gelten vom Fahrersitz aus. Vergleichen Sie die Schäden mit den Fotos und der Meldung. Die Beträge stammen aus der simulierten Referenzkalkulation.",
+    "repairParts": {
+      "front_bumper": "Vorderer Stoßfänger",
+      "rear_bumper": "Hinterer Stoßfänger",
+      "grille": "Kühlergrill",
+      "hood": "Motorhaube",
+      "trunk_lid": "Heckklappe",
+      "roof": "Dach",
+      "windshield": "Windschutzscheibe",
+      "rear_window": "Heckscheibe",
+      "rear_panel": "Heckabschlussblech",
+      "front_crossmember": "Schlossträger",
+      "radiator": "Kühler",
+      "airbag": "Airbag",
+      "headlight_left": "Scheinwerfer links",
+      "headlight_right": "Scheinwerfer rechts",
+      "tail_light_left": "Rückleuchte links",
+      "tail_light_right": "Rückleuchte rechts",
+      "front_fender_left": "Kotflügel vorne links",
+      "front_fender_right": "Kotflügel vorne rechts",
+      "front_door_left": "Tür vorne links",
+      "front_door_right": "Tür vorne rechts",
+      "rear_door_left": "Tür hinten links",
+      "rear_door_right": "Tür hinten rechts",
+      "rear_quarter_left": "Seitenteil hinten links",
+      "rear_quarter_right": "Seitenteil hinten rechts",
+      "mirror_left": "Außenspiegel links",
+      "mirror_right": "Außenspiegel rechts",
+      "side_window_left": "Seitenscheibe links",
+      "side_window_right": "Seitenscheibe rechts",
+      "rocker_panel_left": "Schweller links",
+      "rocker_panel_right": "Schweller rechts",
+      "wheel_front_left": "Rad vorne links",
+      "wheel_front_right": "Rad vorne rechts",
+      "wheel_rear_left": "Rad hinten links",
+      "wheel_rear_right": "Rad hinten rechts"
+    },
+    "zoneEstimate": {
+      "repairLines": "Kalkulation der Zone",
+      "includedIn": "Bereits kalkuliert mit: {zones}",
+      "included": "Enthalten",
+      "notPriced": "Nicht kalkuliert",
+      "notPricedHint": "Lage zu ungenau für eine Kalkulation."
+    },
+    "estimate": {
+      "title": "Referenzkalkulation",
+      "simulatedBadge": "Simuliert",
+      "intro": "Erfundene, aber stimmige Preise: Teilepreise nach Markensegment, Stundensätze T1 bis T3 der Werkstatt, Lackierung, Lackmaterial und MwSt. {vat}. Derselbe Schaden ergibt immer dieselbe Kalkulation.",
+      "vehicle": "Fahrzeug",
+      "vehicleUnknown": "Marke nicht gelesen: Volumensegment",
+      "yearUnknown": "Baujahr unbekannt",
+      "tier": {
+        "economy": "Einstiegssegment",
+        "generalist": "Volumensegment",
+        "premium": "Premiumsegment",
+        "luxury": "Luxussegment"
+      },
+      "garage": {
+        "dealer": "Markenhändler",
+        "approved": "Partnerwerkstatt"
+      },
+      "rates": "Stundensätze netto: T1 {t1} · T2 {t2} · T3 {t3} · Lackierung {paint} · Lackmaterial {ingredients}/h",
+      "labourLevel": {
+        "T1": "T1 Aus- und Einbau",
+        "T2": "T2 Karosseriearbeit",
+        "T3": "T3 Struktur"
+      },
+      "lineLabour": "{hours} h {level}",
+      "linePaint": "Lackierung {hours} h",
+      "parts": "Ersatzteile",
+      "labour": "Arbeitslohn",
+      "paint": "Lackierung",
+      "ingredients": "Lackmaterial",
+      "fees": "Nebenkosten",
+      "exclVat": "Summe netto",
+      "vat": "MwSt. ({rate})",
+      "total": "Summe brutto",
+      "deductible": "Selbstbehalt",
+      "deductibleUnknown": "Kein Selbstbehalt im Dossier gefunden",
+      "net": "Nettoentschädigung",
+      "feeCodes": {
+        "towing": "Abschleppen",
+        "adas_calibration": "Kalibrierung der Fahrerassistenzsysteme (ADAS)",
+        "geometry": "Achsvermessung",
+        "air_conditioning": "Klimaanlage befüllen"
+      },
+      "workload": "{labour} h Arbeitslohn, {paint} h Lackierung · geschätzter Ausfall {days} Tage",
+      "quote": "Werkstattangebot {amount}: {variance} Abweichung zur Referenz",
+      "quoteStatus": {
+        "aligned": "Angebot stimmig: Grundlage der Entschädigung",
+        "justification_required": "Abweichung begründen lassen: Positionen anfordern",
+        "independent_appraisal": "Große Abweichung: unabhängiges Gutachten"
+      },
+      "noQuote": "Kein Werkstattangebot im Dossier: Die Referenz ist die Grundlage.",
+      "basis": {
+        "reference": "Grundlage: Referenzkalkulation",
+        "quote": "Grundlage: Werkstattangebot"
+      },
+      "totalLoss": "Geschätzter Fahrzeugwert {value} · Reparatur bei {ratio} davon",
+      "totalLossStatus": {
+        "repairable": "Reparabel",
+        "review": "Prüfen: nahe am Fahrzeugwert",
+        "economic_total_loss": "Wirtschaftlicher Totalschaden"
+      },
+      "unpriced": "{count, plural, one {# Zone nicht kalkuliert} other {# Zonen nicht kalkuliert}}: Lage zu ungenau"
+    }
   },
   "labs": {
     "noAbnormalResults": "Keine abnormalen Laborergebnisse gefunden.",
@@ -1112,7 +1217,12 @@
       "OverallDamageSeverity": "Gesamtschadensschwere",
       "DamageAreas": "Beschädigte Gebiete",
       "ConstatAmiable": "Unfallbericht",
-      "Vehicule": "Fahrzeug"
+      "Vehicule": "Fahrzeug",
+      "VehicleMake": "Fahrzeugmarke",
+      "VehicleModel": "Fahrzeugmodell",
+      "VehicleYear": "Jahr der Erstzulassung",
+      "EstimateTotal": "Summe des Werkstattangebots",
+      "Deductible": "Selbstbehalt"
     },
     "formatLabels": {
       "refDossier": "Aktenzeichen",
@@ -2395,7 +2505,7 @@
     "fraudIndicatorsDetected": "{count} potenzielle(r) Betrugsindikator(e).",
     "estimatedCost": "Geschätzte Kosten",
     "keyframesLabel": "Schlüsselrahmen",
-    "recommendedLabel": "Empfohlen",
+    "recommendedAmount": "Empfohlen: <strong>{amount}</strong>",
     "sentiment": {
       "viewMore": "{count, plural, =1 {1 weitere Empfehlung anzeigen} other {# weitere Empfehlungen anzeigen}}"
     },
@@ -2418,12 +2528,6 @@
         "general": "Allgemein",
         "damage": "Schäden",
         "estimate": "Kostenvoranschlag"
-      },
-      "description": {
-        "noPoliceReport": "Kein Polizeibericht oder Unfallbericht",
-        "hitAndRun": "für einen Hit-and-Run auf einer öffentlichen Straße",
-        "noWitness": "Keine Informationen von Dritten oder Zeugen",
-        "urgentLanguage": "Dringende und emotionale Sprache in der Kommunikation"
       }
     },
     "analysisFailed": "KI-Analyse fehlgeschlagen",
@@ -3276,15 +3380,15 @@
           },
           {
             "title": "3. Multimodale KI-Verarbeitung",
-            "detail": "① Extraktion → liest die beiden E-Mail-PDFs\n② Multimodale Analyse → prüft das separat hochgeladene Schadensfoto\n③ Scrollen Sie in der Kfz-Übersicht bis zur Fahrzeugskizze. Öffnen Sie einen Bereich und vergleichen Sie die vorgeschlagene Reparatur mit Foto und Meldung. Links und rechts gelten vom Fahrersitz aus.\n\nDie in den E-Mails erwähnten Anhänge sind nicht in den PDFs eingebettet. Die Anfrage zur Schulversicherung ist vom Kfz-Schaden getrennt."
+            "detail": "① Extraktion → liest die beiden E-Mail-PDFs\n② Multimodale Analyse → prüft das separat hochgeladene Schadensfoto\n③ Scrollen Sie in der Kfz-Übersicht bis zur Fahrzeugskizze. Öffnen Sie einen Bereich und vergleichen Sie die vorgeschlagene Reparatur und ihre bewerteten Teile mit Foto und Meldung. Links und rechts gelten vom Fahrersitz aus.\n\nDie in den E-Mails erwähnten Anhänge sind nicht in den PDFs eingebettet. Die Anfrage zur Schulversicherung ist vom Kfz-Schaden getrennt."
           },
           {
             "title": "4. Ergebnisse und Haftung",
-            "detail": "• Haftung → anhand des unterschriebenen Unfallberichts und der Umstände zu klären\n• Reparaturen → vorläufige fotospezifische Schätzung, sachverständig zu prüfen\n• IRSA → Anwendbarkeit prüfen; keine automatische Haftungsaufteilung ohne belegte Gegenpartei\n• Betrugsindikatoren → Meldung und Foto vergleichen; fehlende Belege beweisen keinen Betrug"
+            "detail": "• Haftung → anhand des unterschriebenen Unfallberichts und der Umstände zu klären\n• Reparaturen → simulierte Referenzkalkulation der beschädigten Teile (Teile, Arbeit, Lackierung, MwSt., Selbstbehalt). Ohne Fahrzeugdaten gelten Sätze für Volumenmarken; sachverständig zu prüfen\n• IRSA → Anwendbarkeit prüfen; keine automatische Haftungsaufteilung ohne belegte Gegenpartei\n• Betrugsindikatoren → Meldung und Foto vergleichen; fehlende Belege beweisen keinen Betrug"
           },
           {
             "title": "5. Stellen Sie IQ - Auto-Fragen",
-            "detail": "Vorgeschlagene Fragen:\n\n→ \"Gibt es hier den umfassenden Selbstbehalt?\"\n→ \"Ist das Fahrzeug wirtschaftlich reparierbar?\"\n→ \"Was ist das Rückforderungsverfahren gegen den Dritten?\""
+            "detail": "Vorgeschlagene Fragen:\n\n→ \"Gibt es hier den umfassenden Selbstbehalt?\"\n→ \"Wie wird die Reparaturkalkulation berechnet?\"\n→ \"Ist das Fahrzeug wirtschaftlich reparierbar?\"\n→ \"Was ist das Rückforderungsverfahren gegen den Dritten?\""
           },
           {
             "title": "6. Autoforderungsentscheidung",

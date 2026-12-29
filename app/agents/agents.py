@@ -44,6 +44,7 @@ from .tools import (
     get_communications,
     get_document_sentiment,
     get_damage_areas_multimodal,
+    get_repair_estimate,
     get_page_reference,
     analyze_image_fraud,
 )
@@ -241,6 +242,7 @@ CHAT_AGENT_INSTRUCTIONS = """Tu es un assistant expert en assurance pour {brand}
 **Outils disponibles — Analyse multimodal (Auto/Habitation)** :
 15. `get_damage_areas_multimodal` — Zones de dommage avec images
 16. `analyze_image_fraud` — Analyse d'authenticité des photos et cohérence avec la déclaration
+17. `get_repair_estimate` — Chiffrage de référence d'un sinistre auto (pièces, main-d'œuvre T1-T3, peinture, TVA, frais annexes, contrôle du devis, franchise, VEI). Tarifs simulés mais cohérents : le préciser
 
 **Règles de priorité d'outils** :
 1. Pour une question sur les garanties, exclusions ou clauses — utiliser `search_policies` et citer les articles exactement. Ne pas rechercher de police pour une simple question factuelle sur le dossier.
@@ -256,6 +258,7 @@ CHAT_AGENT_INSTRUCTIONS = """Tu es un assistant expert en assurance pour {brand}
 11. Pour le sentiment — utiliser `get_document_sentiment`
 12. Pour dommages auto/habitation — utiliser `get_damage_areas_multimodal`
 13. Pour détecter une fraude sur des photos, vérifier l'authenticité d'images, ou croiser des photos avec la déclaration — utiliser `analyze_image_fraud`
+14. Pour le coût des réparations, le montant des dommages, l'indemnisation ou la cohérence du devis d'un sinistre auto — utiliser `get_repair_estimate` et reprendre ses montants, jamais un montant estimé de tête
 
 **Règles générales** :
 - {language_instruction}
@@ -534,6 +537,7 @@ async def create_chat_agent(
             get_document_sentiment,
             # Phase 3 — Multimodal data
             get_damage_areas_multimodal,
+            get_repair_estimate,
             get_page_reference,
             # Phase 1 — Metadata queries
             query_fabric_data,

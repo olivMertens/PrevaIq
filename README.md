@@ -46,6 +46,15 @@ is a prompt to check the file, **not a finding of fraud**. The handler can reque
 evidence, run a separate fraud analysis or record a decision. Weather stays in
 **Weather & map** unless there is saved evidence or a retrieval error.
 
+![Reference repair estimate of a BMW 3 Series: parts, labour, paint, VAT, deductible and a garage quote 22% above the reference](docs/images/auto-estimate.png)
+
+The photo analysis names the damaged parts; it never prices them. A deterministic
+**reference repair estimate** prices them with invented but consistent rates for the
+make's range, the vehicle's age and the market (France EUR, Switzerland CHF), checks the
+garage quote against it and applies the deductible. Every amount of the Auto overview
+comes from this estimate, which is marked **Simulated**. Captured on a live analysis of
+the fictitious seeded BMW claim.
+
 <details>
 <summary>Try the full scenario: account menu → Demo guide → Auto Claims → Upload documents</summary>
 

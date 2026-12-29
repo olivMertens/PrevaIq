@@ -2,7 +2,8 @@
 
 Weather and public sources prove a weather event (hail, storm, flood) or a local fact
 (fire, theft), not an ordinary road collision. Property claims always get them; an
-automotive claim gets them only when its declaration names such an event.
+automotive claim gets them only when its claim profile (app/claim_profile.py) says the
+declaration names such an event.
 """
 
 from __future__ import annotations
@@ -10,40 +11,10 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .claim_profile import local_event_declared, weather_declared
 from .jurisdiction import application_jurisdiction
 
 AUTOMOTIVE_PERSONA = "automotive_claims"
-
-# Declared nature first, then the description: the words the claimant used.
-_DECLARATION_KEYS = (
-    "NatureSinistre",
-    "CauseOfLoss",
-    "TypeSinistre",
-    "CirconstancesSinistre",
-    "Circonstances",
-    "DescriptionSinistre",
-)
-
-_WEATHER_EVENT_RE = re.compile(
-    r"gr[êe]l\w*|temp[êe]te|ouragan|cyclone|tornade|vents? violents?|rafales?|orages?|foudre"
-    r"|inondation|inond[ée]e?s?|submersion|crue|intemp[ée]ries?|neige|verglas|gel\b|givre"
-    r"|pluies?|averses?|brouillard|grand froid|canicule|catastrophe naturelle|cat-?nat"
-    r"|hagel\w*|sturm|unwetter|gewitter|überschwemm\w*|hochwasser|blitz\w*|glatteis|schnee"
-    r"|hail\w*|storm|flood\w*|lightning|snow|black ice|heavy rain|hurricane",
-    re.I,
-)
-# Local facts public news can confirm, beyond the weather.
-_LOCAL_EVENT_RE = re.compile(
-    r"incendi\w*|\bfeu\b|vol\b|vol[ée]e?\b|cambriol\w*|vandalis\w*|[ée]meutes?|attentat"
-    r"|brand\b|diebstahl|gestohlen|vandal\w*|fire\b|theft|stolen|riot",
-    re.I,
-)
-# "pas de pluie", "aucune grêle", "sans verglas", "keine Hagel": a denied event.
-_NEGATION_RE = re.compile(
-    r"\b(?:pas|aucune?|sans|ni|no|not|without|kein\w*|ohne|nicht)\b"
-    r"(?:[^\w.!?;]+\w+){0,2}[^\w.!?;]*$",
-    re.I,
-)
 
 
 def extracted_value(app_md: Any, keys: list[str] | tuple[str, ...], default: str = "") -> str:
@@ -139,30 +110,20 @@ def claim_search_place(app_md: Any) -> str:
     )
 
 
-def _declaration_text(app_md: Any) -> str:
-    return " ".join(value for key in _DECLARATION_KEYS if (value := extracted_value(app_md, [key])))
-
-
-def _mentions(pattern: re.Pattern[str], text: str) -> bool:
-    """True when ``text`` names one of the events, not only to deny it."""
-    return any(not _NEGATION_RE.search(text[: match.start()]) for match in pattern.finditer(text))
-
-
 def is_automotive(app_md: Any) -> bool:
     return (getattr(app_md, "persona", "") or "") == AUTOMOTIVE_PERSONA
 
 
 def weather_relevant(app_md: Any) -> bool:
-    """Aurora weather evidence fits the claim: always for property, weather events for auto."""
-    return not is_automotive(app_md) or _mentions(_WEATHER_EVENT_RE, _declaration_text(app_md))
+    """Aurora weather evidence fits the claim: always for property, declared weather for auto."""
+    return not is_automotive(app_md) or weather_declared(app_md)
 
 
 def web_check_relevant(app_md: Any) -> bool:
     """Web IQ fits the claim: always for property; weather or local events (fire, theft) for auto."""
     if not is_automotive(app_md):
         return True
-    text = _declaration_text(app_md)
-    return _mentions(_WEATHER_EVENT_RE, text) or _mentions(_LOCAL_EVENT_RE, text)
+    return weather_declared(app_md) or local_event_declared(app_md)
 
 
 def external_checks(app_md: Any) -> dict[str, Any]:

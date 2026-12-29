@@ -244,7 +244,7 @@ def test_photo_readings_link_zones_to_their_photo_and_add_missing_ones() -> None
     assert areas[1]["description"] == "shattered"
 
 
-def test_extract_damage_areas_falls_back_to_evidence_filename() -> None:
+def test_extract_damage_areas_does_not_guess_zones_from_filenames() -> None:
     app_md = ApplicationMetadata(
         id="claim-2",
         created_at="2026-01-01T00:00:00Z",
@@ -261,10 +261,5 @@ def test_extract_damage_areas_falls_back_to_evidence_filename() -> None:
         extracted_fields={},
     )
 
-    damage_areas = _extract_damage_areas_from_metadata(app_md, "claim-2")
-
-    assert len(damage_areas) == 1
-    assert damage_areas[0]["location"] == "Portière"
-    assert damage_areas[0]["from_filename"] is True
-    assert damage_areas[0]["confidence"] is None
-    assert damage_areas[0]["severity"] == "moderate"
+    # A file name is not evidence of damage: zones come only from the photo analysis.
+    assert _extract_damage_areas_from_metadata(app_md, "claim-2") == []
