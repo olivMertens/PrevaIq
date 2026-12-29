@@ -20,7 +20,7 @@ from .repair_costs import ZONES, is_priceable
 logger = setup_logging()
 
 # Bump when the prompt or the codes change: stored codes are then recomputed.
-CODING_VERSION = "2"
+CODING_VERSION = "3"
 _DAMAGE_TYPE_MEANINGS = {
     "crushed": "folded or collapsed metal, the panel shape is lost",
     "missing_part": "a part is missing or hanging off",
@@ -106,7 +106,8 @@ def _classify(areas: list[dict], settings: Any) -> list[dict[str, Any]]:
         deployment_override=deployment,
         model_override=model,
         temperature=0.0,
-        max_tokens=min(200 + 100 * len(areas), 2000),
+        # GPT-5.4 models count their reasoning in this budget: leave room beyond the answer.
+        max_tokens=min(400 + 150 * len(areas), 3000),
         response_format="json_object",
         max_retries=2,
         timeout=60,
@@ -120,12 +121,34 @@ def _classify(areas: list[dict], settings: Any) -> list[dict[str, Any]]:
     return [normalize_codes(by_id.get(str(index), {})) for index in range(1, len(areas) + 1)]
 
 
+def _classify_with_retry(areas: list[dict], settings: Any) -> list[dict[str, Any]]:
+    """Codes of the areas; an area returned without parts is asked once more, alone.
+
+    Without parts an area is priced with its zone's usual parts, which another area may
+    already cover: a rear beam would then cost nothing. One retry bounds the cost.
+    """
+    codes = _classify(areas, settings)
+    missing = [index for index, code in enumerate(codes) if not code["parts"]]
+    if not missing:
+        return codes
+    try:
+        retried = _classify([areas[index] for index in missing], settings)
+    except Exception as error:  # noqa: BLE001 - the first answer stands
+        logger.warning("Damage coding retry failed: %s", error)
+        return codes
+    for index, code in zip(missing, retried):
+        if code["parts"]:
+            codes[index] = code
+    return codes
+
+
 def code_damage_areas(app_md: Any, areas: Iterable[dict], settings: Any) -> bool:
     """Store codes for the claim's areas the reference cannot price; True when they changed.
 
     ``areas`` are the claim's areas before codes are applied. One nano call codes all the
-    new uncoded areas; codes of areas no longer present are dropped. A failure is logged and
-    leaves the areas uncoded, to be coded on the next run.
+    new uncoded areas, plus one retry for areas returned without parts; codes of areas no
+    longer present are dropped. A failure is logged and leaves the areas uncoded, to be
+    coded on the next run.
     """
     stored = dict(getattr(app_md, "damage_codes", None) or {})
     uncoded = {area_key(area): area for area in areas if not is_priceable(area)}
@@ -133,7 +156,7 @@ def code_damage_areas(app_md: Any, areas: Iterable[dict], settings: Any) -> bool
     pending = [area for key, area in uncoded.items() if key not in codes]
     if pending:
         try:
-            coded = _classify(pending, settings)
+            coded = _classify_with_retry(pending, settings)
         except Exception as error:  # noqa: BLE001 - coding never blocks the claim
             logger.warning("Damage coding failed for %s: %s", getattr(app_md, "id", "?"), error)
         else:
