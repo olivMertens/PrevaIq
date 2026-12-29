@@ -7,6 +7,10 @@ import type { WebIntelligenceResult } from '@/lib/api';
 
 interface WebCheckTabProps {
   web: (WebIntelligenceResult & { skipped?: string }) | null | undefined;
+  /** False when public sources cannot prove the declared event (an ordinary collision). */
+  relevant?: boolean;
+  /** Municipality Web IQ searches: '' when the dossier has none, null/undefined when unknown. */
+  place?: string | null;
   running?: boolean;
   onRun?: () => void;
 }
@@ -31,8 +35,21 @@ function normalizeFinding(finding: unknown) {
 }
 
 /** What Microsoft Web IQ checked: verdict, findings with sources, and the exact searches. */
-export default function WebCheckTab({ web, running, onRun }: WebCheckTabProps) {
+export default function WebCheckTab({ web, relevant = true, place, running, onRun }: WebCheckTabProps) {
   const t = useTranslations('caseCockpit.webTab');
+  // A run cannot search without an event to prove or a municipality: say what is missing instead.
+  const blocker = !relevant ? 'notRelevant' : place === '' ? 'missingPlace' : null;
+  if (blocker && (!web || web.skipped || web.error)) {
+    return (
+      <div className="flex gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-800">
+        <CircleHelp className="mt-0.5 h-5 w-5 flex-shrink-0" aria-hidden />
+        <div>
+          <p className="font-semibold">{t('verdict.skipped')}</p>
+          <p className="mt-1">{t(blocker)}</p>
+        </div>
+      </div>
+    );
+  }
   const action = onRun && (
     <div className="space-y-2">
       <p className="text-xs text-slate-500">{t('integratedCheck')}</p>

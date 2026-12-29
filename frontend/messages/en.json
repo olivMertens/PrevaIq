@@ -60,6 +60,7 @@
       "analysis": "Analysis & facts",
       "customer": "Customer",
       "weather": "Weather & map",
+      "location": "Claim location",
       "timeline": "Timeline",
       "more": "More",
       "data": "Extracted data",
@@ -117,7 +118,7 @@
     "alreadyConnected": "This account is already in use. Please try again or contact the administrator.",
     "splashTitle": "The AI workbench for insurance",
     "splashLead": "Extract, analyze and verify insurance cases with coordinated AI agents.",
-    "splashPoint1": "Structured document extraction",
+    "splashPoint1": "Document extraction and vehicle photo analysis",
     "splashPoint2": "Risk, fraud and coverage analysis",
     "splashPoint3": "Sourced policy answers",
     "splashPoint4": "Human validation of alerts and the final decision (human-in-the-loop)",
@@ -163,7 +164,7 @@
   },
   "damage": {
     "aiConfidence": "AI Confidence",
-    "viewSourceEvidence": "View Source Evidence",
+    "viewSourceEvidence": "View source photo",
     "vehicleDamageMap": "Vehicle Damage Map",
     "bySeverity": "By Severity",
     "sortBySeverity": "Sort by Severity",
@@ -178,21 +179,54 @@
     "detectedDamageAreas": "Detected Damage Areas",
     "uploadVehicleMedia": "Upload vehicle images or video to analyze damage",
     "vehicleParts": {
+      "front": "Front",
+      "rear": "Rear",
+      "left": "Left",
+      "right": "Right",
+      "roof": "Roof",
+      "frontLeft": "Front left",
+      "frontRight": "Front right",
+      "rearLeft": "Rear left",
+      "rearRight": "Rear right",
+      "sideLeft": "Left side",
+      "sideRight": "Right side",
+      "hood": "Hood",
+      "trunk": "Trunk",
+      "bumper": "Bumper",
       "frontBumper": "Front bumper",
+      "rearBumper": "Rear bumper",
+      "windshield": "Windshield",
+      "door": "Door",
+      "fender": "Fender",
+      "quarterPanel": "Quarter panel",
       "frontLeftFender": "Front left fender",
       "frontRightFender": "Front right fender",
-      "hood": "Hood",
-      "windshield": "Windshield",
-      "roof": "Roof",
       "frontLeftDoor": "Front left door",
       "rearLeftDoor": "Rear left door",
       "frontRightDoor": "Front right door",
       "rearRightDoor": "Rear right door",
-      "rearBumper": "Rear bumper",
-      "trunk": "Trunk",
       "rearLeftQuarter": "Rear left quarter panel",
-      "rearRightQuarter": "Rear right quarter panel"
-    }
+      "rearRightQuarter": "Rear right quarter panel",
+      "driverSide": "Driver side",
+      "passengerSide": "Passenger side",
+      "unknown": "Unspecified area"
+    },
+    "terms": {
+      "crack": "Crack",
+      "dent": "Dent",
+      "scratch": "Scratch",
+      "shattered": "Shattered",
+      "crushed": "Crushed",
+      "missingPart": "Missing part",
+      "pdr": "Paintless dent repair",
+      "refinish": "Refinish",
+      "panelRepair": "Panel repair",
+      "panelReplace": "Panel replacement",
+      "panelEither": "Panel repair or replacement",
+      "repair": "Repair",
+      "replace": "Replacement"
+    },
+    "assessmentNote": "Left and right are from the driver’s seat. Compare the findings with the photos and statement. Estimates are provisional."
   },
   "labs": {
     "noAbnormalResults": "No abnormal lab results found.",
@@ -1391,7 +1425,6 @@
       "declaredClaim": "Reported automotive claim",
       "vehicleSummary": "Vehicle: {vehicle}",
       "claimDateSummary": "Claim date: {date}",
-      "visibleDamageEvidence": "Automotive claim with visible damage in evidence file {file}.",
       "riskHigh": "High",
       "riskModerate": "Moderate",
       "riskLow": "Low"
@@ -2321,7 +2354,7 @@
     "damageAreas": "Damage Areas",
     "fraudFlags": "Fraud Flags",
     "claimSummary": "Claim Summary",
-    "claimDamageSummary": "This claim has {zones} identified damage zones for an estimated total of {total} €.",
+    "claimDamageSummary": "This claim has {zones} identified damage zones for an estimated total of {total}.",
     "photos": "Photos",
     "videos": "Videos",
     "documents": "Documents",
@@ -2354,9 +2387,10 @@
     "claimantAtFault": "The claimant appears to be at fault based on the evidence analysis.",
     "claimantNotAtFault": "The claimant does not appear to be at fault based on the evidence analysis.",
     "liabilityShared": "Liability is shared or disputed based on the available evidence.",
+    "liabilityPending": "Liability has not yet been determined.",
+    "liabilityShare": "Estimated share of liability: {percentage}%.",
     "fraudRequiresReview": "However, {count} potential fraud indicator(s) require additional review.",
     "noFraudDetected": "No fraud indicators were detected.",
-    "liabilityIndicates": "Liability assessment indicates {determination} with {percentage}% fault determination.",
     "fraudIndicatorsDetected": "{count} potential fraud indicator(s) detected.",
     "estimatedCost": "Estimated cost",
     "keyframesLabel": "keyframes",
@@ -2366,7 +2400,7 @@
     },
     "automotive": {
       "attachments": "Attachments ({count})",
-      "noDamage": "No damage identified by the analysis",
+      "noDamage": "No damage areas documented yet.",
       "severity": {
         "minor": "MINOR",
         "moderate": "MODERATE",
@@ -2374,47 +2408,21 @@
         "heavy": "HEAVY",
         "total_loss": "TOTAL LOSS"
       },
-      "location": {
-        "front": "Front",
-        "rear": "Rear",
-        "left": "Left",
-        "right": "Right",
-        "roof": "Roof",
-        "frontLeft": "Front left",
-        "frontRight": "Front right",
-        "rearLeft": "Rear left",
-        "rearRight": "Rear right",
-        "sideLeft": "Left side",
-        "sideRight": "Right side",
-        "hood": "Hood",
-        "trunk": "Trunk",
-        "bumper": "Bumper",
-        "frontBumper": "Front bumper",
-        "rearBumper": "Rear bumper",
-        "windshield": "Windshield",
-        "door": "Door",
-        "fender": "Fender",
-        "quarterPanel": "Quarter panel"
-      },
       "indicator": {
         "documentation": "Documentation",
         "pattern": "Suspicious pattern",
         "behavioral": "Behavioral",
         "financial": "Financial",
         "timeline": "Timeline",
-        "general": "General"
+        "general": "General",
+        "damage": "Damage",
+        "estimate": "Estimate"
       },
       "description": {
         "noPoliceReport": "No police report or accident statement",
         "hitAndRun": "for a hit-and-run on a public road",
         "noWitness": "No third-party or witness information provided",
-        "urgentLanguage": "Urgent and emotional language in the communication",
-        "panelRepair": "Panel repair or replacement",
-        "crack": "crack",
-        "dent": "dent",
-        "scratch": "scratch",
-        "repair": "Repair",
-        "replace": "Replacement"
+        "urgentLanguage": "Urgent and emotional language in the communication"
       }
     },
     "analysisFailed": "AI analysis failed",
@@ -3125,7 +3133,7 @@
     "chatHistoryHelp": "Ask IQ history can be empty for a case with no saved chats. If loading fails, use Retry in History; the HTTP status helps distinguish a service or access error from an empty history. Do not replace claim documents or invent conversations to clear an error.",
     "claimsKpiColors": "Property Overview cards use rose for high-priority review, amber for required checks, green for low-risk or calm indicators, blue for context, violet for running analysis and grey when no assessment is available. Color does not establish coverage or fraud; read the labels and evidence.",
     "claimsWorkflow": "In Customer, tone labels and the entire Email, SMS or Letter draft follow the selected language; names and source references stay unchanged. In Ask IQ, run a workflow to see the live execution plan: case reading, parallel agent checks, then synthesis. Role icons identify the agents; unavailable checks require review. The final recommendation appears first, with the execution plan and expandable agent findings below. Nothing is automatically sent or decided.",
-    "claimsNavigation": "Use Overview for direct actions, Evidence for files and the policy, Analysis & facts for cover, fraud and Web IQ, Customer for editable drafts, and Weather & map for location and Aurora availability. The claim Timeline has a single main tab. More contains technical data.\n\nIn Weather & map, choose Aurora evidence, Loss location or Web IQ sources; only the active panel is shown. In Aurora, choose Hourly chart, Claim timing, Provenance or Case actions. Playback is manual. Overview and Ask IQ read saved evidence only for its displayed window, even while new calculations are unavailable. Selecting a tab does not run Aurora or Web IQ.\n\nUse Review weather in Overview to open Weather & map. The compact card keeps one Check weather or Refresh action at the top. Read the maximum gust in km/h, total precipitation and loss-date comparison first; expand Explore chart, timing and sources for Hourly chart, Claim timing, Provenance or Case actions. Same day does not confirm the event hour, and an outside-window warning means these data cannot support that loss date. Technical mode setup remains in administration.",
+    "claimsNavigation": "Use Overview for direct actions, Evidence for files and the policy, Analysis & facts for cover, fraud and Web IQ, Customer for editable drafts, and Weather & map for location and Aurora availability. The claim Timeline has a single main tab. More contains technical data. For a motor claim this view becomes Claim location, without Aurora, and Web IQ is offered only when the declaration names a weather event (hail, storm, flood…), a fire or a theft.\n\nIn Weather & map, choose Aurora evidence, Loss location or Web IQ sources; only the active panel is shown. In Aurora, choose Hourly chart, Claim timing, Provenance or Case actions. Playback is manual. Overview and Ask IQ read saved evidence only for its displayed window, even while new calculations are unavailable. Selecting a tab does not run Aurora or Web IQ.\n\nUse Review weather in Overview to open Weather & map. The compact card keeps one Check weather or Refresh action at the top. Read the maximum gust in km/h, total precipitation and loss-date comparison first; expand Explore chart, timing and sources for Hourly chart, Claim timing, Provenance or Case actions. Same day does not confirm the event hour, and an outside-window warning means these data cannot support that loss date. Technical mode setup remains in administration.",
     "openTitle": "Demo guide",
     "openBadge": "Demo",
     "title": "Demo Guide",
@@ -3258,7 +3266,7 @@
           },
           {
             "title": "3. Multimodal AI processing",
-            "detail": "① Extraction engine → extracts the two email PDFs\n② Multimodal analysis → analyzes the separately uploaded damage photo\n③ Dedicated Auto view → documents, provisional estimate, liability and fraud indicators\n\nAttachments mentioned in the emails are not embedded in these PDFs. The school-insurance request is separate from the auto claim."
+            "detail": "① Extraction engine → extracts the two email PDFs\n② Multimodal analysis → analyzes the separately uploaded damage photo\n③ Scroll down the Auto overview to the damage map. Open an area to compare the proposed repair with the photo and statement. Left and right are from the driver’s seat.\n\nAttachments mentioned in the emails are not embedded in these PDFs. The school-insurance request is separate from the auto claim."
           },
           {
             "title": "4. Results & liability",
@@ -3979,6 +3987,8 @@
       "mismatch": "Does not match"
     },
     "webTab": {
+      "notRelevant": "The declaration names no weather event (hail, storm, flood…), fire or theft: public sources cannot confirm anything for this claim.",
+      "missingPlace": "The case file has no municipality for the claim. Add a document that states it (claim form, accident report) so Web IQ can search public sources.",
       "integratedCheck": "Web IQ currently runs as part of the fraud analysis. This action runs both checks.",
       "runWithFraud": "Check with fraud analysis",
       "running": "Checking…",
@@ -4087,6 +4097,8 @@
       "label": "Claim timeline"
     },
     "dataTab": {
+      "aiInferred": "AI-inferred",
+      "aiInferredHint": "Read by AI from the case file text, without a confidence score: check it.",
       "insured": "Insured and policy",
       "claim": "Claim"
     },

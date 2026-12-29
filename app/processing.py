@@ -1871,12 +1871,13 @@ def _llm_extract_fields(
             '  "NumeroContrat": "string (numéro de contrat ou police auto)",\n'
             '  "Vehicule": "string (marque, modèle, immatriculation)",\n'
             '  "DateSinistre": "string (DD/MM/YYYY)",\n'
-            '  "LieuSinistre": "string",\n'
-            '  "NatureSinistre": "string (collision, vol, vandalisme, etc.)",\n'
+            '  "LieuSinistre": "string (lieu de l\'accident)",\n'
+            '  "Ville": "string (commune du lieu de l\'accident, sans adresse)",\n'
+            '  "NatureSinistre": "string (collision, vol, vandalisme, grêle, etc.)",\n'
             '  "DescriptionSinistre": "string",\n'
             '  "MontantEstime": "string (estimation dommages en euros)",\n'
-            '  "TiersImplique": "string (oui/non + détails)",\n'
-            '  "ConstatAmiable": "string (oui/non)",\n'
+            '  "TiersImplique": "string (oui/non + détails, null si non indiqué)",\n'
+            '  "ConstatAmiable": "string (oui/non, null si le dossier ne le dit pas)",\n'
             '  "NiveauUrgence": "string (faible, moyen, élevé, critique)"\n'
             "}"
         )
@@ -1916,7 +1917,9 @@ def _llm_extract_fields(
     system_prompt = (
         f"You are a data-extraction assistant for French insurance documents ({doc_type}). "
         "Extract the following fields from the document text and return ONLY valid JSON "
-        "(no markdown fences). Use null for missing fields.\n"
+        "(no markdown fences). Use null for missing fields: only return a value the text "
+        "states. Never infer a value from missing information (an undocumented amicable report "
+        "or third party is null, not 'non'). Photo descriptions only prove what is visible.\n"
         f"Required JSON structure:\n{json_spec}"
     )
     try:

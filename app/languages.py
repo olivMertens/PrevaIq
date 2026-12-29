@@ -141,6 +141,20 @@ _MESSAGES: Final = {
         "fr": "Vérification web non effectuée : aucune commune du sinistre à rechercher.",
         "de": "Keine Webprüfung durchgeführt: Für den Schaden ist keine Gemeinde angegeben.",
     },
+    "webiq_not_relevant": {
+        "en": (
+            "Web verification was not performed: the declaration names no weather event, fire "
+            "or theft that public sources could confirm."
+        ),
+        "fr": (
+            "Vérification web non effectuée : la déclaration ne mentionne ni événement "
+            "climatique, ni incendie, ni vol que des sources publiques pourraient confirmer."
+        ),
+        "de": (
+            "Keine Webprüfung durchgeführt: Die Meldung nennt kein Wetterereignis, keinen Brand "
+            "und keinen Diebstahl, den öffentliche Quellen bestätigen könnten."
+        ),
+    },
     "fabric_not_configured": {
         "en": (
             "Portfolio data (claim volumes, amounts, statistics) is not connected in this "

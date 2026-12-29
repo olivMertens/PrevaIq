@@ -1620,7 +1620,8 @@ export interface DamageArea {
   area_id: string;
   location: string;
   severity: 'minor' | 'moderate' | 'severe' | 'total_loss';
-  confidence: number;
+  confidence: number | null;
+  from_filename?: boolean;
   estimated_cost: number;
   description: string;
   bounding_box?: {

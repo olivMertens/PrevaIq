@@ -16,7 +16,10 @@ PrevaIQ supports insurance workbenches, agents, and demo scenarios for claims, u
 ### Auto claims
 
 - **Multimodal input**: documents, damage photos, and videos with vision analysis.
-- **Damage assessment**: visual damage mapping with severity scoring.
+- **Damage assessment**: scroll through the Auto overview to the vehicle diagram. Left and right refer to the seated driver's perspective. Open a marker or damage card to see the proposed repair and, when explicitly linked, its source photo. The overview excludes filename-only hints and shows confidence only when provided. A cost range contributes its lower bound, not a binding estimate.
+- **Statement comparison**: the initial analysis checks the extracted account against the damage descriptions. The separate fraud analysis can cross-check image findings against the supplied declaration or extracted dossier text. A photo alone cannot corroborate a missing statement.
+- **Key facts provenance**: when the document analyzer extracts no field (for example a photo-only case), the LLM reads the case text and its fields are marked **AI-inferred** instead of a 0% score. Facts the case does not state (amicable report, third party) stay empty.
+- **Weather and web checks**: Aurora and Web IQ appear for an auto claim only when the declaration names a weather event (hail, storm, flood, black ice…); Web IQ also covers fire and theft. An ordinary collision shows only the claim location.
 - **Auto fraud checks**: photo authenticity, vehicle valuation checks, and staging detection.
 - **Assisted decision**: the investigation action is enabled when fraud risk exceeds 70%.
 

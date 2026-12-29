@@ -2,10 +2,11 @@
 
 import React, { useState } from 'react';
 import { AlertTriangle, Banknote, Car, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
-import { DamageArea } from '@/lib/api';
+import type { DamageArea, MediaItem } from '@/lib/api';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatAmount, type CurrencyCode } from '@/lib/currency';
 import { useReferenceCurrency } from '@/lib/CurrencyProvider';
+import { damageDescription, damageLocation, vehiclePart } from '@/lib/damageDisplay';
 
 interface DamageViewerProps {
   damageAreas: DamageArea[];
@@ -13,6 +14,8 @@ interface DamageViewerProps {
   currency?: CurrencyCode;
   onDamageSelect?: (damage: DamageArea) => void;
   selectedDamageId?: string;
+  images: MediaItem[];
+  onOpenImage: (image: MediaItem) => void;
 }
 
 const severityConfig = {
@@ -46,9 +49,9 @@ interface DamageCardProps {
   currency: CurrencyCode;
   damage: DamageArea;
   isSelected: boolean;
-  onClick: () => void;
   isExpanded: boolean;
   onToggleExpand: () => void;
+  onOpenSource?: () => void;
   t: (key: string) => string;
 }
 
@@ -56,9 +59,9 @@ const DamageCard: React.FC<DamageCardProps> = ({
   currency,
   damage,
   isSelected,
-  onClick,
   isExpanded,
   onToggleExpand,
+  onOpenSource,
   t,
 }) => {
   const config = severityConfig[damage.severity];
@@ -74,68 +77,44 @@ const DamageCard: React.FC<DamageCardProps> = ({
       }`}
     >
       {/* Header */}
-      <div
-        className="p-4 cursor-pointer flex items-center justify-between gap-4"
-        onClick={onClick}
+      <button
+        type="button"
+        className="w-full p-4 flex items-center justify-between gap-3 text-left focus-visible:outline-offset-[-3px]"
+        onClick={onToggleExpand}
+        aria-expanded={isExpanded}
       >
-        <div className="flex items-center gap-3 flex-1 min-w-0">
-          <div className={`p-2 rounded-lg ${config.color}`}>
+        <span className="flex items-center gap-3 flex-1 min-w-0">
+          <span className={`hidden sm:block p-2 rounded-lg ${config.color}`}>
             <Car className="w-5 h-5" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h4 className="font-medium text-gray-900 truncate">{damage.location}</h4>
-            <div className="flex items-center gap-2 mt-1">
+          </span>
+          <span className="flex-1 min-w-0">
+            <span className="font-medium text-gray-900">{damageLocation(damage.location, t)}</span>
+            <span className="flex flex-wrap items-center gap-2 mt-1">
               <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${config.color}`}>
                 {t(config.labelKey)}
               </span>
-              <span className="text-sm text-gray-500">
-                {(damage.confidence * 100).toFixed(0)}% {t('aiConfidence').toLowerCase()}
-              </span>
-            </div>
-          </div>
-        </div>
-        <div className="text-right flex-shrink-0">
-          <div className="text-lg font-semibold text-gray-900">
-            {cost}
-          </div>
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              onToggleExpand();
-            }}
-            className="text-gray-400 hover:text-gray-600 mt-1"
-          >
-            {isExpanded ? (
-              <ChevronUp className="w-5 h-5" />
-            ) : (
-              <ChevronDown className="w-5 h-5" />
-            )}
-          </button>
-        </div>
-      </div>
+              {damage.confidence != null && (
+                <span className="text-sm text-gray-500">
+                  {t('aiConfidence')} : {new Intl.NumberFormat(locale, {style: 'percent'}).format(damage.confidence)}
+                </span>
+              )}
+            </span>
+          </span>
+        </span>
+        <span className="flex flex-col items-end gap-1 text-lg font-semibold text-gray-900">
+          {cost}
+          {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+        </span>
+      </button>
 
       {/* Expanded Details */}
       {isExpanded && (
         <div className="px-4 pb-4 pt-0 border-t border-gray-100">
-          <p className="text-gray-600 text-sm mt-3">{damage.description}</p>
-          
-          {/* Confidence Bar */}
-          <div className="mt-4">
-            <div className="flex justify-between text-xs text-gray-500 mb-1">
-              <span>{t('aiConfidence')}</span>
-              <span>{(damage.confidence * 100).toFixed(1)}%</span>
-            </div>
-            <div className="h-2 bg-gray-100 rounded-full overflow-hidden">
-              <div
-                className={`h-full ${config.barColor} rounded-full transition-all duration-500`}
-                style={{ width: `${damage.confidence * 100}%` }}
-              />
-            </div>
-          </div>
+          <p className="text-gray-600 text-sm mt-3">{damageDescription(damage.description, t)}</p>
 
           {/* Source Media Link */}
-          {damage.source_media_id && (
-            <button className="mt-4 text-sm text-blue-600 hover:text-blue-700 flex items-center gap-1">
+          {onOpenSource && (
+            <button type="button" onClick={onOpenSource} className="mt-4 text-sm text-blue-600 hover:text-blue-700 flex items-center gap-1">
               <ExternalLink className="w-4 h-4" />
               {t('viewSourceEvidence')}
             </button>
@@ -155,6 +134,15 @@ interface VehicleDiagramProps {
   t: (key: string) => string;
 }
 
+const positions: Record<string, [number, number]> = {
+  front: [50, 10], frontBumper: [50, 10], frontLeft: [25, 16], frontRight: [75, 16],
+  frontLeftFender: [20, 25], frontRightFender: [80, 25], hood: [50, 25],
+  windshield: [50, 35], roof: [50, 50], frontLeftDoor: [15, 45], rearLeftDoor: [15, 60],
+  frontRightDoor: [85, 45], rearRightDoor: [85, 60], rearBumper: [50, 90], trunk: [50, 80],
+  rearLeftQuarter: [20, 75], rearRightQuarter: [80, 75], rearLeft: [25, 83], rearRight: [75, 83],
+  rear: [50, 90], left: [20, 50], right: [80, 50], sideLeft: [20, 50], sideRight: [80, 50],
+};
+
 const VehicleDiagram: React.FC<VehicleDiagramProps> = ({
   currency,
   damageAreas,
@@ -163,48 +151,13 @@ const VehicleDiagram: React.FC<VehicleDiagramProps> = ({
   t,
 }) => {
   const locale = useLocale();
-  // Map damage locations to diagram positions
-  const locationToPosition: Record<string, { x: number; y: number; label: string }> = {
-    'front_bumper': { x: 50, y: 10, label: t('vehicleParts.frontBumper') },
-    'front_left_fender': { x: 20, y: 25, label: t('vehicleParts.frontLeftFender') },
-    'front_right_fender': { x: 80, y: 25, label: t('vehicleParts.frontRightFender') },
-    'hood': { x: 50, y: 25, label: t('vehicleParts.hood') },
-    'windshield': { x: 50, y: 35, label: t('vehicleParts.windshield') },
-    'roof': { x: 50, y: 50, label: t('vehicleParts.roof') },
-    'left_door_front': { x: 15, y: 45, label: t('vehicleParts.frontLeftDoor') },
-    'left_door_rear': { x: 15, y: 60, label: t('vehicleParts.rearLeftDoor') },
-    'right_door_front': { x: 85, y: 45, label: t('vehicleParts.frontRightDoor') },
-    'right_door_rear': { x: 85, y: 60, label: t('vehicleParts.rearRightDoor') },
-    'rear_bumper': { x: 50, y: 90, label: t('vehicleParts.rearBumper') },
-    'trunk': { x: 50, y: 80, label: t('vehicleParts.trunk') },
-    'rear_left_quarter': { x: 20, y: 75, label: t('vehicleParts.rearLeftQuarter') },
-    'rear_right_quarter': { x: 80, y: 75, label: t('vehicleParts.rearRightQuarter') },
-  };
-
-  const getDamagePosition = (damage: DamageArea) => {
-    // Try exact match first
-    const normalizedLocation = damage.location.toLowerCase().replace(/\s+/g, '_');
-    if (locationToPosition[normalizedLocation]) {
-      return locationToPosition[normalizedLocation];
-    }
-    
-    // Try partial match
-    for (const [key, value] of Object.entries(locationToPosition)) {
-      if (normalizedLocation.includes(key) || key.includes(normalizedLocation)) {
-        return value;
-      }
-    }
-    
-    // Default center position
-    return { x: 50, y: 50, label: damage.location };
-  };
 
   return (
     <div className="relative bg-gray-50 rounded-xl p-6">
       <h4 className="text-sm font-medium text-gray-700 mb-4">{t('vehicleDamageMap')}</h4>
       
       {/* Vehicle outline SVG */}
-      <div className="relative aspect-[3/4] max-w-xs mx-auto">
+      <div className="relative aspect-square max-w-xs mx-auto">
         <svg viewBox="0 0 100 100" className="w-full h-full">
           {/* Simple car outline - top view */}
           <path
@@ -230,8 +183,9 @@ const VehicleDiagram: React.FC<VehicleDiagramProps> = ({
         </svg>
 
         {/* Damage indicators */}
-        {damageAreas.map((damage) => {
-          const position = getDamagePosition(damage);
+        {damageAreas.map((damage, index) => {
+          const position = positions[vehiclePart(damage.location) ?? ''];
+          if (!position) return null;
           const config = severityConfig[damage.severity];
           const isSelected = damage.area_id === selectedDamageId;
           const cost = formatAmount(damage.estimated_cost, currency, locale, { maximumFractionDigits: 0 });
@@ -243,15 +197,15 @@ const VehicleDiagram: React.FC<VehicleDiagramProps> = ({
               className={`absolute transform -translate-x-1/2 -translate-y-1/2 transition-all duration-200 ${
                 isSelected ? 'scale-125 z-10' : 'hover:scale-110'
               }`}
-              style={{ left: `${position.x}%`, top: `${position.y}%` }}
-              title={`${damage.location}: ${t(config.labelKey)} - ${cost}`}
+              style={{ left: `${position[0]}%`, top: `${position[1]}%` }}
+              title={`${damageLocation(damage.location, t)}: ${t(config.labelKey)} - ${cost}`}
             >
               <div
                 className={`w-6 h-6 rounded-full ${config.barColor} flex items-center justify-center text-white text-xs font-bold shadow-lg ${
                   isSelected ? 'ring-2 ring-offset-2 ring-red-500' : ''
                 }`}
               >
-                {damageAreas.indexOf(damage) + 1}
+                {index + 1}
               </div>
             </button>
           );
@@ -275,6 +229,8 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
   damageAreas,
   totalEstimate,
   currency: explicitCurrency,
+  images,
+  onOpenImage,
   onDamageSelect,
   selectedDamageId,
 }) => {
@@ -285,6 +241,10 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
   const formattedTotal = formatAmount(totalEstimate, currency, locale, { maximumFractionDigits: 0 });
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'severity' | 'cost'>('severity');
+  const toggleDamage = (damage: DamageArea) => {
+    setExpandedId(current => current === damage.area_id ? null : damage.area_id);
+    onDamageSelect?.(damage);
+  };
 
   const severityOrder = { total_loss: 0, severe: 1, moderate: 2, minor: 3 };
 
@@ -304,14 +264,14 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
   );
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
       {/* Vehicle Diagram */}
-      <div className="lg:col-span-1">
+      <div className="min-w-0">
         <VehicleDiagram
           currency={currency}
-          damageAreas={damageAreas}
-          onAreaClick={onDamageSelect}
-          selectedDamageId={selectedDamageId}
+          damageAreas={sortedDamageAreas}
+          onAreaClick={toggleDamage}
+          selectedDamageId={selectedDamageId ?? expandedId ?? undefined}
           t={t}
         />
 
@@ -362,12 +322,13 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
       </div>
 
       {/* Damage List */}
-      <div className="lg:col-span-2">
-        <div className="flex items-center justify-between mb-4">
+      <div className="min-w-0 xl:col-span-2">
+        <div className="flex flex-wrap gap-2 items-center justify-between mb-2">
           <h3 className="text-lg font-semibold text-gray-900">
             {t('detectedDamageAreas')}
           </h3>
           <select
+            aria-label={t('detectedDamageAreas')}
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value as 'severity' | 'cost')}
             className="text-sm border border-gray-300 rounded-lg px-3 py-1.5 bg-white focus:outline-none focus:ring-2 focus:ring-red-500"
@@ -376,6 +337,7 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
             <option value="cost">{t('sortByCost')}</option>
           </select>
         </div>
+        <p className="mb-4 text-sm text-gray-600">{t('assessmentNote')}</p>
 
         {damageAreas.length === 0 ? (
           <div className="text-center py-12 bg-gray-50 rounded-xl">
@@ -387,20 +349,21 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
           </div>
         ) : (
           <div className="space-y-3">
-            {sortedDamageAreas.map((damage) => (
-              <DamageCard
-                currency={currency}
-                key={damage.area_id}
-                damage={damage}
-                isSelected={damage.area_id === selectedDamageId}
-                onClick={() => onDamageSelect?.(damage)}
-                isExpanded={expandedId === damage.area_id}
-                onToggleExpand={() =>
-                  setExpandedId(expandedId === damage.area_id ? null : damage.area_id)
-                }
-                t={t}
-              />
-            ))}
+            {sortedDamageAreas.map((damage) => {
+              const source = damage.source_media_id && images.find(image => image.media_id === damage.source_media_id);
+              return (
+                <DamageCard
+                  currency={currency}
+                  key={damage.area_id}
+                  damage={damage}
+                  isSelected={damage.area_id === (selectedDamageId ?? expandedId)}
+                  isExpanded={expandedId === damage.area_id}
+                  onToggleExpand={() => toggleDamage(damage)}
+                  onOpenSource={source ? () => onOpenImage(source) : undefined}
+                  t={t}
+                />
+              );
+            })}
           </div>
         )}
       </div>

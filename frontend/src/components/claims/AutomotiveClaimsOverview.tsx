@@ -13,7 +13,6 @@ import {
   Upload, RefreshCw, Shield, Sparkles, RotateCcw,
   Play, Clock, ChevronRight, Eye
 } from 'lucide-react';
-import VideoTimeline from './VideoTimeline';
 import PDFViewer from './PDFViewer';
 import DamageViewer from './DamageViewer';
 import FraudAnalysisPanel from './FraudAnalysisPanel';
@@ -24,6 +23,7 @@ import UnderwritingDecisionFooter from '@/components/UnderwritingDecisionFooter'
 import { MediaItem, getMediaUrl, runUnderwritingAnalysis, getApplication } from '@/lib/api';
 import { previewUrl } from '@/lib/media';
 import { getApplicationDisplayTitle, textValue } from '@/lib/applicationDisplay';
+import { damageDescription, damageLocation } from '@/lib/damageDisplay';
 import useAutomotiveClaimData from './useAutomotiveClaimData';
 import { useTranslations, useLocale } from 'next-intl';
 import { formatAmount } from '@/lib/currency';
@@ -40,21 +40,14 @@ interface AutomotiveClaimsOverviewProps {
   analysisControls?: React.ReactNode;
 }
 
-const LOCATION_KEYS: Record<string, string> = {
-  front: 'front', rear: 'rear', left: 'left', right: 'right', roof: 'roof',
-  'front left': 'frontLeft', 'front right': 'frontRight', 'rear left': 'rearLeft', 'rear right': 'rearRight',
-  'side left': 'sideLeft', 'side right': 'sideRight', hood: 'hood', trunk: 'trunk',
-  bumper: 'bumper', 'front bumper': 'frontBumper', 'rear bumper': 'rearBumper',
-  windshield: 'windshield', door: 'door', fender: 'fender', 'quarter panel': 'quarterPanel',
-};
 const INDICATOR_KEYS: Record<string, string> = {
-  Documentation: 'documentation', Pattern: 'pattern', Behavioral: 'behavioral',
-  Financial: 'financial', Timeline: 'timeline', general: 'general',
+  documentation: 'documentation', pattern: 'pattern', behavioral: 'behavioral',
+  financial: 'financial', timeline: 'timeline', timing: 'timeline', general: 'general',
+  damage: 'damage', estimate: 'estimate',
 };
-function translateMapped(t: (key: string) => string, prefix: string, map: Record<string, string>, val: string): string {
-  const lower = val.toLowerCase().trim();
-  const key = map[lower] || map[val];
-  return key ? t(`${prefix}.${key}`) : val;
+function indicatorLabel(value: string, t: (key: string) => string): string {
+  const key = value.toLowerCase().trim();
+  return Object.hasOwn(INDICATOR_KEYS, key) ? t(`automotive.indicator.${INDICATOR_KEYS[key]}`) : value;
 }
 
 function getExtractedText(extractedFields: Record<string, unknown>, keys: string[]): string {
@@ -79,12 +72,6 @@ function translateDescription(desc: string, t: (key: string) => string): string 
     [/for a hit-and-run at a public intersection/i, 'hitAndRun'],
     [/No third-party or witness information provided/i, 'noWitness'],
     [/Urgency and emotional language in claim communication/i, 'urgentLanguage'],
-    [/Panel Repair or Replace/i, 'panelRepair'],
-    [/crack/i, 'crack'],
-    [/dent/i, 'dent'],
-    [/scratch/i, 'scratch'],
-    [/Repair/i, 'repair'],
-    [/Replace/i, 'replace'],
   ];
   let result = desc;
   for (const [pattern, key] of map) {
@@ -101,6 +88,7 @@ export function AutomotiveClaimsOverview({
 }: AutomotiveClaimsOverviewProps) {
   const d = useAutomotiveClaimData(applicationId);
   const t = useTranslations('claimsModals');
+  const td = useTranslations('damage');
   const tPersona = useTranslations('persona.labels');
   const locale = useLocale();
   const currency = useApplicationCurrency(d.application);
@@ -139,7 +127,7 @@ export function AutomotiveClaimsOverview({
       const msg = err instanceof Error ? err.message : String(err);
       d.setError(msg || t('analysisFailed'));
     }
-  }, [applicationId, aiAnalyzing, d]);
+  }, [applicationId, aiAnalyzing, d, locale, t]);
 
   if (isLoading) {
     return (
@@ -151,11 +139,11 @@ export function AutomotiveClaimsOverview({
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-slate-100">
+    <div className="bg-slate-100">
       {/* ── Header strip ── */}
       <div className="bg-white border-b border-slate-200 px-4 py-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3 break-words">
             <div className="p-1.5 bg-red-100 rounded-lg"><Car className="h-5 w-5 text-red-600" /></div>
             <div>
               <h1 className="text-lg font-semibold text-slate-900">{resolvedDisplayTitle || `${t('automotiveClaimTitle')}${applicationId}`}</h1>
@@ -163,7 +151,7 @@ export function AutomotiveClaimsOverview({
             </div>
           </div>
           {/* Payout KPI strip */}
-          <div className="flex items-center gap-6">
+          <div className="flex flex-wrap items-center gap-3 xl:gap-6">
             <div className="text-right">
               <p className="text-[10px] text-emerald-600 font-medium uppercase tracking-wider">{t('recommendedPayout')}</p>
               <p className="text-2xl font-bold text-emerald-700">{formatCurrency(d.estimatedAmount || 0)}</p>
@@ -234,12 +222,12 @@ export function AutomotiveClaimsOverview({
       )}
 
       {/* ── Grid layout (like Habitation) ── */}
-      <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-white border-t border-slate-200">
+      <div className="bg-white border-t border-slate-200 [overflow-wrap:anywhere]">
         {/* ROW 1: Synthèse IA + Analyse des risques + Pièces */}
-        <div className="grid min-h-0 flex-[1_1_40%] grid-cols-12 divide-x divide-slate-200">
+        <div className="grid divide-y divide-slate-200 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
           {/* Synthèse IA — col 1-5 */}
-          <div className="col-span-5 flex flex-col overflow-hidden">
-            <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50 flex-shrink-0">
+          <div className="min-w-0 lg:col-span-5">
+            <div className="px-3 py-2 border-b border-slate-100 flex flex-wrap items-center gap-2 bg-slate-50">
               <Car className="w-4 h-4 text-red-600" />
               <span className="font-semibold text-slate-900 text-sm">{t('claimSummary')}</span>
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-600 border border-indigo-100"><Sparkles className="w-3 h-3" />{t('aiAnalysis')}</span>
@@ -247,13 +235,12 @@ export function AutomotiveClaimsOverview({
                 {d.severityInfo.label || t('pendingAssessment')}
               </span>
             </div>
-            <div className="flex-1 overflow-auto p-3 text-xs text-slate-700 space-y-3">
+            <div className="p-3 text-xs text-slate-700 space-y-3">
               {d.claimSummaryText ? (
                 <p className="leading-relaxed">{d.claimSummaryText}</p>
               ) : d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
                   <p className="leading-relaxed">
                     {t('claimDamageSummary', { zones: d.assessment.damage_areas.length, total: formatCurrency(d.assessment.total_estimated_damage || 0) })}
-                    {d.assessment.liability?.fault_determination && <> {t('liabilityIndicates', { determination: d.assessment.liability.fault_determination, percentage: d.assessment.liability.fault_percentage || 0 })}</>}
                     {d.assessment.fraud_indicators && d.assessment.fraud_indicators.length > 0 && <> <span className="text-amber-600">⚠ {t('fraudIndicatorsDetected', { count: d.assessment.fraud_indicators.length })}</span></>}
                   </p>
                 ) : (
@@ -269,8 +256,8 @@ export function AutomotiveClaimsOverview({
                         {area.severity ? t(`automotive.severity.${area.severity.toLowerCase()}`) : ''}
                       </span>
                       <div className="flex-1 min-w-0">
-                        <p className="text-[11px] font-medium text-slate-900">{translateMapped(t, 'automotive.location', LOCATION_KEYS, area.location?.replace(/_/g, ' ') || '')}</p>
-                        <p className="text-[10px] text-slate-600 truncate">{translateDescription(area.description || '', t)}</p>
+                        <p className="text-[11px] font-medium text-slate-900">{damageLocation(area.location, td)}</p>
+                        <p className="text-[11px] text-slate-600">{damageDescription(area.description, td)}</p>
                       </div>
                     </div>
                   ))}
@@ -284,8 +271,8 @@ export function AutomotiveClaimsOverview({
                     <div key={`fraud-${idx}`} className="flex items-start gap-2 p-1.5 bg-amber-50 rounded-lg border border-amber-200">
                       <AlertTriangle className="w-3 h-3 text-amber-600 mt-0.5 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
-                        <p className="text-[11px] font-medium text-amber-800">{translateMapped(t, 'automotive.indicator', INDICATOR_KEYS, indicator.indicator_type || '')}</p>
-                        <p className="text-[10px] text-amber-700 truncate">{translateDescription(indicator.description || '', t)}</p>
+                        <p className="text-[11px] font-medium text-amber-800">{indicatorLabel(indicator.indicator_type, t)}</p>
+                        <p className="text-[11px] text-amber-700">{translateDescription(indicator.description || '', t)}</p>
                       </div>
                     </div>
                   ))}
@@ -295,18 +282,22 @@ export function AutomotiveClaimsOverview({
           </div>
 
           {/* Analyse des risques — col 6-8 */}
-          <div className="col-span-3 flex flex-col overflow-hidden">
+          <div className="min-w-0 lg:col-span-3">
             <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50 flex-shrink-0">
               <Shield className="w-4 h-4 text-red-600" />
               <span className="font-semibold text-slate-900 text-sm">{t('claimRiskAnalysis')}</span>
               <span className={`ml-auto text-xs font-medium ${d.severityInfo.textColor}`}>{d.severityInfo.label}</span>
             </div>
-            <div className="flex-1 overflow-auto p-3 text-xs space-y-3">
+            <div className="p-3 text-xs space-y-3">
               {d.assessment?.liability && (
                 <p className="text-slate-700 leading-relaxed">
                   {d.assessment.liability.fault_determination === 'at_fault' ? t('claimantAtFault')
                     : d.assessment.liability.fault_determination === 'not_at_fault' ? t('claimantNotAtFault')
-                    : t('liabilityShared')}
+                    : ['shared', 'disputed', 'shared_fault'].includes(d.assessment.liability.fault_determination.toLowerCase())
+                      ? t('liabilityShared') : t('liabilityPending')}
+                  {d.assessment.liability.fault_percentage > 0 && (
+                    <> {t('liabilityShare', { percentage: d.assessment.liability.fault_percentage })}</>
+                  )}
                   {d.assessment.fraud_indicators && d.assessment.fraud_indicators.length > 0
                     ? ` ${t('fraudRequiresReview', { count: d.assessment.fraud_indicators.length })}`
                     : ` ${t('noFraudDetected')}`}
@@ -325,17 +316,17 @@ export function AutomotiveClaimsOverview({
           </div>
 
           {/* Pièces justificatives — col 9-12 */}
-          <div className="col-span-4 flex flex-col overflow-hidden">
+          <div className="min-w-0 lg:col-span-4">
             <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50 flex-shrink-0">
               <FileText className="w-4 h-4 text-amber-600" />
               <span className="font-semibold text-slate-900 text-sm">{t('automotive.attachments', { count: d.mediaItems.length })}</span>
             </div>
-            <div className="flex-1 overflow-auto p-3 space-y-2">
+            <div className="p-3 space-y-2">
               {/* Photos */}
               {d.images.length > 0 && (
                 <div>
                   <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">{t('photos')} ({d.images.length})</div>
-                  {d.images.slice(0, 4).map((img) => (
+                  {d.images.map((img) => (
                     <div key={img.media_id} className="flex items-center gap-2 p-1 rounded hover:bg-slate-50 cursor-pointer" onClick={() => setSelectedImage(img)}>
                       <div className="w-8 h-8 rounded overflow-hidden bg-slate-100 flex-shrink-0"><img src={previewUrl(getMediaUrl(img.url), 'thumb')} alt={img.filename} loading="lazy" decoding="async" className="w-full h-full object-cover" /></div>
                       <p className="text-[11px] text-slate-900 truncate flex-1">{img.filename}</p>
@@ -376,14 +367,13 @@ export function AutomotiveClaimsOverview({
         </div>
 
         {/* ROW 2: Chronologie | Dommages */}
-        <div className="grid min-h-0 flex-[1_1_30%] grid-cols-12 divide-x divide-slate-200 border-t border-slate-200">
-          {/* Chronologie — col 1-6 */}
-          <div className="col-span-6 flex flex-col overflow-hidden">
+        <div className="grid divide-y divide-slate-200 border-t border-slate-200 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+          <div className="min-w-0 lg:col-span-4">
             <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50 flex-shrink-0">
               <Clock className="w-4 h-4 text-indigo-600" />
               <span className="font-semibold text-slate-900 text-sm">{t('chronology')}</span>
             </div>
-            <div className="flex-1 overflow-auto p-3">
+            <div className="p-3">
               <div className="space-y-2">
                 {d.timelineEvents.map((e, i) => (
                   <div key={i} className="flex items-start gap-2 text-xs">
@@ -391,7 +381,7 @@ export function AutomotiveClaimsOverview({
                     <div className={`w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 ${e.impact === 'supports' ? 'bg-emerald-500' : e.impact === 'disputes' ? 'bg-rose-500' : 'bg-slate-300'}`} />
                     <div className="min-w-0">
                       <div className="font-medium text-slate-900">{e.type}</div>
-                      {e.desc && <div className="text-slate-500 truncate">{e.desc}</div>}
+                      {e.desc && <div className="text-slate-500">{e.desc}</div>}
                     </div>
                   </div>
                 ))}
@@ -399,16 +389,16 @@ export function AutomotiveClaimsOverview({
             </div>
           </div>
 
-          {/* Dommages — col 7-12 */}
-          <div className="col-span-6 flex flex-col overflow-hidden">
+          <div className="min-w-0 lg:col-span-8">
             <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50 flex-shrink-0">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               <span className="font-semibold text-slate-900 text-sm">{t('damagesObserved')}</span>
               <span className="ml-auto text-xs text-slate-500">{t('damageZoneCount', { count: d.assessment?.damage_areas?.length || 0 })}</span>
             </div>
-            <div className="flex-1 overflow-auto p-3">
+            <div className="p-3">
               {d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
-                <DamageViewer damageAreas={d.assessment.damage_areas} totalEstimate={d.assessment.total_estimated_damage || 0} currency={currency} />
+                <DamageViewer damageAreas={d.assessment.damage_areas} totalEstimate={d.assessment.total_estimated_damage || 0}
+                  currency={currency} images={d.images} onOpenImage={setSelectedImage} />
               ) : (
                 <p className="text-xs text-slate-500 italic text-center py-4">{t('automotive.noDamage')}</p>
               )}

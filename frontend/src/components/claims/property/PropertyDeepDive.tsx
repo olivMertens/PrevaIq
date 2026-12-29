@@ -13,6 +13,7 @@ import SummaryTab from './SummaryTab';
 import AuroraEvidenceSummary from '@/components/case/AuroraEvidenceSummary';
 import WebCheckTab from './WebCheckTab';
 import { getFieldValue, parseAiSummary } from './propertyClaimHelpers';
+import { claimExternalChecks } from '@/lib/claimsWorkspace';
 import type { usePropertyClaimData } from './usePropertyClaimData';
 
 interface PropertyDeepDiveProps {
@@ -51,12 +52,13 @@ export default function PropertyDeepDive({
 }: PropertyDeepDiveProps) {
   const { ef, aiSummary } = data;
   const field = (...keys: string[]) => getFieldValue(ef, keys, '');
+  const checks = claimExternalChecks(application);
 
   switch (tab) {
     case 'summary':
       return (
         <div className="space-y-4">
-        <AuroraEvidenceSummary applicationId={application.id} savedOnly={application.persona === 'automotive_claims'} />
+        {checks.aurora && <AuroraEvidenceSummary applicationId={application.id} savedOnly={application.persona === 'automotive_claims'} />}
         <SummaryTab
           aiSummary={aiSummary}
           damages={[
@@ -71,7 +73,7 @@ export default function PropertyDeepDive({
     case 'fraud':
       return <FraudTab result={fraud} running={fraudStatus.isLoading} progress={fraudStatus.progress} onOpenReport={onOpenFraudReport} onRun={onRunFraud} />;
     case 'web':
-      return <WebCheckTab web={fraud?.web_intelligence} running={fraudStatus.isLoading} onRun={onRunFraud} />;
+      return <WebCheckTab web={fraud?.web_intelligence} relevant={checks.web} place={checks.place} running={fraudStatus.isLoading} onRun={onRunFraud} />;
     case 'cover':
       return (
         <CoverTab

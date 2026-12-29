@@ -32,6 +32,7 @@ from pydantic import BaseModel
 from app.brands import DEFAULT_BRAND, get_brand_profile, get_current_brand_profile
 from app.agents.errors import AgentServiceError
 from app.config import load_settings, validate_settings
+from app.claim_checks import external_checks
 from app.jurisdiction import application_jurisdiction
 from app.languages import (
     UnsupportedLanguageError,
@@ -439,6 +440,8 @@ def application_to_dict(app_md: ApplicationMetadata) -> dict:
         "persona": app_md.persona,
         # Country and currency detected from the extracted fields (FR / EUR by default)
         "jurisdiction": {"country": jurisdiction.country, "currency": jurisdiction.currency},
+        # Aurora / Web IQ fit the declared event; place = municipality Web IQ would search
+        "external_checks": external_checks(app_md),
         "files": [{"filename": f.filename, "path": f.path, "url": f.url} for f in app_md.files],
         "document_markdown": app_md.document_markdown,
         "markdown_pages": app_md.markdown_pages,
