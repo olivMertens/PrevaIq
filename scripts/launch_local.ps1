@@ -39,11 +39,7 @@ Write-Host "=============================================" -ForegroundColor Gree
 $env:STORAGE_BACKEND        = "local"
 $env:DATABASE_BACKEND       = "json"
 $env:UW_APP_STORAGE_ROOT    = "data"
-$env:AZURE_OPENAI_ENDPOINT          = "https://ai-horiquiz-dev.cognitiveservices.azure.com/"
-$env:AZURE_OPENAI_DEPLOYMENT_NAME   = "gpt-5.4-mini"
-$env:AZURE_OPENAI_MODEL_NAME        = "gpt-5.4-mini"
-$env:AZURE_OPENAI_NANO_DEPLOYMENT_NAME = "gpt-5.4-nano"
-$env:AZURE_OPENAI_NANO_MODEL_NAME     = "gpt-5.4-nano"
+# Let app.config read the operator's model endpoints and aliases from the environment or .env.
 
 # ── Backend ──
 if (-not $FrontendOnly) {

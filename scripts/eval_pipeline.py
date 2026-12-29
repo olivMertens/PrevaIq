@@ -154,10 +154,15 @@ def run_case(case: Dict[str, Any], workflow: str | None, prices: Dict[str, Any])
     workflow_text = ""
     if workflow:
         from app.agents import workflows
+        from app.agents.agents import close_chat_runtime
 
         factory = getattr(workflows, f"create_{workflow}_workflow")
         started = time.perf_counter()
-        result = asyncio.run(factory(settings, app_md.id, persona=case["persona"]))
+        with asyncio.Runner() as runner:
+            try:
+                result = runner.run(factory(settings, app_md.id, persona=case["persona"]))
+            finally:
+                runner.run(close_chat_runtime())
         timings["workflow_s"] = round(time.perf_counter() - started, 2)
         workflow_text = "\n".join(step["text"] for step in result.get("steps", []))
 
@@ -171,6 +176,7 @@ def run_case(case: Dict[str, Any], workflow: str | None, prices: Dict[str, Any])
         "cost": _cost(usage, settings.openai.model_name, prices),
         "model": settings.openai.model_name,
         "agents_api": settings.foundry.agents_openai_api,
+        "transport": settings.foundry.agents_openai_transport,
     }
 
 
@@ -199,6 +205,12 @@ def summarize(results: Dict[str, List[Dict[str, Any]]]) -> str:
             cells.append(f"{value:g}{delta}" if value is not None else "n/a")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
     lines.append("")
+    for name, rows in results.items():
+        failures = sum("error" in row for row in rows)
+        if failures:
+            lines.append(
+                f"**Incomplete: {name} failed {failures}/{len(rows)} cases. Do not compare averages.**"
+            )
     lines.append(
         "Adopt a variant only if quality, completeness and citations are >= baseline "
         "and latency/tokens/cost stay within the agreed tolerance."
@@ -219,32 +231,45 @@ def main() -> int:
     prices = json.loads(args.prices.read_text(encoding="utf-8"))
     cases = [c for c in manifest["cases"] if not args.case or c["id"] in args.case]
     variants = [_parse_variant(v) for v in (args.variant or ["baseline"])]
+    if not cases or set(args.case) - {c["id"] for c in cases}:
+        parser.error("No matching cases or unknown case ID")
+    if len(dict(variants)) != len(variants):
+        parser.error("Variant names must be unique")
 
     out_dir = ROOT / ".tmp" / "eval" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
-    storage_root = tempfile.mkdtemp(prefix="workbenchiq-eval-", dir=ROOT / ".tmp")
 
     results: Dict[str, List[Dict[str, Any]]] = {}
     for name, overrides in variants:
-        with _env({"UW_APP_STORAGE_ROOT": storage_root, **overrides}):
+        with (
+            tempfile.TemporaryDirectory(dir=ROOT / ".tmp") as storage_root,
+            _env(
+                {
+                    **overrides,
+                    "UW_APP_STORAGE_ROOT": storage_root,
+                    "STORAGE_BACKEND": "local",
+                    "DATABASE_BACKEND": "json",
+                }
+            ),
+        ):
             rows = []
             for case in cases:
                 print(f"[{name}] {case['id']} ...", flush=True)
                 try:
                     rows.append(run_case(case, args.workflow, prices))
                 except Exception as exc:  # noqa: BLE001
-                    rows.append({"case": case["id"], "error": f"{type(exc).__name__}: {exc}"})
+                    rows.append({"case": case["id"], "error": type(exc).__name__})
             results[name] = rows
 
     (out_dir / "results.json").write_text(
-        json.dumps({"variants": dict(variants), "results": results}, indent=2, ensure_ascii=False),
+        json.dumps({"variants": list(results), "results": results}, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
     summary = summarize(results)
     (out_dir / "summary.md").write_text(summary + "\n", encoding="utf-8")
     print(summary)
     print(f"\nReports: {out_dir}")
-    return 0
+    return int(any("error" in row for rows in results.values() for row in rows))
 
 
 if __name__ == "__main__":

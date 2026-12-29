@@ -206,7 +206,7 @@ export function AutomotiveClaimsOverview({
         <>
           <CommunicationClientPanel
             applicationId={applicationId}
-            insuredName={getExtractedText(d.application?.extracted_fields || {}, ['NomAssure', 'assure', 'Conducteur'])}
+            insuredName={getExtractedText(d.application?.extracted_fields || {}, ['InsuredName', 'NomAssure', 'AssuréNom', 'NomSouscripteur', 'PolicyholderName', 'assure'])}
             claimReference={d.application?.external_reference || applicationId.slice(0, 8)}
             decisionStatus="pending"
             boardLabel={tPersona('automotive_claims')}
@@ -215,7 +215,7 @@ export function AutomotiveClaimsOverview({
           {d.application && !d.application.external_reference && (
             <CustomerAffiliationBanner
               applicationId={applicationId}
-              suggestedName={getExtractedText(d.application.extracted_fields || {}, ['NomAssure', 'assure', 'Conducteur'])}
+              suggestedName={getExtractedText(d.application.extracted_fields || {}, ['InsuredName', 'NomAssure', 'AssuréNom', 'NomSouscripteur', 'PolicyholderName', 'assure'])}
               suggestedPhone={getExtractedText(d.application.extracted_fields || {}, ['TelephoneAssure'])}
               suggestedEmail={getExtractedText(d.application.extracted_fields || {}, ['EmailAssure'])}
               onAffiliated={() => d.fetchClaimData()}

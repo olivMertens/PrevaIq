@@ -20,7 +20,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-import httpx
+import httpx2 as httpx
 import pytest
 from openai import AsyncOpenAI
 from agent_framework import MCPStreamableHTTPTool
@@ -116,6 +116,102 @@ def test_contains_refusal_detects_en_and_fr():
 def _base_openai_env(monkeypatch):
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.openai.azure.com")
     monkeypatch.setenv("AZURE_OPENAI_API_KEY", "x" * 40)
+
+
+@pytest.mark.parametrize("entra", [True, False])
+def test_decisions_v1_wire_request(monkeypatch, entra):
+    from app.agents.decisions import decide_route
+
+    _base_openai_env(monkeypatch)
+    monkeypatch.setenv("AGENTS_OPENAI_TRANSPORT", "v1")
+    monkeypatch.setenv("AZURE_OPENAI_USE_AZURE_AD", str(entra))
+    monkeypatch.setenv("AZURE_OPENAI_DECISIONS_DEPLOYMENT", "router")
+    monkeypatch.setattr("azure.identity.get_bearer_token_provider", lambda *args: lambda: "fresh")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "router",
+                "answers": [
+                    {"type": "choice", "name": "route", "choice": "policy", "confidence": 0.96}
+                ],
+            },
+        )
+
+    monkeypatch.setattr(
+        "openai.DefaultAsyncHttpxClient",
+        lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(respond), **kwargs),
+    )
+
+    async def run():
+        settings = load_settings()
+        async with _build_chat_client(settings).client as client:
+            return await decide_route(client, settings.foundry.decisions_deployment, "Exclusions ?")
+
+    assert asyncio.run(run()) == "policy"
+    (request,) = requests
+    assert str(request.url) == "https://example.openai.azure.com/openai/v1/decisions"
+    assert request.headers["authorization"] == "Bearer " + ("fresh" if entra else "x" * 40)
+    payload = json.loads(request.content)
+    assert payload["model"] == "router" and payload["input"] == "Exclusions ?"
+    assert {c["value"] for c in payload["questions"][0]["choices"]} == {
+        "auto",
+        "analysis",
+        "policy",
+    }
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"type": "refusal"},
+        {"type": "choice", "choice": "analysis", "confidence": 0.35},
+    ],
+)
+def test_decisions_abstain(answer):
+    from unittest.mock import AsyncMock, MagicMock
+    from app.agents.decisions import decide_route
+
+    client = MagicMock()
+    client.with_options.return_value.decisions.create = AsyncMock(
+        return_value=SimpleNamespace(answers=[SimpleNamespace(name="route", **answer)])
+    )
+    assert asyncio.run(decide_route(client, "router", "Bonjour")) == "auto"
+    client.with_options.assert_called_once_with(max_retries=0)
+
+
+def test_auto_routing_timeout_and_explicit_mode_precedence(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.agents import agents, decisions
+    from app.agents.api_integration import agent_chat
+
+    _base_openai_env(monkeypatch)
+    monkeypatch.setenv("AGENTS_OPENAI_TRANSPORT", "v1")
+    monkeypatch.setenv("AZURE_OPENAI_DECISIONS_DEPLOYMENT", "router")
+    settings = load_settings()
+    router = AsyncMock(side_effect=TimeoutError)
+    agent = SimpleNamespace(run=AsyncMock(return_value="Response"))
+    monkeypatch.setattr(decisions, "decide_route", router)
+    monkeypatch.setattr(agents, "_get_chat_client", lambda *_: SimpleNamespace(client="client"))
+    monkeypatch.setattr(agents, "_create_agent", lambda *args, **kwargs: agent)
+    monkeypatch.setattr(agents, "create_chat_agent", AsyncMock(return_value=agent))
+    monkeypatch.setattr(agent_tools, "get_application_summary", lambda **kwargs: "Not for routing")
+    monkeypatch.setattr(agent_tools, "analyze_image_fraud", lambda **kwargs: "{}")
+
+    async def exercise():
+        explicit = await agent_chat(settings, "case", "Fraude photo ?", agent_type="policy")
+        assert explicit["agent"]["name"] == "PolicyAgent"
+        fraud = await agent_chat(settings, "case", "Fraude photo ?")
+        assert fraud["agent"]["name"] == "FraudDetectionAgent"
+        router.assert_not_awaited()
+        fallback = await agent_chat(settings, "case", "Que faire ?")
+        assert fallback["agent"]["name"] == "ChatAgent"
+        router.assert_awaited_once_with("client", "router", "Que faire ?")
+
+    asyncio.run(exercise())
 
 
 def test_build_chat_client_api_key_path(monkeypatch):

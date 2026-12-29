@@ -26,7 +26,7 @@ Usage::
     python scripts/generate_swiss_watch_claim.py --refine IMG_20260828_110322.jpg  # edit one photo
 
 Photos use the MAI-Image-2.6 deployment of ``generate_swiss_storm_claim.py``
-(``MAI_IMAGE_ENDPOINT`` and ``MAI_IMAGE_DEPLOYMENT`` override its defaults).
+(``MAI_IMAGE_ENDPOINT`` and ``MAI_IMAGE_DEPLOYMENT`` are required for photos).
 """
 
 from __future__ import annotations

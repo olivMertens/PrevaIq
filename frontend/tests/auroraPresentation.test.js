@@ -112,8 +112,12 @@ for (const locale of ['en', 'fr', 'de', 'de-CH']) {
       assert.doesNotMatch(html, /<details[^>]*\bopen(?:=|\s|>)/);
     }
     const {html, messages} = render('components/case/AuroraEvidenceSummary.tsx', locale, {
-      props: {applicationId: 'case'},
+      props: {applicationId: 'case', savedOnly: true},
     });
+    assert.ok(html.includes('25'));
+    assert.equal(render('components/case/AuroraEvidenceSummary.tsx', locale, {
+      saved: false, props: {applicationId: 'case', savedOnly: true},
+    }).html, '');
     assert.doesNotMatch(html, /demo|démo|simulat|synthe|synthé/i);
     assert.ok(!html.includes(messages.caseCockpit.aurora.summary.risk.split('{')[0]));
     const empty = render('components/case/AuroraRiskPanel.tsx', locale, {

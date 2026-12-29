@@ -18,7 +18,7 @@ Usage::
     python scripts/index_pdf_policies.py --file assets/pdf/prevaiq/prevaiq-ch-avb-kmu-geschaeftsversicherung-2026.pdf --force
 
 Photos use a MAI-Image-2.6 deployment through Microsoft Entra ID (no key):
-``MAI_IMAGE_ENDPOINT`` and ``MAI_IMAGE_DEPLOYMENT`` override the defaults below.
+Photo generation requires ``MAI_IMAGE_ENDPOINT`` and ``MAI_IMAGE_DEPLOYMENT``.
 """
 
 from __future__ import annotations
@@ -1047,10 +1047,10 @@ class MaiImages:
             DefaultAzureCredential,
         )
 
-        self.endpoint = os.getenv(
-            "MAI_IMAGE_ENDPOINT", "https://ai-workbenchiq-foundry.services.ai.azure.com"
-        ).rstrip("/")
-        self.deployment = os.getenv("MAI_IMAGE_DEPLOYMENT", "mai-image-2-6-temp")
+        self.endpoint = os.getenv("MAI_IMAGE_ENDPOINT", "").rstrip("/")
+        self.deployment = os.getenv("MAI_IMAGE_DEPLOYMENT", "")
+        if not self.endpoint or not self.deployment:
+            raise ValueError("Photo generation requires MAI_IMAGE_ENDPOINT and MAI_IMAGE_DEPLOYMENT")
         self.credential = ChainedTokenCredential(
             AzureCliCredential(process_timeout=60),
             DefaultAzureCredential(exclude_cli_credential=True),

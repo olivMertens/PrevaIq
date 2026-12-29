@@ -647,18 +647,15 @@ def _try_auto_affiliate_customer(app_md: ApplicationMetadata, storage_root: str)
 
     ef = app_md.extracted_fields or {}
     # Extract insured name from extracted fields
-    name_fields = [
-        "NomAssure",
-        "AssuréNom",
-        "NomSouscripteur",
-        "InsuredName",
-        "ApplicantName",
-        "PatientName",
-        "assure",
-        "beneficiaire",
-        "emprunteur",
-        "Conducteur",
-    ]
+    if app_md.persona == "automotive_claims":
+        name_fields = [
+            "InsuredName", "NomAssure", "AssuréNom", "NomSouscripteur", "PolicyholderName", "assure"
+        ]
+    else:
+        name_fields = [
+            "NomAssure", "AssuréNom", "NomSouscripteur", "InsuredName", "ApplicantName",
+            "PatientName", "assure", "beneficiaire", "emprunteur", "Conducteur",
+        ]
     insured_name = ""
     for target in name_fields:
         entry = ef.get(target)
@@ -687,20 +684,23 @@ def _try_auto_affiliate_customer(app_md: ApplicationMetadata, storage_root: str)
 
         customers = list_customers(storage_root)
         name_parts = [p.lower() for p in insured_name.split() if len(p) > 2]
-        if not name_parts:
+        if len(set(name_parts)) < 2:
             return
 
-        matched_customer = None
+        candidates = []
+        insured_parts = sorted(insured_name.lower().split())
         for c in customers:
             c_name = (c.name if hasattr(c, "name") else c.get("name", "")).lower()
-            # Strict match: ALL name parts (≥3 chars) must appear in customer name
-            matches = sum(1 for p in name_parts if p in c_name)
-            if len(name_parts) >= 2 and matches == len(name_parts):
-                matched_customer = c
-                break
+            if app_md.persona == "automotive_claims":
+                matches = insured_parts == sorted(c_name.split())
+            else:
+                matches = all(part in c_name for part in name_parts)
+            if matches:
+                candidates.append(c)
 
-        if not matched_customer:
+        if len(candidates) != 1:
             return
+        matched_customer = candidates[0]
 
         customer_id = (
             matched_customer.id
@@ -714,10 +714,9 @@ def _try_auto_affiliate_customer(app_md: ApplicationMetadata, storage_root: str)
         app_md.external_reference = customer_id
         save_application_metadata(storage_root, app_md)
         logger.info(
-            "Auto-affiliated app %s to customer %s (matched name: %s)",
+            "Auto-affiliated app %s to customer %s",
             app_md.id,
             customer_id,
-            insured_name,
         )
 
         # Add journey event to the customer
@@ -4591,6 +4590,7 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
             "STRICT RULES:\n"
             "- Return 3 to 4 short suggestions (at most 12 words), as questions or direct commands.\n"
             "- Make them application-specific using the supplied labels, tasks, status and persona.\n"
+            "- Match the insurance line to the persona. For automotive_claims use only motor insurance terms (CG Auto), never home insurance or IRSI.\n"
             "- Each suggestion must cover a distinct angle (coverage, evidence, fraud, recovery, compliance).\n"
             "- Professional tone. Keep acronyms (CG, AVB, IRSI, HCSF, Cat-Nat, LTV, SIU) unchanged; "
             "translate every other term, including labels quoted from the context.\n"
@@ -4637,6 +4637,11 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
             if not isinstance(s, str):
                 continue
             s = s.strip().strip('"').strip()
+            if app_md.persona == "automotive_claims" and re.search(
+                r"\b(?:habitation|IRSI|CIDE-COP|home(?:owners?)? insurance|household insurance|Hausratversicherung|Wohngebäudeversicherung)\b",
+                s, re.IGNORECASE,
+            ):
+                continue
             if not s or s.lower() in seen:
                 continue
             seen.add(s.lower())

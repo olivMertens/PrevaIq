@@ -300,13 +300,11 @@ def _get_chat_client(
     every call wastes ~10-30 ms per agent and forces ``DefaultAzureCredential``
     to re-bootstrap. Caching is safe because:
 
-    * ``Settings`` is a process-wide singleton (``load_settings`` is cached).
     * ``DefaultAzureCredential`` transparently refreshes expired tokens, so the
       same credential instance is fine for the lifetime of the process.
     * ``OpenAIChatClient`` / ``AsyncAzureOpenAI`` are designed to be shared.
 
-    The cache key includes ``id(settings)`` so hot-reloading settings in tests
-    (which produces a new instance) invalidates entries automatically.
+    Cache clients by connection, transport and deployment, not by settings identity.
     """
     openai = settings.openai
     cache_key = (
@@ -316,6 +314,7 @@ def _get_chat_client(
         openai.get_deployment(tier),
         openai.chat_api_version or openai.api_version,
         settings.foundry.agents_openai_api,
+        settings.foundry.agents_openai_transport,
     )
     cached = _CHAT_CLIENT_CACHE.get(cache_key)
     if cached is not None:
@@ -377,6 +376,9 @@ async def initialize_chat_runtime(settings: Settings) -> dict[str, float]:
 
 
 async def close_chat_runtime() -> None:
+    from .workflows import _AGENT_CACHE
+
+    _AGENT_CACHE.clear()
     clients = list(_CHAT_CLIENT_CACHE.values())
     _CHAT_CLIENT_CACHE.clear()
     _CHAT_TOKEN_PROVIDERS.clear()
@@ -414,7 +416,7 @@ def _build_chat_client(
         ManagedIdentityCredential,
         get_bearer_token_provider,
     )
-    from openai import AsyncAzureOpenAI, DefaultAsyncHttpxClient
+    from openai import AsyncAzureOpenAI, AsyncOpenAI, DefaultAsyncHttpxClient
 
     endpoint = settings.openai.endpoint
     if not endpoint:
@@ -448,42 +450,34 @@ def _build_chat_client(
                     span.set_attribute("workbenchiq.chat.auth_ms", duration)
                     logger.info("chat authentication: duration_ms=%.1f", duration)
 
-        async_client = AsyncAzureOpenAI(
-            azure_endpoint=endpoint,
-            azure_deployment=deployment,
-            api_version=api_version,
-            azure_ad_token_provider=token_provider,
-            http_client=DefaultAsyncHttpxClient(
-                event_hooks={
-                    "request": [_http_request_started],
-                    "response": [_http_response_received],
-                }
-            ),
-            max_retries=1,
-            timeout=90.0,
-        )
-        client = client_cls(model=deployment, async_client=async_client)
-        _CHAT_TOKEN_PROVIDERS[id(client)] = token_provider
-        return client
-
-    if not settings.openai.api_key:
+    elif not settings.openai.api_key:
         raise RuntimeError("AZURE_OPENAI_API_KEY manquant (et use_azure_ad=false).")
 
-    async_client = AsyncAzureOpenAI(
-        azure_endpoint=endpoint,
-        azure_deployment=deployment,
-        api_version=api_version,
-        api_key=settings.openai.api_key,
-        http_client=DefaultAsyncHttpxClient(
+    options: dict[str, Any] = {
+        "http_client": DefaultAsyncHttpxClient(
             event_hooks={"request": [_http_request_started], "response": [_http_response_received]}
         ),
-        max_retries=1,
-        timeout=90.0,
-    )
-    return client_cls(
-        model=deployment,
-        async_client=async_client,
-    )
+        "max_retries": 1,
+        "timeout": 90.0,
+    }
+    if settings.foundry.agents_openai_transport == "v1":
+        async_client = AsyncOpenAI(
+            base_url=f"{endpoint.rstrip('/')}/openai/v1/",
+            api_key=token_provider if settings.openai.use_azure_ad else settings.openai.api_key,
+            **options,
+        )
+    else:
+        if settings.openai.use_azure_ad:
+            options["azure_ad_token_provider"] = token_provider
+        else:
+            options["api_key"] = settings.openai.api_key
+        async_client = AsyncAzureOpenAI(
+            azure_endpoint=endpoint, azure_deployment=deployment, api_version=api_version, **options
+        )
+    client = client_cls(model=deployment, async_client=async_client)
+    if settings.openai.use_azure_ad:
+        _CHAT_TOKEN_PROVIDERS[id(client)] = token_provider
+    return client
 
 
 async def create_chat_agent(

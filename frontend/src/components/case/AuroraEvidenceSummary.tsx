@@ -6,11 +6,12 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useAuroraEvidence } from './useAuroraEvidence';
 
 export default function AuroraEvidenceSummary({
-  applicationId, onOpen,
-}: {applicationId: string; onOpen?: () => void}) {
+  applicationId, onOpen, savedOnly = false,
+}: {applicationId: string; onOpen?: () => void; savedOnly?: boolean}) {
   const t = useTranslations('caseCockpit.aurora');
   const locale = useLocale();
   const {forecast, context, status, error, initializing} = useAuroraEvidence(applicationId);
+  if (savedOnly && !forecast && !error) return null;
   const support = forecast?.decision_support;
   const isDemo = forecast?.provenance?.source === 'demo_simulation';
   const riskStyle = support && {

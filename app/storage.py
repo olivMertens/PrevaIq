@@ -491,7 +491,7 @@ def canonical_analysis_payload(metadata: ApplicationMetadata) -> Dict[str, Any]:
 
 # Bump to rebuild every cached translation when the localization contract changes
 # (per-part source languages, stray-language prose, translation prompt, analysis labels).
-_LOCALIZATION_CONTRACT_VERSION = 5
+_LOCALIZATION_CONTRACT_VERSION = 6
 
 
 def analysis_source_revision(metadata: ApplicationMetadata) -> str:
@@ -879,6 +879,22 @@ def load_application(root: str, app_id: str) -> Optional[ApplicationMetadata]:
         return None
     if metadata.id != resolved_id:
         metadata.id = resolved_id or metadata.id
+    # Repair legacy derived context in memory before localization, including direct Ask IQ reads.
+    if metadata.persona in {"automotive_claims", "life_health_claims", "underwriting"} and (
+        any(
+            isinstance(t, dict) and "CG Habitation" in str(t.get("task"))
+            for t in metadata.context_tasks or []
+        )
+        or any(
+            isinstance(label, dict)
+            and label.get("key") in {"rc_habitation", "sinistre_habitation", "convention_irsi"}
+            for label in metadata.context_labels or []
+        )
+    ):
+        from .processing import generate_context_labels, generate_context_tasks
+
+        metadata.context_labels = generate_context_labels(metadata)
+        metadata.context_tasks = generate_context_tasks(metadata)
     return metadata
 
 

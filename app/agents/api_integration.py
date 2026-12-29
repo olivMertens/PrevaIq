@@ -315,9 +315,25 @@ async def agent_chat(
     image_terms = {"photo", "photos", "image", "images", "png", "jpg", "jpeg", "capture"}
     lowered_message = message.lower()
     looks_like_fraud = agent_type in {"fraud", "fraud_detection"} or (
-        any(term in lowered_message for term in fraud_terms)
+        agent_type == "auto"
+        and any(term in lowered_message for term in fraud_terms)
         and any(term in lowered_message for term in image_terms)
     )
+
+    if agent_type == "auto" and not looks_like_fraud and 0 < len(message) <= 2000:
+        deployment = settings.foundry.decisions_deployment
+        if deployment:
+            from openai import OpenAIError
+
+            from .decisions import decide_route
+
+            try:
+                with start_span("chat.decisions"):
+                    agent_type = await decide_route(
+                        _get_chat_client(settings).client, deployment, message
+                    )
+            except (OpenAIError, TimeoutError, ValueError, TypeError, AttributeError) as exc:
+                logger.warning("Decisions unavailable (%s); retaining Auto", type(exc).__name__)
 
     agent = None
     agent_name = "ChatAgent"

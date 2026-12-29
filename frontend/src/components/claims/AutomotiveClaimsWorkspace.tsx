@@ -86,7 +86,7 @@ export default function AutomotiveClaimsWorkspace({
     <div className="flex min-h-0 flex-1 flex-col">
       {status.error && <p role="alert" className="bg-rose-50 p-3 text-sm text-rose-900">{status.error}</p>}
       <div className={view === 'overview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        {view === 'overview' && <div className="px-4 pt-3"><AuroraEvidenceSummary applicationId={application.id} onOpen={() => onChangeView('weather')} /></div>}
+        {view === 'overview' && <div className="px-4 pt-3 empty:hidden"><AuroraEvidenceSummary key={application.id} savedOnly applicationId={application.id} onOpen={() => onChangeView('weather')} /></div>}
         <AutomotiveClaimsOverview key={`${application.id}-${application.analysis_language ?? ''}`} applicationId={application.id} analysisControls={controls} />
       </div>
       {view !== 'overview' && view !== 'source' && (

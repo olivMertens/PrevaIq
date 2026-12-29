@@ -33,6 +33,8 @@ locals {
     AZURE_OPENAI_MODEL_NAME                           = local.primary_model
     AZURE_OPENAI_CHAT_DEPLOYMENT_NAME                 = local.primary_model
     AZURE_OPENAI_CHAT_MODEL_NAME                      = local.primary_model
+    AGENTS_OPENAI_TRANSPORT                           = var.agents_openai_use_v1 || var.decisions_deployment != "" ? "v1" : "dated"
+    AZURE_OPENAI_DECISIONS_DEPLOYMENT                 = var.decisions_deployment
     AZURE_OPENAI_NANO_DEPLOYMENT_NAME                 = local.nano_model
     AZURE_OPENAI_NANO_MODEL_NAME                      = local.nano_model
     AZURE_OPENAI_API_VERSION                          = local.openai_api_version

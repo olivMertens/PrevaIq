@@ -980,7 +980,7 @@
       "missingReport": "Constat amiable (tiers impliqué)"
     },
     "tasks": {
-      "verifyCoverage": "Vérifier couverture CG Habitation",
+      "verifyCoverage": "Vérifier la couverture prévue par les conditions générales",
       "mandateExpert": "Mandater expert si > 5 000 €",
       "applyFranchise": "Appliquer franchise DDE (250 €)",
       "thirdPartyRecourse": "Engager recours tiers — convention IRSI / CIDE-COP",

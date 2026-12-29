@@ -13,6 +13,39 @@ $env:PREVAIQ_API_KEY = "<32+ characters>"; $env:PREVAIQ_PG_PASSWORD = "<password
 
 The tenant and subscription can also be provided with `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
 
+## Compare the public source with running images
+
+Use a full clone of the public GitHub repository, authenticated GitHub and Azure CLIs,
+and the intended Azure subscription. Run from the repository root:
+
+```powershell
+git fetch origin --prune
+python .\scripts\check_deployment_parity.py --group $env:RESOURCE_GROUP --api $env:API_APP --frontend $env:FRONTEND_APP --strict
+```
+
+This read-only check compares the SHA prefix of each traffic-serving image to the
+**remote default branch**, not the current checkout. `ahead` and `behind` count
+commits relative to that branch. A suffix denotes a custom or dirty build: only
+its possible base is known. A matching tag is **not** a binary attestation; tags
+can be reused. The JSON omits resource names, hostnames, arbitrary tag text, app
+settings and claims. Exit 2 means incomplete evidence (including missing history,
+ambiguous containers or incomplete traffic); `--strict` also exits 1 for drift or
+unverifiable tags. Without `--strict`, inspect `tags_aligned` in the report.
+
+Before promoting a build, merge the intended source, build both components from
+the same clean commit with `.\infra\deploy.ps1` without a custom tag, record the
+registry digests privately, then repeat the check. Do not overwrite a newer
+deployment just to make its tags match an older default branch.
+
+For the optional [agent v1 transport and Decisions evaluation](architecture.md#agent-transport-and-decision-routing),
+set `agentsOpenAIUseV1` (Terraform `agents_openai_use_v1`) for v1 alone. Providing
+`decisionsDeployment` (`decisions_deployment`) selects v1 and enables routing to
+an **existing** deployment. Defaults are `false` and `''`; neither template buys
+model capacity for this option. Set Aurora endpoint and expiry per environment;
+the examples do not select a shared resource. Demo photo generation likewise
+requires `MAI_IMAGE_ENDPOINT` and `MAI_IMAGE_DEPLOYMENT` for the documented image
+model. Building PDFs from existing assets does not require those settings.
+
 ## Infrastructure
 
 `infra/main.bicep` and `infra/terraform/` describe the same resources, names, and optional private network. Use exactly one tool per environment.

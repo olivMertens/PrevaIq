@@ -22,7 +22,8 @@ pg_admin_login      = "prevaiqadmin"
 
 # Aurora Key-authenticated managed endpoint. Store the key with
 # infra/set-aurora-endpoint-secret.ps1 before enabling the secret reference.
-# aurora_foundry_endpoint            = "https://ol-workspace-aurora-fqedr.swedencentral.inference.ml.azure.com/score"
+# aurora_foundry_endpoint            = "https://<endpoint>.<region>.inference.ml.azure.com/score"
+# aurora_endpoint_expires_at         = ""
 # aurora_endpoint_key_secret_enabled = true
 # aurora_initial_condition_blob_url  = "https://<storage>.blob.core.windows.net/<container>/initial.nc"
 # aurora_enabled                     = true

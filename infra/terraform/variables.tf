@@ -33,6 +33,18 @@ variable "search_location" {
   default     = "francecentral"
 }
 
+variable "agents_openai_use_v1" {
+  description = "Opt in to Azure OpenAI v1 for Agent Framework clients."
+  type        = bool
+  default     = false
+}
+
+variable "decisions_deployment" {
+  description = "Existing gpt-6-luna deployment alias for optional Auto routing. Enables v1. No model is provisioned."
+  type        = string
+  default     = ""
+}
+
 variable "postgres_database_name" {
   description = "PostgreSQL database name. Kept as workbenchiq: the application schema and existing data live in it."
   type        = string

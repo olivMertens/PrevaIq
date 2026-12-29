@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ApplicationMetadata, ContextTask } from '@/lib/types';
 import { getMediaUrl } from '@/lib/api';
+import { getCustomer360 } from '@/lib/customer360-api';
 import { brand, isWorkbenchSystem } from '@/lib/brand';
 import { formatAmount } from '@/lib/currency';
 import { useApplicationCurrency } from '@/lib/CurrencyProvider';
@@ -38,40 +39,25 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
   const analysisLabels = application?.analysis_labels;
   const docMarkdown = String((application as unknown as Record<string, unknown>)?.document_markdown || '');
 
-  // Customer 360 cross-reference — by external_reference or auto-match by name
+  // Only the backend can establish an affiliation; a shared first name is not a link.
   const externalReference = application?.external_reference ?? null;
-  const [customerData, setCustomerData] = useState<Record<string, unknown> | null>(null);
-  const [autoMatchedId, setAutoMatchedId] = useState<string | null>(null);
-  const matchedCustomerId = externalReference || autoMatchedId;
+  const [customer, setCustomer] = useState<{reference: string; data: Record<string, unknown>} | null>(null);
+  const customerData = customer?.reference === externalReference ? customer.data : null;
   useEffect(() => {
-    if (externalReference) {
-      fetch(`/api/customers/${encodeURIComponent(externalReference)}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(data => { if (data) setCustomerData(data); })
-        .catch(() => {});
-      return;
-    }
-    // Auto-match by insured name from extracted fields
-    const insuredName = getFieldValue(ef, ['NomAssure', 'AssuréNom', 'NomSouscripteur'], '');
-    if (!insuredName) return;
-    fetch('/api/customers')
-      .then(r => r.ok ? r.json() : [])
-      .then((customers: Array<{ id: string; name: string }>) => {
-        const nameParts = insuredName.toLowerCase().split(/\s+/);
-        const match = customers.find((c: { id: string; name: string }) => {
-          const cName = c.name?.toLowerCase() || '';
-          return nameParts.some(p => p.length > 2 && cName.includes(p));
-        });
-        if (match) {
-          setAutoMatchedId(match.id);
-          fetch(`/api/customers/${encodeURIComponent(match.id)}`)
-            .then(r => r.ok ? r.json() : null)
-            .then(data => { if (data) setCustomerData(data); })
-            .catch(() => {});
-        }
+    if (!externalReference) return;
+    let active = true;
+    getCustomer360(externalReference)
+      .then(data => {
+        if (active) setCustomer({reference: externalReference, data: {...data}});
       })
-      .catch(() => {});
-  }, [externalReference, ef]);
+      .catch(() => {
+        if (active) {
+          setCustomer(null);
+          console.warn('Customer 360 profile unavailable');
+        }
+      });
+    return () => { active = false; };
+  }, [externalReference]);
 
   // Derive key info from document_markdown when structured fields are missing or unusable.
   const markdownDerivedFields = useMemo(() => {
@@ -304,6 +290,7 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
         policyId: undefined as PropertyPolicyId | undefined,
       };
     });
+    if (application?.persona === 'automotive_claims') return items;
     for (const policy of propertyPolicyReferences(country)) {
       items.push({
         source: t(`evidence.${policy.labelKey}`),
@@ -317,7 +304,7 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
       });
     }
     return items;
-  }, [files, country, t]);
+  }, [files, country, application?.persona, t]);
 
   // Build coherent narrative timeline from extracted fields (correlates with ChronologicalOverview)
   const liabilityEvents = useMemo(() => {
@@ -529,7 +516,6 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
     files,
     docMarkdown,
     customerData,
-    matchedCustomerId,
     markdownDerivedFields,
     markdownDerivedDamages,
     aiSummary,

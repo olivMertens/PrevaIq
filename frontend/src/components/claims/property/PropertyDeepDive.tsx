@@ -56,7 +56,7 @@ export default function PropertyDeepDive({
     case 'summary':
       return (
         <div className="space-y-4">
-        <AuroraEvidenceSummary applicationId={application.id} />
+        <AuroraEvidenceSummary applicationId={application.id} savedOnly={application.persona === 'automotive_claims'} />
         <SummaryTab
           aiSummary={aiSummary}
           damages={[
@@ -104,7 +104,7 @@ export default function PropertyDeepDive({
           linkedCustomerId={application.external_reference}
           claimNature={field('NatureSinistre', 'CauseOfLoss')}
           estimatedAmount={estimatedAmount}
-          insuredName={field('InsuredName', 'NomAssure', 'NomSouscripteur')}
+          insuredName={field('InsuredName', 'NomAssure', 'AssuréNom', 'NomSouscripteur', 'PolicyholderName', 'assure')}
           claimReference={field('ClaimNumber', 'NumeroSinistre', 'ReferenceDossier') || application.external_reference || application.id}
           settlementAmount={field('SettlementAmount', 'MontantIndemnisation', 'IndemniteRecommandee', 'MontantEstime')}
           decisionStatus={decisionStatus}

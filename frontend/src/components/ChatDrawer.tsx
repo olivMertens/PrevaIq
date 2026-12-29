@@ -142,7 +142,7 @@ export default function ChatDrawer({
     const labelTypes = new Set((contextLabels || []).map(l => l.type));
     const taskCategories = new Set((contextTasks || []).map(t => t.category));
     const hasFraud = labelTypes.has('fraud');
-    const hasSIU = labelKeys.has('fraude_elevee') || labelKeys.has('renvoi_siu');
+    const hasSIU = labelKeys.has('fraude_elevee') || labelKeys.has('siu_referral') || labelKeys.has('renvoi_siu');
     const isMajor = labelKeys.has('sinistre_majeur');
     const hasCatNat = labelKeys.has('regime_catnat') || labelKeys.has('catnat_non_confirmee');
     const hasMissingDocs = taskCategories.has('documents');

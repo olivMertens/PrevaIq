@@ -340,6 +340,7 @@ def _agent_config_key(settings: Settings, tier: str = "chat") -> tuple:
         o.api_key or "",
         getattr(o, "reasoning_effort", "low"),
         getattr(getattr(settings, "foundry", None), "agents_openai_api", "responses"),
+        getattr(getattr(settings, "foundry", None), "agents_openai_transport", "dated"),
     )
 
 

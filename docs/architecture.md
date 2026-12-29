@@ -212,6 +212,7 @@ findings, with unavailable context or branches flagged for human review.
 |-------|-----|----------|
 | JSON analysis prompts and field extraction (`app/openai_client.py`) | Chat Completions, retained | `AZURE_OPENAI_ENDPOINT` |
 | Microsoft Agent Framework agents for chat and workflows | Responses through `OpenAIChatClient`, with rollback `AGENTS_OPENAI_API=chat_completions` | `AZURE_OPENAI_ENDPOINT` |
+| Optional Auto chat intent routing | Azure OpenAI v1 Decisions `choice`, not an insurance decision | `AZURE_OPENAI_ENDPOINT` |
 | Optional configured Foundry agents, distinct from the direct Web IQ MCP tool | Responses `agent_reference` through `AIProjectClient`; unavailable integrations stay unconfigured | `FOUNDRY_PROJECT_ENDPOINT` (`settings.foundry`) |
 | Document extraction | Content Understanding GA `2025-11-01` | `AZURE_CONTENT_UNDERSTANDING_ENDPOINT` |
 | Aurora weather forecasting for property-claim decision support | Custom task messages plus NetCDF files over Blob Storage; deterministic by default | `AURORA_FOUNDRY_ENDPOINT` and the configured private task container; application I/O uses managed identity and Aurora receives a short-lived delegated SAS |
@@ -225,6 +226,55 @@ The dossier GET returns the same context for the overview and weather tabs. This
 no service, network path or automatic inference loop: new forecasts remain an explicit
 bounded POST, separately gated by generation availability. Stored historical results
 cannot predict present weather, distant dates or seasonal climate.
+
+The automotive overview shows weather evidence only when saved, or a retrieval
+error. The weather tab remains available. Initial document flags can recommend
+the fraud workflow; they are not a fraud finding or a referral to investigators.
+Auto coverage and third-party tasks use motor terms, including when reading
+older property-labeled cases. Client 360 links an unlinked auto case only to a
+unique matching full insured name, not a driver, title or partial name. For a
+ConstaQuick demonstration, import the simulated report with the insured's name
+and verify the policy and vehicle in Client 360 before confirming any ambiguous
+match. There is no automatic transfer from the simulator.
+
+### Agent transport and decision routing
+
+The [Agent Framework harness](https://learn.microsoft.com/agent-framework/concepts/harness)
+runs inside the API. This is not a migration to a hosted agent. Existing model
+aliases and dated transport remain the baseline. `AGENTS_OPENAI_TRANSPORT=v1`
+uses [Azure OpenAI v1](https://learn.microsoft.com/azure/foundry/openai/api-version-lifecycle)
+with the resource root, deployment alias and a renewable Entra token or API key.
+This is independent of Responses vs Chat Completions; direct JSON, fraud vision,
+embeddings and Content Understanding calls do not change.
+
+For an isolated trial, set the following in a separate shell before starting
+any application process. The command makes six billable calls with synthetic
+FR/EN/DE inputs, not stored cases. It exits nonzero on any error or wrong route.
+
+```powershell
+$env:AGENTS_OPENAI_TRANSPORT = "v1"
+$env:AZURE_OPENAI_DECISIONS_DEPLOYMENT = "<existing-gpt-6-luna-alias>"
+uv run --python 3.12 python -m scripts.eval_decisions
+```
+
+The [Decisions API](https://learn.microsoft.com/azure/foundry/openai/how-to/decisions)
+uses `/openai/v1/decisions` and an ordered answer list. Do not substitute
+[Microsoft-Decision-1.1](https://learn.microsoft.com/azure/foundry/foundry-models/how-to/use-foundry-models-microsoft-decision):
+it uses a different provider and question schema. In the app, enabling this
+option sends only the current Auto message (up to 2,000 characters; it may
+contain personal data), not attachments, dossier context or history. Explicit
+modes and photo-fraud requests bypass it. A single call has a three-second
+budget and no retry. Only `policy` and `analysis` can specialize the route;
+confidence below 0.85, ambiguity, refusal or service errors retain the existing
+Auto agent. This threshold is a trial setting, not a calibrated risk score.
+Unset the deployment to disable routing; unset the transport to roll back.
+
+Following the [Foundry model selection guidance](https://devblogs.microsoft.com/foundry/build-2026-foundry-models/)
+and [fixed-harness comparison](https://techcommunity.microsoft.com/blog/azure-ai-foundry-blog/same-harness-new-model-how-microsoft-decision-1-1-improved-our-agent%E2%80%99s-decisions/4577926),
+compare candidates on identical inputs before promotion. The pipeline harness
+below measures document workflows, not interactive Decisions. Use non-sensitive
+variant names. Reports omit override values and raw errors; failed cases set a
+nonzero exit code. Local storage isolation does not disable cloud inference.
 
 ## Observability and recovery
 

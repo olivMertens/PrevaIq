@@ -2383,6 +2383,9 @@ def _run_section_prompts(
 # ===========================================================================
 
 
+_PROPERTY_PERSONAS = {"habitation_claims", "property_casualty_claims"}
+
+
 def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
     """Generate context labels from analysis results.
 
@@ -2609,6 +2612,8 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
     cause = _fv("NatureSinistre", "CauseOfLoss").lower()
     desc = _fv("DescriptionSinistre", "Description").lower()
     combined = f"{cause} {desc}"
+    is_property = persona in _PROPERTY_PERSONAS
+    damage = combined if is_property or persona == "automotive_claims" else ""
     # Swiss claims: no French conventions (IRSI) nor Cat-Nat regime, amounts in CHF.
     jurisdiction = application_jurisdiction(app_md)
     swiss = jurisdiction.country == "CH"
@@ -2616,7 +2621,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
     # 1. Guarantee labels (from nature/cause) ----------------------------------
     import re
 
-    if re.search(
+    if is_property and re.search(
         r"dégâts? des eaux|dde|fuite|infiltration|inondation"
         r"|wasserschaden|leitungswasser|überschwemmung|hochwasser",
         combined,
@@ -2643,7 +2648,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
             }
         )
     if re.search(
-        r"tempête|grêle|neige|vent|ouragan|tornade|hagel|sturm|unwetter|gewitter", combined
+        r"tempête|grêle|neige|\bvent\b|ouragan|tornade|hagel|sturm|unwetter|gewitter", damage
     ):
         labels.append(
             {
@@ -2654,7 +2659,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "sky",
             }
         )
-    if re.search(r"vol|cambriolage|effraction|vandalisme|diebstahl|einbruch", combined):
+    if re.search(r"\bvol\b|cambriolage|effraction|vandalisme|diebstahl|einbruch", damage):
         labels.append(
             {
                 "key": "garantie_vol",
@@ -2674,7 +2679,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     "color": "rose",
                 }
             )
-    if re.search(r"incendie|feu|explosion|fumée|brand|feuer", combined):
+    if re.search(r"incendie|\bfeu\b|explosion|fumée|brand|feuer", damage):
         labels.append(
             {
                 "key": "garantie_incendie",
@@ -2684,9 +2689,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "orange",
             }
         )
-    if re.search(
-        r"bris de glace|vitre|fenêtre|vitrage|glasbruch|verglasung|schaufenster", combined
-    ):
+    if re.search(r"bris de glace|vitre|fenêtre|vitrage|glasbruch|verglasung|schaufenster", damage):
         labels.append(
             {
                 "key": "bris_glace",
@@ -2696,7 +2699,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "cyan",
             }
         )
-    if re.search(r"responsabilité civile|\brc\b|tiers|voisin", combined):
+    if is_property and re.search(r"responsabilité civile|\brc\b|tiers|voisin", combined):
         labels.append(
             {
                 "key": "rc_habitation",
@@ -2706,9 +2709,13 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "indigo",
             }
         )
-    if not swiss and re.search(
-        r"cat.?nat|catastrophe naturelle|séisme|mouvement de terrain|sécheresse|avalanche|submersion|crue",
-        combined,
+    if (
+        is_property
+        and not swiss
+        and re.search(
+            r"cat.?nat|catastrophe naturelle|séisme|mouvement de terrain|sécheresse|avalanche|submersion|crue",
+            combined,
+        )
     ):
         labels.append(
             {
@@ -2719,10 +2726,14 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "amber",
             }
         )
-    if swiss and re.search(
-        r"elementar|hagel|sturm|unwetter|hochwasser|überschwemmung|lawine|erdrutsch"
-        r"|steinschlag|felssturz|schneedruck|grêle|tempête|inondation|crue|avalanche",
-        combined,
+    if (
+        is_property
+        and swiss
+        and re.search(
+            r"elementar|hagel|sturm|unwetter|hochwasser|überschwemmung|lawine|erdrutsch"
+            r"|steinschlag|felssturz|schneedruck|grêle|tempête|inondation|crue|avalanche",
+            combined,
+        )
     ):
         labels.append(
             {
@@ -2746,7 +2757,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
         )
 
     # Fallback
-    if not labels:
+    if not any(label["type"] == "guarantee" for label in labels):
         if persona == "automotive_claims":
             labels.append(
                 {
@@ -2767,7 +2778,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     "color": "slate",
                 }
             )
-        else:
+        elif is_property:
             labels.append(
                 {
                     "key": "sinistre_habitation",
@@ -2834,15 +2845,27 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 )
             # Fraud indicators
             fi = parsed.get("fraud_indicators") or parsed.get("fraud_flags")
+            if section_name == "fraud_detection" and _sub == "red_flag_analysis":
+                fi = fi or parsed.get("red_flags") or parsed.get("indicators")
             if fi and isinstance(fi, list) and len(fi) > 0:
                 labels.append(
                     {
                         "key": "indicateurs_fraude",
                         "label": "Indicateurs de fraude",
                         "type": "fraud",
-                        "urgency": "critical",
+                        "urgency": "warning",
                         "color": "rose",
-                        "tooltip": "; ".join(str(f) for f in fi[:3]),
+                        "tooltip": "; ".join(
+                            str(
+                                f.get("indicator")
+                                or f.get("description")
+                                or f.get("category")
+                                or ""
+                            )
+                            if isinstance(f, dict)
+                            else str(f)
+                            for f in fi[:3]
+                        ),
                     }
                 )
 
@@ -2907,12 +2930,12 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     source_url = first.get("url", first.get("source_url", ""))
                 elif isinstance(first, str):
                     source_url = first
-            # Switzerland has no Cat-Nat regime: the check confirms the weather event.
+            generic_event = swiss or not is_property
             if verified:
                 labels.append(
                     {
-                        "key": "evenement_confirme" if swiss else "catnat_confirmee",
-                        "label": "✓ Événement confirmé" if swiss else "✓ Cat-Nat confirmée",
+                        "key": "evenement_confirme" if generic_event else "catnat_confirmee",
+                        "label": "✓ Événement confirmé" if generic_event else "✓ Cat-Nat confirmée",
                         "type": "verification",
                         "urgency": "success",
                         "color": "emerald",
@@ -2923,8 +2946,12 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
             else:
                 labels.append(
                     {
-                        "key": "evenement_non_confirme" if swiss else "catnat_non_confirmee",
-                        "label": "✗ Événement non confirmé" if swiss else "✗ Cat-Nat non confirmée",
+                        "key": "evenement_non_confirme"
+                        if generic_event
+                        else "catnat_non_confirmee",
+                        "label": "✗ Événement non confirmé"
+                        if generic_event
+                        else "✗ Cat-Nat non confirmée",
                         "type": "verification",
                         "urgency": "warning",
                         "color": "amber",
@@ -3080,13 +3107,25 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
     # Swiss claims follow the AVB (no French conventions nor Cat-Nat), amounts in CHF.
     jurisdiction = application_jurisdiction(app_md)
     swiss = jurisdiction.country == "CH"
-    policy_ref = "AVB (CH)" if swiss else "CG Habitation"
+    is_property = persona in _PROPERTY_PERSONAS
+    damage_claim = is_property or persona == "automotive_claims"
+    if swiss:
+        policy_ref = "AVB (CH)"
+    elif is_property:
+        policy_ref = "CG Habitation"
+    else:
+        policy_ref = {
+            "automotive_claims": "CG Auto",
+            "life_health_claims": "CG Santé",
+        }.get(persona, "du contrat")
 
     def _cause_has(*words: str) -> bool:
-        return any(word in cause for word in words)
+        return damage_claim and any(word in cause for word in words)
 
     # Task 1: Verify coverage
-    if _cause_has("dde", "dégât", "fuite", "inondation", "wasserschaden", "leitungswasser"):
+    if is_property and _cause_has(
+        "dde", "dégât", "fuite", "inondation", "wasserschaden", "leitungswasser"
+    ):
         tasks.append(
             {
                 "key": "verify_dde_coverage",
@@ -3196,7 +3235,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
                 "key": "third_party_recourse",
                 "task": (
                     "Engager recours tiers"
-                    if swiss
+                    if swiss or not is_property
                     else "Engager recours tiers — convention IRSI / CIDE-COP"
                 ),
                 "category": "recourse",
@@ -3219,14 +3258,14 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
         for f in files
         for ext in (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
     )
-    if not has_photos:
+    if damage_claim and not has_photos:
         missing.append("Photos des dommages (min. 3)")
-    if not any(
+    if damage_claim and not any(
         word in file_names_lower
         for word in ("devis", "facture", "offerte", "rechnung", "kostenvoranschlag")
     ):
         missing.append("Devis ou facture de réparation")
-    if tiers in ("oui", "yes", "true") and "constat" not in file_names_lower:
+    if damage_claim and tiers in ("oui", "yes", "true") and "constat" not in file_names_lower:
         missing.append("Constat amiable (tiers impliqué)")
     if missing:
         tasks.append(
@@ -3264,7 +3303,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
             )
 
     # Task 7: Cat-Nat verification (French regime only)
-    if not swiss and re.search(r"cat.?nat|catastrophe|séisme|inondation", cause):
+    if is_property and not swiss and re.search(r"cat.?nat|catastrophe|séisme|inondation", cause):
         wi = {}
         if fa and isinstance(fa, dict):
             wi = fa.get("web_intelligence") or fa.get("overall_assessment", {}).get(

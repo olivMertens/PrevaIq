@@ -42,6 +42,12 @@ param fabricWorkspaceId string = ''
 @description('Fabric Data Agent item ID')
 param fabricDataAgentId string = ''
 
+@description('Opt in to Azure OpenAI v1 for Agent Framework clients.')
+param agentsOpenAIUseV1 bool = false
+
+@description('Existing gpt-6-luna deployment alias for optional Auto routing. Enables v1. No model is provisioned.')
+param decisionsDeployment string = ''
+
 @description('Enable the managed Foundry Aurora 1.5 forecast adapter after tenant deployment and contract validation.')
 param auroraEnabled bool = false
 
@@ -1099,6 +1105,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
             { name: 'AZURE_OPENAI_MODEL_NAME', value: 'gpt-5.4-mini' }
             { name: 'AZURE_OPENAI_CHAT_DEPLOYMENT_NAME', value: 'gpt-5.4-mini' }
             { name: 'AZURE_OPENAI_CHAT_MODEL_NAME', value: 'gpt-5.4-mini' }
+            { name: 'AGENTS_OPENAI_TRANSPORT', value: agentsOpenAIUseV1 || !empty(decisionsDeployment) ? 'v1' : 'dated' }
+            { name: 'AZURE_OPENAI_DECISIONS_DEPLOYMENT', value: decisionsDeployment }
             { name: 'AZURE_OPENAI_NANO_DEPLOYMENT_NAME', value: 'gpt-5.4-nano' }
             { name: 'AZURE_OPENAI_NANO_MODEL_NAME', value: 'gpt-5.4-nano' }
             { name: 'AZURE_OPENAI_API_VERSION', value: '2025-04-01-preview' }

@@ -86,7 +86,7 @@
         <mxCell id="frontend-heading" value="Next.js Container App" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="frontend" diagramRole="label">
           <mxGeometry x="64" y="12" width="204" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="frontend-body" value="ca-frontend-demo&#10;Server-side API proxy / key&#10;Entra session + UI locales&#10;C: managed-identity image pull" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="frontend" diagramRole="label">
+        <mxCell id="frontend-body" value="Frontend container app&#10;Server-side API proxy / key&#10;Entra session + UI locales&#10;C: managed-identity image pull" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="frontend" diagramRole="label">
           <mxGeometry x="14" y="62" width="252" height="108" as="geometry" />
         </mxCell>
         <mxCell id="api" value="" style="rounded=0;fillColor=#EAF3FC;strokeColor=#17395C;strokeWidth=1.5;container=1;collapsible=0;html=0;" vertex="1" parent="1" diagramRole="node">
@@ -98,7 +98,7 @@
         <mxCell id="api-heading" value="FastAPI Container App" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="api" diagramRole="label">
           <mxGeometry x="64" y="12" width="294" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="api-body" value="ca-api-demo / Python 3.12&#10;MAF agents run inside this process&#10;Bounded extraction, analysis and review&#10;A: Aurora adapter / B: external tools&#10;C: ACR image + telemetry" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="api" diagramRole="label">
+        <mxCell id="api-body" value="API container app / Python 3.12&#10;MAF agents run inside this process&#10;Bounded extraction, analysis and review&#10;A: Aurora adapter / B: external tools&#10;C: ACR image + telemetry" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="api" diagramRole="label">
           <mxGeometry x="14" y="62" width="342" height="148" as="geometry" />
         </mxCell>
         <mxCell id="models" value="" style="rounded=0;fillColor=#F2EDFA;strokeColor=#17395C;strokeWidth=1.5;container=1;collapsible=0;html=0;" vertex="1" parent="1" diagramRole="node">
@@ -134,7 +134,7 @@
         <mxCell id="search-heading" value="Azure AI Search" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="search" diagramRole="label">
           <mxGeometry x="64" y="12" width="254" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="search-body" value="srch-workbenchiq-demo&#10;Correction index / managed identity&#10;Policy vectors are in PostgreSQL" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="search" diagramRole="label">
+        <mxCell id="search-body" value="Search service&#10;Correction index / managed identity&#10;Policy vectors are in PostgreSQL" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="search" diagramRole="label">
           <mxGeometry x="14" y="62" width="302" height="68" as="geometry" />
         </mxCell>
         <mxCell id="blob-pe" value="" style="rounded=0;fillColor=#E6F5EE;strokeColor=#17395C;strokeWidth=1.5;container=1;collapsible=0;html=0;" vertex="1" parent="1" diagramRole="node">
@@ -194,7 +194,7 @@
         <mxCell id="pg-heading" value="PostgreSQL 16 + pgvector" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="pg" diagramRole="label">
           <mxGeometry x="64" y="12" width="294" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="pg-body" value="pg-workbenchiq-demo / policy RAG&#10;TLS + existing public firewall rules&#10;Not VNet-injected; no PG PE deployed&#10;Do not confuse with Blob/KV Private Link" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="pg" diagramRole="label">
+        <mxCell id="pg-body" value="PostgreSQL / policy RAG&#10;TLS + existing public firewall rules&#10;Not VNet-injected; no PG PE deployed&#10;Do not confuse with Blob/KV Private Link" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="pg" diagramRole="label">
           <mxGeometry x="14" y="62" width="342" height="108" as="geometry" />
         </mxCell>
         <mxCell id="webiq" value="" style="rounded=0;fillColor=#FFF5DF;strokeColor=#17395C;strokeWidth=1.5;container=1;collapsible=0;html=0;" vertex="1" parent="1" diagramRole="node">
@@ -227,7 +227,7 @@
         <mxCell id="acr-heading" value="Azure Container Registry" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=16;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="acr" diagramRole="label">
           <mxGeometry x="64" y="12" width="204" height="38" as="geometry" />
         </mxCell>
-        <mxCell id="acr-body" value="C: GitHub -&gt; infra/deploy.ps1&#10;acrworkbenchiqdemo / API + UI images&#10;ACA identities use AcrPull&#10;No CI/CD arrow implies model inference" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="acr" diagramRole="label">
+        <mxCell id="acr-body" value="C: GitHub -&gt; infra/deploy.ps1&#10;Registry / API + UI images&#10;ACA identities use AcrPull&#10;No CI/CD arrow implies model inference" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;fontStyle=0;strokeColor=none;fillColor=none;spacing=0;overflow=hidden;" vertex="1" parent="acr" diagramRole="label">
           <mxGeometry x="14" y="62" width="252" height="118" as="geometry" />
         </mxCell>
         <mxCell id="monitor" value="" style="rounded=0;fillColor=#FFF5DF;strokeColor=#17395C;strokeWidth=1.5;container=1;collapsible=0;html=0;" vertex="1" parent="1" diagramRole="node">
