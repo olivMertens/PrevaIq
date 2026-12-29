@@ -182,7 +182,9 @@ def _reconcile_fraud_assessment(data: Any, language: str = "en") -> Any:
         mean_score = sum(scores) / len(scores)
         image_auth_risk = max(worst, 1.0 - mean_score)
         suspect_ratio = suspect_count / analysed_count
-        decl_risk = max(0.4, 1.0 - decl_consistency) if decl_inconsistent else (1.0 - decl_consistency)
+        decl_risk = (
+            max(0.4, 1.0 - decl_consistency) if decl_inconsistent else (1.0 - decl_consistency)
+        )
         floor = _clamp01(0.45 * image_auth_risk + 0.25 * suspect_ratio + 0.30 * decl_risk)
 
     llm_score = _clamp01(_safe_float(overall.get("risk_score"), 0.0))
@@ -275,8 +277,10 @@ async def search_policies(query: str, category: str = "", top_k: int = 5) -> str
         "life_health": "health_claims_policy_chunks",
     }
     schema = settings.database.schema or "workbenchiq"
-    names = [tables[category]] if category in tables else (
-        ["policy_chunks"] if category else ["policy_chunks", *tables.values()]
+    names = (
+        [tables[category]]
+        if category in tables
+        else (["policy_chunks"] if category else ["policy_chunks", *tables.values()])
     )
 
     async def _search(table: str):
@@ -301,7 +305,8 @@ async def search_policies(query: str, category: str = "", top_k: int = 5) -> str
         logger.warning("RAG search failed on one table: %r", failure)
     results = sorted(
         (r for b in batches if not isinstance(b, BaseException) for r in b),
-        key=lambda r: r.similarity, reverse=True,
+        key=lambda r: r.similarity,
+        reverse=True,
     )[:top_k]
 
     if not results:
@@ -458,6 +463,29 @@ def get_application_summary(application_id: str) -> str:
         except Exception as exc:
             logger.warning("get_application_summary: llm_outputs section failed: %s", exc)
 
+    from ..aurora import saved_weather_result
+
+    saved_weather = saved_weather_result(app_md.llm_outputs)
+    if isinstance(saved_weather, dict):
+        from ..aurora import weather_evidence_context
+
+        try:
+            weather = weather_evidence_context(saved_weather)
+        except (ValueError, KeyError, TypeError) as error:
+            logger.warning(
+                "Saved Aurora context invalid for %s: %s", application_id, type(error).__name__
+            )
+            parts.append(
+                "\n### Saved weather evidence\nUnavailable: stored evidence could not be validated."
+            )
+        else:
+            parts.append(
+                "\n### Saved synthetic weather scenario (demo only, not model evidence)"
+                if weather["kind"] == "demo_simulation"
+                else "\n### Saved Aurora weather evidence (read-only)"
+            )
+            parts.append(json.dumps(weather, ensure_ascii=False))
+
     # ── Fraud analysis ──
     fa = app_md.fraud_analysis
     if fa:
@@ -467,7 +495,9 @@ def get_application_summary(application_id: str) -> str:
             parts.append(f"- **Risque fraude** : {oa.get('overall_fraud_risk', 'N/A')}")
             parts.append(f"- **Score** : {_pct(oa.get('risk_score', 0))}%")
             if oa.get("siu_referral_recommended"):
-                parts.append(f"- **⚠ Renvoi SIU recommandé** : {_coerce_text(oa.get('siu_referral_reason', ''))}")
+                parts.append(
+                    f"- **⚠ Renvoi SIU recommandé** : {_coerce_text(oa.get('siu_referral_reason', ''))}"
+                )
             if oa.get("summary"):
                 parts.append(f"- **Synthèse** : {_coerce_text(oa['summary'])[:300]}")
             for item in (oa.get("attention_items") or [])[:4]:
@@ -544,6 +574,54 @@ def get_application_summary(application_id: str) -> str:
     return "\n".join(parts)
 
 
+def get_weather_evidence(application_id: str, requested_date: str = "") -> str:
+    """Read saved Aurora evidence and its exact temporal scope; never run a forecast.
+
+    Use for weather KPIs, reported loss timing, or worsening within the returned window.
+    requested_date may be YYYY-MM-DD or a timezone-qualified ISO timestamp. A day overlap
+    does not establish the event hour. Historical evidence cannot predict today's weather,
+    a distant future date, or seasonal climate. Never use it to decide coverage or payment.
+    """
+    from ..aurora import saved_weather_result, status, weather_evidence_context
+    from ..config import load_settings
+    from ..storage import load_application
+
+    app = load_application(load_settings().app.storage_root, application_id)
+    availability = status()
+    envelope = {
+        "application_id": application_id,
+        "inference_triggered": False,
+        "generation_configuration": {
+            "enabled": availability["enabled"],
+            "configured": availability["configured"],
+            "disabled_reason": availability.get("disabled_reason"),
+            "live_readiness_verified": False,
+        },
+    }
+    if app is None:
+        logger.warning("Weather evidence requested for missing application %s", application_id)
+        return json.dumps({**envelope, "status": "application_not_found"})
+    result = saved_weather_result(app.llm_outputs, mode=availability.get("mode", "managed_foundry"))
+    if not isinstance(result, dict):
+        return json.dumps({**envelope, "status": "not_recorded"})
+    try:
+        context = weather_evidence_context(result, requested_date)
+    except (ValueError, KeyError, TypeError) as error:
+        logger.warning("Weather evidence validation failed: %s", type(error).__name__)
+        return json.dumps({**envelope, "status": "invalid_evidence_or_date"})
+    return json.dumps(
+        {
+            **envelope,
+            "status": "outside_window"
+            if context["requested_scope"]["overlaps"] is False
+            else "available",
+            "context": context,
+            "series": result["forecast"]["series"],
+        },
+        ensure_ascii=False,
+    )
+
+
 def get_glossary(term: str = "") -> str:
     """Look up insurance domain terminology in the glossary.
 
@@ -611,7 +689,7 @@ def analyze_section(
     from ..config import load_settings
     from ..storage import load_application, save_application_metadata
     from ..processing import _run_single_prompt
-    from ..prompts import load_prompts
+    from ..prompts import analysis_steps, load_prompts
     from ..underwriting_policies import format_all_policies_for_prompt
 
     settings = load_settings()
@@ -620,20 +698,16 @@ def analyze_section(
         return f"Application {application_id} introuvable."
 
     persona = app_md.persona or "underwriting"
-    prompts = load_prompts(settings.app.prompts_root, persona)
+    steps = analysis_steps(load_prompts(settings.app.prompts_root, persona))
 
-    if section not in prompts or subsection not in prompts.get(section, {}):
-        available = []
-        for s, subs in prompts.items():
-            if isinstance(subs, dict):
-                for ss in subs:
-                    available.append(f"{s}.{ss}")
+    if subsection not in steps.get(section, {}):
+        available = [f"{s}.{ss}" for s, subs in steps.items() for ss in subs]
         return (
             f"Section '{section}.{subsection}' non trouvée. "
             f"Disponibles : {', '.join(available[:10])}"
         )
 
-    template = prompts[section][subsection]
+    template = steps[section][subsection]
     policies = format_all_policies_for_prompt(settings.app.prompts_root, persona)
     doc_md = app_md.document_markdown or ""
 
@@ -677,19 +751,13 @@ def list_available_analyses(persona: str = "underwriting") -> str:
         Formatted list of section.subsection combinations.
     """
     from ..config import load_settings
-    from ..prompts import load_prompts
+    from ..prompts import analysis_steps, load_prompts
 
     settings = load_settings()
-    prompts = load_prompts(settings.app.prompts_root, persona)
+    steps = analysis_steps(load_prompts(settings.app.prompts_root, persona))
 
     lines = [f"## Analyses disponibles — {persona}\n"]
-    for section, subs in prompts.items():
-        if isinstance(subs, dict):
-            for sub in subs:
-                lines.append(f"- `{section}.{sub}`")
-        else:
-            lines.append(f"- `{section}` (prompt unique)")
-
+    lines.extend(f"- `{section}.{sub}`" for section, subs in steps.items() for sub in subs)
     return "\n".join(lines)
 
 
@@ -1432,6 +1500,13 @@ def get_page_reference(application_id: str, page_number: int) -> str:
 # ---------------------------------------------------------------------------
 
 
+def fabric_data_configured() -> bool:
+    """True when the Fabric data agent (Foundry project + Fabric connection) is configured."""
+    from ..config import load_settings
+
+    return bool(load_settings().foundry.project_endpoint and os.getenv("FABRIC_CONNECTION_NAME"))
+
+
 def query_fabric_data(
     question: str,
     persona: str = "",
@@ -1454,23 +1529,18 @@ def query_fabric_data(
         message if the Data Agent is not configured.
     """
     from ..config import load_settings
-    from ..languages import language_instruction, require_language
+    from ..languages import language_instruction, localized_message, require_language
 
     language = require_language(language)
 
     project_endpoint = load_settings().foundry.project_endpoint
     fabric_conn_name = os.getenv("FABRIC_CONNECTION_NAME", "")
 
-    if not project_endpoint or not fabric_conn_name:
+    if not fabric_data_configured():
         logger.info(
             "Fabric Data Agent not configured — missing FOUNDRY_PROJECT_ENDPOINT or FABRIC_CONNECTION_NAME"
         )
-        return (
-            "Le Data Agent Fabric n'est pas configuré. "
-            "Pour répondre aux questions sur les données métier (montants, volumes, statistiques), "
-            "les variables FOUNDRY_PROJECT_ENDPOINT et FABRIC_CONNECTION_NAME doivent être définies. "
-            "Contactez l'administrateur pour configurer la connexion Fabric dans le projet Foundry."
-        )
+        return localized_message("fabric_not_configured", language)
 
     fabric_agent_name = "WorkbenchIQ-FabricQuery"
     started = time.perf_counter()
@@ -1521,7 +1591,9 @@ def query_fabric_data(
                         MicrosoftFabricPreviewTool(
                             fabric_dataagent_preview=FabricDataAgentToolParameters(
                                 project_connections=[
-                                    ToolProjectConnection(project_connection_id=fabric_connection.id)
+                                    ToolProjectConnection(
+                                        project_connection_id=fabric_connection.id
+                                    )
                                 ]
                             )
                         )
@@ -1529,7 +1601,10 @@ def query_fabric_data(
                 ),
             )
             logger.debug(
-                "Fabric Data Agent: temporary agent %s v%s created (model=%s)", agent.name, agent.version, model
+                "Fabric Data Agent: temporary agent %s v%s created (model=%s)",
+                agent.name,
+                agent.version,
+                model,
             )
             span.set_attribute("gen_ai.agent.version", str(agent.version))
 
@@ -1545,18 +1620,27 @@ def query_fabric_data(
             finally:
                 # Clean up the temporary agent
                 try:
-                    project.agents.delete_version(agent_name=agent.name, agent_version=agent.version)
-                    logger.debug("Fabric Data Agent: temporary agent %s v%s deleted", agent.name, agent.version)
+                    project.agents.delete_version(
+                        agent_name=agent.name, agent_version=agent.version
+                    )
+                    logger.debug(
+                        "Fabric Data Agent: temporary agent %s v%s deleted",
+                        agent.name,
+                        agent.version,
+                    )
                 except Exception:
                     logger.warning(
                         "Fabric Data Agent: could not delete temporary agent %s v%s",
-                        agent.name, agent.version, exc_info=True,
+                        agent.name,
+                        agent.version,
+                        exc_info=True,
                     )
 
             span.set_attribute("workbenchiq.response_chars", len(result_text or ""))
             logger.info(
                 "Fabric Data Agent query completed in %d ms (response_chars=%d)",
-                (time.perf_counter() - started) * 1000, len(result_text or ""),
+                (time.perf_counter() - started) * 1000,
+                len(result_text or ""),
             )
             return result_text or "Aucune donnée retournée par le Data Agent Fabric."
 
@@ -1666,12 +1750,32 @@ _webiq_cache: dict[tuple[str, str, str, str], tuple[float, str]] = {}
 _WEBIQ_REGIONS = frozenset({"FR", "CH"})
 
 _FRENCH_MONTHS = (
-    "janvier", "février", "mars", "avril", "mai", "juin",
-    "juillet", "août", "septembre", "octobre", "novembre", "décembre",
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
 )
 _GERMAN_MONTHS = (
-    "Januar", "Februar", "März", "April", "Mai", "Juni",
-    "Juli", "August", "September", "Oktober", "November", "Dezember",
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
 )
 # Municipality after a French postcode, up to a separator ("33000 Bordeaux - cave" -> "Bordeaux").
 _POSTCODE_CITY_RE = re.compile(
@@ -1834,9 +1938,9 @@ async def webiq_search(
         Source passages and URLs in the requested Web IQ search language.
     """
     from ..config import load_settings
-    from ..languages import localized_message, require_language
+    from ..languages import base_language, localized_message
 
-    locale = require_language(language)
+    locale = base_language(language)
     region = (region or "FR").strip().upper()
     if region not in _WEBIQ_REGIONS:
         region = "FR"
@@ -1966,9 +2070,7 @@ def analyze_image_fraud(
         return raw_result
     if not isinstance(parsed, dict):
         return raw_result
-    return json.dumps(
-        _reconcile_fraud_assessment(parsed, language), ensure_ascii=False, indent=2
-    )
+    return json.dumps(_reconcile_fraud_assessment(parsed, language), ensure_ascii=False, indent=2)
 
 
 async def _fraud_orchestrator(
@@ -1996,6 +2098,7 @@ async def _fraud_orchestrator(
     if not prompts:
         return "Prompts de détection de fraude non disponibles."
     from ..languages import language_instruction, localized_message
+
     for prompt_group in prompts.values():
         if isinstance(prompt_group, dict) and isinstance(prompt_group.get("system_prompt"), str):
             prompt_group["system_prompt"] += "\n\n" + language_instruction(language)
@@ -2222,6 +2325,7 @@ def _fraud_orchestrator_sync(
     if not prompts:
         return "Prompts de détection de fraude non disponibles."
     from ..languages import language_instruction, localized_message
+
     for prompt_group in prompts.values():
         if isinstance(prompt_group, dict) and isinstance(prompt_group.get("system_prompt"), str):
             prompt_group["system_prompt"] += "\n\n" + language_instruction(language)
@@ -2581,9 +2685,9 @@ def _run_webiq_intelligence(
         logger.warning("Web IQ fraud branch failed: %r", exc)
         return {"error": f"Web IQ indisponible: {exc}"}
 
-    corpus = "\n\n".join(
-        f"=== Recherche : {q} ===\n{p}" for (q, _), p in zip(queries, passages)
-    )[:12000]
+    corpus = "\n\n".join(f"=== Recherche : {q} ===\n{p}" for (q, _), p in zip(queries, passages))[
+        :12000
+    ]
     source_urls = list(
         dict.fromkeys(re.findall(r"(?:Source|Quelle)\s*:\s*(https?://\S+)", corpus))
     )[:10]
@@ -2596,8 +2700,7 @@ def _run_webiq_intelligence(
                 "à la date et au lieu du sinistre. N'invente aucune source. Réponds en JSON : "
                 '{"event_verified": true|false|null, "confidence": 0.0-1.0, '
                 '"findings": [{"title": str, "summary": str, "source_url": str, "supports_claim": true|false|null}], '
-                '"overall_assessment": str}. '
-                + language_instruction(language)
+                '"overall_assessment": str}. ' + language_instruction(language)
             ),
         },
         {
@@ -2637,7 +2740,9 @@ def _run_webiq_intelligence(
     parsed["provider"] = "webiq"
     logger.info(
         "Web IQ fraud branch completed: duration_ms=%d sources=%d region=%s",
-        (time.perf_counter() - started) * 1000, len(source_urls), jurisdiction.country,
+        (time.perf_counter() - started) * 1000,
+        len(source_urls),
+        jurisdiction.country,
     )
     return parsed
 

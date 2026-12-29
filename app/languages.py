@@ -2,13 +2,14 @@ from __future__ import annotations
 
 from typing import Final
 
-SUPPORTED_LANGUAGES: Final = ("en", "fr", "de")
+SUPPORTED_LANGUAGES: Final = ("en", "fr", "de", "de-CH")
 DEFAULT_LANGUAGE: Final = "en"
 
 _LANGUAGE_NAMES: Final = {
     "en": "English",
     "fr": "French",
     "de": "German",
+    "de-CH": "Swiss Standard German (Schweizer Hochdeutsch)",
 }
 
 _LANGUAGE_INSTRUCTIONS: Final = {
@@ -26,6 +27,19 @@ _LANGUAGE_INSTRUCTIONS: Final = {
         "Belege, Identifikatoren, Codes, URLs, Datumsangaben, Zahlen, Enum-Werte und "
         "französische Rechtsbegriffe unverändert auf."
     ),
+    "de-CH": (
+        "Schreibe alle menschenlesbaren generierten Werte auf Schweizer Hochdeutsch "
+        "(Schweizer Standarddeutsch, de-CH), nicht im Dialekt. Verwende Schweizer "
+        "Rechtschreibung: ss statt ß und SS statt ẞ, etwa «Grüsse», «Schliessen» und "
+        "«Massnahmen». Verwende passende Schweizer Versicherungsbegriffe, etwa "
+        "«Selbstbehalt» und «Schadenfall». Formuliere sachlich und professionell. "
+        "Die Ausgabesprache ändert weder die Rechtsordnung noch die Währung des Dossiers: "
+        "wende nur die tatsächlich belegten Gesetze und Versicherungsbedingungen an; "
+        "erfinde keine Schweizer Deckung und rechne keine Beträge um. Bewahre "
+        "Quellenzitate, Belege, Personen- und Firmennamen, Adressen, Identifikatoren, "
+        "Codes, URLs, Datumsangaben, Zahlen, Beträge, Währungen, JSON-Schlüssel, "
+        "Enum-Werte und juristische Quellenverweise unverändert auf, auch wenn sie ß enthalten."
+    ),
 }
 
 
@@ -39,9 +53,10 @@ def normalize_language(
     default: str = DEFAULT_LANGUAGE,
     strict: bool = False,
 ) -> str:
-    normalized = (language or "").strip().lower().split("-", 1)[0]
+    normalized = (language or "").strip().lower()
     if not normalized:
         return default
+    normalized = "de-CH" if normalized == "de-ch" else normalized.split("-", 1)[0]
     if normalized in SUPPORTED_LANGUAGES:
         return normalized
     if strict:
@@ -57,6 +72,11 @@ def require_language(language: str | None, *, default: str = DEFAULT_LANGUAGE) -
     return normalize_language(language, default=default, strict=True)
 
 
+def base_language(language: str | None) -> str:
+    """Language family for source matching, external search and static message catalogs."""
+    return require_language(language).split("-", 1)[0]
+
+
 def language_name(language: str | None) -> str:
     return _LANGUAGE_NAMES[normalize_language(language)]
 
@@ -66,6 +86,16 @@ def language_instruction(language: str | None) -> str:
 
 
 _MESSAGES: Final = {
+    "communication_signature": {
+        "en": "Your adviser at {brand}",
+        "fr": "Votre conseiller {brand}",
+        "de": "Ihre Ansprechperson bei {brand}",
+    },
+    "communication_recipient": {
+        "en": "Customer",
+        "fr": "Client",
+        "de": "Kunde",
+    },
     "application_not_found": {
         "en": "Application not found.",
         "fr": "Dossier introuvable.",
@@ -110,6 +140,23 @@ _MESSAGES: Final = {
         "en": "Web verification was not performed: the claim has no municipality to search.",
         "fr": "Vérification web non effectuée : aucune commune du sinistre à rechercher.",
         "de": "Keine Webprüfung durchgeführt: Für den Schaden ist keine Gemeinde angegeben.",
+    },
+    "fabric_not_configured": {
+        "en": (
+            "Portfolio data (claim volumes, amounts, statistics) is not connected in this "
+            "environment. Ask about this case instead, or ask an administrator to connect the "
+            "Microsoft Fabric data agent."
+        ),
+        "fr": (
+            "Les données du portefeuille (volumes, montants, statistiques de sinistres) ne sont "
+            "pas connectées dans cet environnement. Posez plutôt une question sur ce dossier, ou "
+            "demandez à un administrateur de connecter l'agent de données Microsoft Fabric."
+        ),
+        "de": (
+            "Portfoliodaten (Schadenvolumen, Beträge, Statistiken) sind in dieser Umgebung "
+            "nicht angebunden. Stellen Sie stattdessen eine Frage zu diesem Fall oder bitten Sie "
+            "einen Administrator, den Microsoft-Fabric-Datenagenten anzubinden."
+        ),
     },
     "fraud_siu_suspect_images": {
         "en": "{count} suspicious image(s) — SIU review recommended.",
@@ -203,4 +250,5 @@ def localized_message(key: str, language: str | None) -> str:
     messages = _MESSAGES.get(key)
     if messages is None:
         raise KeyError(key)
-    return messages[locale]
+    message = messages[locale.split("-", 1)[0]]
+    return message.replace("ß", "ss").replace("ẞ", "SS") if locale == "de-CH" else message

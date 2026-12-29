@@ -42,6 +42,42 @@ param fabricWorkspaceId string = ''
 @description('Fabric Data Agent item ID')
 param fabricDataAgentId string = ''
 
+@description('Opt in to Azure OpenAI v1 for Agent Framework clients.')
+param agentsOpenAIUseV1 bool = false
+
+@description('Existing gpt-6-luna deployment alias for optional Auto routing. Enables v1. No model is provisioned.')
+param decisionsDeployment string = ''
+
+@description('Enable the managed Foundry Aurora 1.5 forecast adapter after tenant deployment and contract validation.')
+param auroraEnabled bool = false
+
+@description('Tenant-specific managed Foundry Aurora forecast endpoint.')
+param auroraFoundryEndpoint string = ''
+
+@description('Aurora 1.5 model name in Microsoft Foundry.')
+param auroraDeploymentName string = 'aurora-0.25-v1.5'
+
+@description('Aurora 1.5 stochastic ensemble model name in Microsoft Foundry.')
+param auroraEnsembleDeploymentName string = 'aurora-0.25-v1.5-ensemble'
+
+@description('HTTPS Blob URL of the current validated Aurora NetCDF initial condition.')
+param auroraInitialConditionBlobUrl string = ''
+
+@description('Optional existing Aurora channel storage account in this resource group. Empty keeps the application storage channel.')
+param auroraChannelStorageAccountName string = ''
+
+@description('Private task container on the optional existing Aurora channel storage account.')
+param auroraChannelContainerName string = 'aurora-tasks'
+
+@description('Optional existing system-assigned-identity AML workspace in this resource group. Private networking adds its client Private Endpoint and scoped channel connection approver role; no workspace or GPU is created.')
+param auroraWorkspaceName string = ''
+
+@description('Wire the Key-authenticated Aurora endpoint key from Key Vault secret aurora-endpoint-key. Enable only after storing the secret out of band.')
+param auroraEndpointKeySecretEnabled bool = false
+
+@description('ISO 8601 expiration timestamp for the temporary Aurora endpoint allocation.')
+param auroraEndpointExpiresAt string = ''
+
 @description('PostgreSQL administrator login')
 param pgAdminLogin string = 'prevaiqadmin'
 
@@ -56,6 +92,9 @@ param accessEmailEnabled bool = false
 param accessEmailDataLocation string = 'Europe'
 param accessRequestEmail string = ''
 param accessAdminUrl string = ''
+
+@description('Optional email notified by the Azure Monitor alerts (API HTTP 5xx, failed analysis steps). Empty: alerts only show in Azure Monitor. Mirrors alert_email in infra/terraform.')
+param alertEmail string = ''
 
 @description('Create the Container Apps. First provisioning: false, build the images (deploy.ps1 -BuildOnly), then true.')
 param deployApps bool = true
@@ -134,6 +173,17 @@ resource appInsights 'Microsoft.Insights/components@2020-02-02' = {
     WorkspaceResourceId: logAnalytics.id
     IngestionMode: 'LogAnalytics'
     RetentionInDays: 30
+  }
+}
+
+module alerts 'alerts.bicep' = {
+  name: 'prevaiq-alerts'
+  params: {
+    prefix: prefix
+    location: location
+    workspaceId: logAnalytics.id
+    alertEmail: alertEmail
+    tags: tags
   }
 }
 
@@ -216,6 +266,19 @@ var webIqEnv = webIqSecretEnabled ? [
   { name: 'WEBIQ_API_KEY', secretRef: 'webiq-api-key' }
 ] : []
 
+// The Aurora endpoint shown in the Foundry deployment uses Key authentication.
+// The key is written out of band and never appears in deployment parameters or admin storage.
+var auroraEndpointSecrets = auroraEndpointKeySecretEnabled ? [
+  {
+    name: 'aurora-endpoint-key'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/aurora-endpoint-key'
+    identity: managedIdentity.id
+  }
+] : []
+var auroraEndpointEnv = auroraEndpointKeySecretEnabled ? [
+  { name: 'AURORA_ENDPOINT_TOKEN', secretRef: 'aurora-endpoint-key' }
+] : []
+
 // =============================================================================
 // Storage Account + Blob Container
 // =============================================================================
@@ -243,9 +306,52 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   }
 }
 
+// Versioning and soft delete keep overwritten or deleted case data recoverable: metadata.json
+// is rewritten at every pipeline step. Mirrors blob_properties in infra/terraform/main.tf.
 resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
   parent: storageAccount
   name: 'default'
+  properties: {
+    isVersioningEnabled: true
+    deleteRetentionPolicy: {
+      enabled: true
+      days: 7
+    }
+    containerDeleteRetentionPolicy: {
+      enabled: true
+      days: 7
+    }
+  }
+}
+
+// Previous versions are deleted after 30 days, so versioning does not grow the account forever.
+resource blobLifecycle 'Microsoft.Storage/storageAccounts/managementPolicies@2023-05-01' = {
+  parent: storageAccount
+  name: 'default'
+  dependsOn: [blobService]
+  properties: {
+    policy: {
+      rules: [
+        {
+          name: 'delete-old-versions'
+          enabled: true
+          type: 'Lifecycle'
+          definition: {
+            filters: {
+              blobTypes: ['blockBlob']
+            }
+            actions: {
+              version: {
+                delete: {
+                  daysAfterCreationGreaterThan: 30
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
 }
 
 resource blobContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
@@ -257,6 +363,55 @@ resource correctionsContainer 'Microsoft.Storage/storageAccounts/blobServices/co
   parent: blobService
   name: 'corrections'
 }
+
+resource auroraChannelStorage 'Microsoft.Storage/storageAccounts@2023-05-01' existing = if (!empty(auroraChannelStorageAccountName)) {
+  name: auroraChannelStorageAccountName
+}
+
+resource auroraChannelContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = if (!empty(auroraChannelStorageAccountName)) {
+  name: '${auroraChannelStorageAccountName}/default/${auroraChannelContainerName}'
+  properties: {
+    publicAccess: 'None'
+  }
+}
+
+resource auroraChannelDataRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(auroraChannelStorageAccountName)) {
+  name: guid(auroraChannelContainer.id, managedIdentity.id, 'aurora-task-contributor')
+  scope: auroraChannelContainer
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')
+    principalId: managedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource auroraChannelDelegatorRole 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (!empty(auroraChannelStorageAccountName)) {
+  name: guid(auroraChannelStorage.id, managedIdentity.id, 'aurora-blob-delegator')
+  scope: auroraChannelStorage
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'db58b8e5-c6ad-4a2a-8342-4190687cbf4a')
+    principalId: managedIdentity.properties.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+resource auroraWorkspace 'Microsoft.MachineLearningServices/workspaces@2024-10-01' existing = if (!empty(auroraWorkspaceName)) {
+  name: auroraWorkspaceName
+}
+
+resource auroraChannelNetworkApprover 'Microsoft.Authorization/roleAssignments@2022-04-01' = if (privateNetworkingEnabled && !empty(auroraChannelStorageAccountName) && !empty(auroraWorkspaceName)) {
+  name: guid(auroraChannelStorage.id, auroraWorkspace.id, 'aurora-network-approver')
+  scope: auroraChannelStorage
+  properties: {
+    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b556d68e-0be0-4f35-a333-ad7ee1ce17ea')
+    principalId: auroraWorkspace!.identity!.principalId
+    principalType: 'ServicePrincipal'
+  }
+}
+
+var auroraTaskChannelUrl = !empty(auroraChannelStorageAccountName)
+  ? '${auroraChannelStorage!.properties.primaryEndpoints.blob}${auroraChannelContainerName}'
+  : '${storageAccount.properties.primaryEndpoints.blob}${dataContainerName}/aurora'
 
 // =============================================================================
 // Microsoft Foundry (AIServices) account + project — hosts the OpenAI model
@@ -555,14 +710,17 @@ resource adminStorageRole 'Microsoft.Authorization/roleAssignments@2022-04-01' =
 // Foundry through private endpoints; PostgreSQL uses private access. ACR stays public (RBAC-protected,
 // ACR Tasks builds need it).
 // =============================================================================
-var privateDnsZoneNames = [
+var privateDnsZoneNames = concat([
   'privatelink.blob.core.windows.net'
   'privatelink.vaultcore.azure.net'
   'privatelink.search.windows.net'
   'privatelink.cognitiveservices.azure.com'
   'privatelink.openai.azure.com'
   'privatelink.services.ai.azure.com'
-]
+], empty(auroraWorkspaceName) ? [] : [
+  'privatelink.api.azureml.ms'
+  'privatelink.notebooks.azure.net'
+])
 var postgresPrivateDnsZoneName = '${prefix}.private.postgres.database.azure.com'
 
 resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = if (privateNetworkingEnabled) {
@@ -662,6 +820,53 @@ resource peStorageDns 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2
   properties: {
     privateDnsZoneConfigs: [
       { name: 'blob', properties: { privateDnsZoneId: resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net') } }
+    ]
+  }
+}
+
+resource peAuroraChannel 'Microsoft.Network/privateEndpoints@2024-05-01' = if (privateNetworkingEnabled && !empty(auroraChannelStorageAccountName)) {
+  name: 'pe-aurora-channel-${prefix}'
+  location: location
+  tags: tags
+  properties: {
+    subnet: { id: '${vnet!.id}/subnets/snet-private-endpoints' }
+    privateLinkServiceConnections: [
+      { name: 'psc-aurora-channel', properties: { privateLinkServiceId: auroraChannelStorage.id, groupIds: ['blob'] } }
+    ]
+  }
+}
+
+resource peAuroraChannelDns 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = if (privateNetworkingEnabled && !empty(auroraChannelStorageAccountName)) {
+  parent: peAuroraChannel
+  name: 'default'
+  dependsOn: [privateDnsZoneLinks]
+  properties: {
+    privateDnsZoneConfigs: [
+      { name: 'blob', properties: { privateDnsZoneId: resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net') } }
+    ]
+  }
+}
+
+resource peAuroraWorkspace 'Microsoft.Network/privateEndpoints@2024-05-01' = if (privateNetworkingEnabled && !empty(auroraWorkspaceName)) {
+  name: 'pe-aurora-workspace-${prefix}'
+  location: location
+  tags: tags
+  properties: {
+    subnet: { id: '${vnet!.id}/subnets/snet-private-endpoints' }
+    privateLinkServiceConnections: [
+      { name: 'psc-aurora-workspace', properties: { privateLinkServiceId: auroraWorkspace.id, groupIds: ['amlworkspace'] } }
+    ]
+  }
+}
+
+resource peAuroraWorkspaceDns 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-05-01' = if (privateNetworkingEnabled && !empty(auroraWorkspaceName)) {
+  parent: peAuroraWorkspace
+  name: 'default'
+  dependsOn: [privateDnsZoneLinks]
+  properties: {
+    privateDnsZoneConfigs: [
+      { name: 'api', properties: { privateDnsZoneId: resourceId('Microsoft.Network/privateDnsZones', 'privatelink.api.azureml.ms') } }
+      { name: 'notebooks', properties: { privateDnsZoneId: resourceId('Microsoft.Network/privateDnsZones', 'privatelink.notebooks.azure.net') } }
     ]
   }
 }
@@ -876,7 +1081,7 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
       secrets: concat([
         { name: 'api-key', value: apiKey }
         { name: 'pg-password', value: pgAdminPassword }
-      ], webIqSecrets)
+      ], webIqSecrets, auroraEndpointSecrets)
     }
     template: {
       containers: [
@@ -900,6 +1105,8 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
             { name: 'AZURE_OPENAI_MODEL_NAME', value: 'gpt-5.4-mini' }
             { name: 'AZURE_OPENAI_CHAT_DEPLOYMENT_NAME', value: 'gpt-5.4-mini' }
             { name: 'AZURE_OPENAI_CHAT_MODEL_NAME', value: 'gpt-5.4-mini' }
+            { name: 'AGENTS_OPENAI_TRANSPORT', value: agentsOpenAIUseV1 || !empty(decisionsDeployment) ? 'v1' : 'dated' }
+            { name: 'AZURE_OPENAI_DECISIONS_DEPLOYMENT', value: decisionsDeployment }
             { name: 'AZURE_OPENAI_NANO_DEPLOYMENT_NAME', value: 'gpt-5.4-nano' }
             { name: 'AZURE_OPENAI_NANO_MODEL_NAME', value: 'gpt-5.4-nano' }
             { name: 'AZURE_OPENAI_API_VERSION', value: '2025-04-01-preview' }
@@ -938,7 +1145,18 @@ resource apiApp 'Microsoft.App/containerApps@2024-03-01' = if (deployApps) {
             { name: 'AZURE_SEARCH_INDEX_NAME', value: 'corrections' }
             // Foundry project is used by the Fabric Data Agent connection only.
             { name: 'FOUNDRY_PROJECT_ENDPOINT', value: '${foundryAccount.properties.endpoint}/api/projects/${foundryProject.name}' }
-          ], webIqEnv, accessEmailEnv)
+            // Aurora 1.5 is a data-in/data-out deployment, separate from chat deployments.
+            { name: 'AURORA_ENABLED', value: string(auroraEnabled) }
+            { name: 'AURORA_FOUNDRY_ENDPOINT', value: auroraFoundryEndpoint }
+            { name: 'AURORA_DEPLOYMENT_NAME', value: auroraDeploymentName }
+            { name: 'AURORA_ENSEMBLE_DEPLOYMENT_NAME', value: auroraEnsembleDeploymentName }
+            { name: 'AURORA_INITIAL_CONDITION_BLOB_URL', value: auroraInitialConditionBlobUrl }
+            { name: 'AURORA_CHANNEL_CONTAINER_URL', value: auroraTaskChannelUrl }
+            { name: 'AURORA_TOKEN_SCOPE', value: 'https://ml.azure.com/.default' }
+            { name: 'AURORA_TIMEOUT_SECONDS', value: '900' }
+            { name: 'AURORA_USE_AZURE_AD', value: string(!auroraEndpointKeySecretEnabled) }
+            { name: 'AURORA_ENDPOINT_EXPIRES_AT', value: auroraEndpointExpiresAt }
+          ], webIqEnv, auroraEndpointEnv, accessEmailEnv)
         }
       ]
       scale: {

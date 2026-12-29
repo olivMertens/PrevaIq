@@ -67,8 +67,6 @@ EXTRA_REPO_FILES = [
     ),
 ]
 
-MAI_ENDPOINT = "https://ai-workbenchiq-foundry.services.ai.azure.com"
-MAI_DEPLOYMENT = "mai-image-2-6-temp"
 MAI_MODEL = "MAI-Image-2.6"
 MAI_VERSION = "2026-07-31"
 MAI_SCOPE = "https://cognitiveservices.azure.com/.default"
@@ -5340,11 +5338,11 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Generate missing photos with {MAI_MODEL} (Entra ID, az login)",
     )
     parser.add_argument("--force", action="store_true", help="Regenerate photos that already exist")
-    parser.add_argument("--endpoint", default=os.environ.get("MAI_IMAGE_ENDPOINT", MAI_ENDPOINT))
-    parser.add_argument(
-        "--deployment", default=os.environ.get("MAI_IMAGE_DEPLOYMENT", MAI_DEPLOYMENT)
-    )
+    parser.add_argument("--endpoint", default=os.environ.get("MAI_IMAGE_ENDPOINT"))
+    parser.add_argument("--deployment", default=os.environ.get("MAI_IMAGE_DEPLOYMENT"))
     args = parser.parse_args(argv)
+    if args.photos and not (args.endpoint and args.deployment):
+        parser.error("--photos requires MAI_IMAGE_ENDPOINT and MAI_IMAGE_DEPLOYMENT or their CLI flags")
 
     cases = seeded_cases()
     by_id = {case["id"]: case for case in cases}

@@ -4,12 +4,15 @@ import asyncio
 import base64
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
 from .brands import DEFAULT_BRAND
 from .config import Settings
 from .content_understanding_client import (
+    ContentUnderstandingError,
+    ContentUnderstandingRequestError,
     analyze_document,
     analyze_image,
     analyze_video,
@@ -23,7 +26,14 @@ from .large_document_processor import (
     build_condensed_context,
     get_document_stats,
 )
-from .languages import language_instruction, normalize_language, require_language
+from .languages import (
+    base_language,
+    language_instruction,
+    language_name,
+    normalize_language,
+    require_language,
+)
+from .content_translation import detect_language
 from .jurisdiction import application_jurisdiction, format_amount, parse_amount
 from .file_capabilities import detect_media_type
 from .markitdown_service import (
@@ -34,7 +44,7 @@ from .markitdown_service import (
 from .mistral_ocr_client import MistralOCRError, extract_with_mistral
 from .openai_client import chat_completion
 from .orchestration import StageBudget, assess_analysis, assess_extraction, record_stage
-from .prompts import load_prompts
+from .prompts import analysis_steps, load_prompts
 from .storage import (
     ApplicationMetadata,
     save_application_metadata,
@@ -121,7 +131,8 @@ def _localizable_strings(
     if key:
         if key in _LOCALIZATION_PROTECTED_KEYS or key.lower() in _LOCALIZATION_PROTECTED_KEYS:
             return []
-        if key in _NON_HUMAN_VALUE_KEYS:
+        # Only the value itself is an enum: a "decision" object or list holds prose.
+        if key in _NON_HUMAN_VALUE_KEYS and not isinstance(value, (dict, list)):
             return []
     if isinstance(value, dict):
         items: list[tuple[tuple[str | int, ...], str]] = []
@@ -174,25 +185,35 @@ def _translation_chunks(strings: List[str]) -> List[Dict[str, str]]:
     return chunks
 
 
-def _translate_json_chunk(
-    settings: Settings,
-    chunk: Dict[str, str],
-    source: str,
-    target: str,
-) -> Dict[str, str]:
-    prompt = (
-        f"Translate each JSON string value from {source} to {target}. "
-        "Return exactly the same object keys and string values only. "
+def _translation_prompt(source: str, target: str) -> str:
+    source_name, target_name = language_name(source), language_name(target)
+    # Codes such as "fr"/"de-CH" and a chunk opening with values already in the target
+    # language made the model return whole chunks unchanged: name both languages and say
+    # how mixed-language values are handled.
+    return (
+        f"Translate the JSON string values below from {source_name} into {target_name}. "
+        f"Values can mix languages, for example {source_name} sentences that quote terms from "
+        "documents written in another language: rewrite every value that is not already "
+        f"entirely in {target_name} completely in {target_name}, mixed sentences included. "
+        "Return a JSON object with exactly the same keys and one translated string per key. "
         "Translate every label, title and sentence, including insurance cover and guarantee "
         "names; keep acronyms such as DDE, IRSI, Cat-Nat, AVB or SIU unchanged inside the "
         "translated text. Leave unchanged only verbatim quotations, legal article references, "
         "personal and company names, identifiers, codes, dates, numbers, amounts, URLs and "
-        "enum tokens. Do not add commentary."
+        "enum tokens. Do not add commentary. " + language_instruction(target)
     )
+
+
+def _request_chunk_translation(
+    settings: Settings,
+    chunk: Dict[str, str],
+    system_prompt: str,
+) -> Dict[str, str]:
+    """One bounded model call; raises unless every key comes back as a string."""
     result = chat_completion(
         settings.openai,
         [
-            {"role": "system", "content": prompt},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": json.dumps(chunk, ensure_ascii=False)},
         ],
         max_tokens=max(800, min(16000, len(json.dumps(chunk)) // 2)),
@@ -213,14 +234,78 @@ def _translate_json_chunk(
     return replacements
 
 
+def _untranslated_keys(
+    chunk: Dict[str, str],
+    replacements: Dict[str, str],
+    source: str,
+    target: str,
+) -> List[str]:
+    """Keys whose prose came back still written in the source language."""
+    source_family = base_language(source)
+    if source_family == base_language(target):
+        return []
+    return [
+        key
+        for key, text in chunk.items()
+        if detect_language(text) == source_family
+        and detect_language(replacements[key]) == source_family
+    ]
+
+
+def _translate_json_chunk(
+    settings: Settings,
+    chunk: Dict[str, str],
+    source: str,
+    target: str,
+) -> Dict[str, str]:
+    prompt = _translation_prompt(source, target)
+    replacements = _request_chunk_translation(settings, chunk, prompt)
+    untranslated = _untranslated_keys(chunk, replacements, source, target)
+    if untranslated:
+        # Retry only the values still in the source language, once and on their own.
+        logger.warning(
+            "Analysis translation %s->%s left %d of %d values untranslated; retrying them",
+            source,
+            target,
+            len(untranslated),
+            len(chunk),
+        )
+        retried = _request_chunk_translation(
+            settings, {key: chunk[key] for key in untranslated}, prompt
+        )
+        replacements.update(retried)
+        remaining = _untranslated_keys(chunk, replacements, source, target)
+        if remaining:
+            # Verbatim quotations legitimately stay in their own language.
+            logger.warning(
+                "Analysis translation %s->%s kept %d values in the source language",
+                source,
+                target,
+                len(remaining),
+            )
+    return replacements
+
+
+def _map_chunks(function: Any, chunks: List[Dict[str, str]]) -> List[Dict[str, str]]:
+    if len(chunks) == 1:
+        return [function(chunks[0])]
+    with ThreadPoolExecutor(max_workers=min(_TRANSLATION_MAX_WORKERS, len(chunks))) as pool:
+        return list(pool.map(function, chunks))
+
+
 def translate_analysis_payload(
     settings: Settings,
     payload: Dict[str, Any],
     *,
     source_language: str,
     target_language: str,
+    foreign_only: bool = False,
 ) -> Dict[str, Any]:
-    """Translate generated prose without changing JSON shape or source evidence."""
+    """Translate generated prose without changing JSON shape or source evidence.
+
+    ``foreign_only`` sends only the values not detected in the target language: the prose
+    a model wrote in ``source_language`` inside an analysis written in the target language.
+    """
     import copy
 
     source = require_language(source_language)
@@ -230,25 +315,101 @@ def translate_analysis_payload(
         return translated
 
     strings = _localizable_strings(payload)
+    if foreign_only:
+        family = base_language(target)
+        strings = [(path, text) for path, text in strings if detect_language(text) != family]
     if not strings:
         return translated
     chunks = _translation_chunks([text for _, text in strings])
-    if len(chunks) == 1:
-        results = [_translate_json_chunk(settings, chunks[0], source, target)]
-    else:
-        workers = min(_TRANSLATION_MAX_WORKERS, len(chunks))
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            results = list(
-                pool.map(
-                    lambda chunk: _translate_json_chunk(settings, chunk, source, target), chunks
-                )
-            )
+    results = _map_chunks(
+        lambda chunk: _translate_json_chunk(settings, chunk, source, target), chunks
+    )
     replacements: Dict[str, str] = {}
     for result in results:
         replacements.update(result)
     for index, (path, _) in enumerate(strings):
         _set_json_path(translated, path, replacements[str(index)])
     return translated
+
+
+# Localized display labels of the analysis field names and coded values ("statut",
+# "partiellement_acceptable"), keyed by name. The data never changes: the cockpit reads
+# specific field names and codes (e.g. "statut_couverture").
+ANALYSIS_LABELS_KEY = "analysis_labels"
+# Coded values the cockpit shows humanized (same pattern as ENUM_TOKEN in analysisMarkdown.ts).
+_CODED_VALUE = re.compile(r"^[a-z]+(?:_[a-z]+)+$")
+# Single-word codes ("tempete", "oui"), shown as written unless labelled (CODE_WORD there).
+_CODED_WORD = re.compile(r"^[a-zà-öø-ÿ]{3,}$")
+
+
+def _analysis_label_names(llm_outputs: Any) -> List[str]:
+    """Distinct field names and coded values of the structured analysis outputs, in order."""
+    names: Dict[str, None] = {}
+
+    def collect(value: Any) -> None:
+        if isinstance(value, dict):
+            for key, child in value.items():
+                if not isinstance(key, str) or key.startswith("_"):
+                    continue  # hidden by the cockpit
+                if key.strip():
+                    names.setdefault(key, None)
+                collect(child)
+        elif isinstance(value, list):
+            for child in value:
+                collect(child)
+        elif isinstance(value, str):
+            code = value.strip()
+            if _CODED_VALUE.match(code) or _CODED_WORD.match(code):
+                names.setdefault(code, None)
+
+    if isinstance(llm_outputs, dict):
+        for subsections in llm_outputs.values():
+            if isinstance(subsections, dict):
+                for output in subsections.values():
+                    if isinstance(output, dict):
+                        collect(output.get("parsed"))
+    return list(names)
+
+
+def translate_analysis_labels(
+    settings: Settings,
+    names: List[str],
+    *,
+    target_language: str,
+) -> Dict[str, str]:
+    """Labels in the target language for field names and coded values of an analysis.
+
+    Requested in every language, the analysis language included: names follow the French
+    prompts and the model's choices (French or English), not the analysis language.
+    Best effort: names whose labels could not be translated are shown as written.
+    """
+    target = require_language(target_language)
+    if not names:
+        return {}
+    prompt = (
+        "Each JSON string value below is a field name or a coded value from a structured "
+        "insurance claim analysis (snake_case, camelCase or a single word, usually French or "
+        "English, accents may be missing). Return a JSON object with exactly the same keys "
+        f"and, for each one, a short display label in {language_name(target)}: sentence case, "
+        "correct accents, no trailing colon, no commentary. Keep acronyms such as AVB, IRSI, "
+        "Cat-Nat, SIU or DDE unchanged. " + language_instruction(target)
+    )
+
+    def translate(chunk: Dict[str, str]) -> Dict[str, str]:
+        try:
+            return _request_chunk_translation(settings, chunk, prompt)
+        except Exception as exc:  # noqa: BLE001 - labels must not block the translated analysis
+            logger.warning("Analysis labels in %s failed: %s", target, exc)
+            return {}
+
+    labels: Dict[str, str] = {}
+    for result in _map_chunks(translate, _translation_chunks(names)):
+        for index, label in result.items():
+            name = names[int(index)]
+            label = label.strip().rstrip(":").strip()
+            if label and label != name:
+                labels[name] = label
+    return labels
 
 
 def analysis_source_locale(app_md: ApplicationMetadata) -> str:
@@ -288,6 +449,34 @@ def _analysis_part_sources(
     return sources
 
 
+def _stray_language(value: Any, target: str) -> Optional[str]:
+    """Most frequent other language among the prose of a part meant to be in the target."""
+    family = base_language(target)
+    counts: Dict[str, int] = {}
+    for _, text in _localizable_strings(value):
+        detected = detect_language(text)
+        if detected and detected != family:
+            counts[detected] = counts.get(detected, 0) + 1
+    return max(counts, key=counts.__getitem__) if counts else None
+
+
+def _translation_plan(
+    app_md: ApplicationMetadata, canonical: Dict[str, Any], target: str
+) -> Dict[str, Tuple[str, bool]]:
+    """Source language of each part to translate into the target, and if only stray prose.
+
+    A part already in the target language is still translated when the model wrote some
+    of its prose in another language (French in a German analysis): only that prose.
+    """
+    plan: Dict[str, Tuple[str, bool]] = {}
+    for key, source in _analysis_part_sources(app_md, canonical).items():
+        if source != target:
+            plan[key] = (source, False)
+        elif stray := _stray_language(canonical[key], target):
+            plan[key] = (stray, True)
+    return plan
+
+
 def _translate_canonical_payload(
     settings: Settings,
     app_md: ApplicationMetadata,
@@ -297,17 +486,25 @@ def _translate_canonical_payload(
     """Translate each canonical part from its own source language."""
     import copy
 
-    sources = _analysis_part_sources(app_md, canonical)
     translated = copy.deepcopy(canonical)
-    for source in sorted(set(sources.values()) - {target_language}):
-        part = {
-            key: canonical[key] for key, part_source in sources.items() if part_source == source
-        }
+    groups: Dict[Tuple[str, bool], Dict[str, Any]] = {}
+    for key, how in _translation_plan(app_md, canonical, target_language).items():
+        groups.setdefault(how, {})[key] = canonical[key]
+    for (source, stray_only), part in sorted(groups.items(), key=lambda item: item[0]):
+        options = {"foreign_only": True} if stray_only else {}
         translated.update(
             translate_analysis_payload(
-                settings, part, source_language=source, target_language=target_language
+                settings, part, source_language=source, target_language=target_language, **options
             )
         )
+    # The cockpit shows field names and codes as labels, in every language.
+    labels = translate_analysis_labels(
+        settings,
+        _analysis_label_names(canonical.get("llm_outputs")),
+        target_language=target_language,
+    )
+    if labels:
+        translated[ANALYSIS_LABELS_KEY] = labels
     return translated
 
 
@@ -319,7 +516,9 @@ def cached_localized_analysis_payload(
     """Localized analysis when no translation is needed or it is cached, else None."""
     locale = require_language(language)
     canonical = canonical_analysis_payload(app_md)
-    if all(source == locale for source in _analysis_part_sources(app_md, canonical).values()):
+    if not _translation_plan(app_md, canonical, locale) and not _analysis_label_names(
+        canonical.get("llm_outputs")
+    ):
         return canonical
 
     revision = analysis_source_revision(app_md)
@@ -763,11 +962,10 @@ def run_content_understanding_for_files(
                 e,
             )
 
-    # Custom CU analyzers using prebuilt-document base are broken on the GA API
-    # 2025-11-01 (swedencentral, AIServices S0) — they return InternalServerError.
-    # Skip them to avoid wasting a failed CU round-trip before the prebuilt-layout
-    # fallback. When Azure fixes prebuilt-document custom analyzers, remove this.
-    # Note: prebuilt-image based analyzers (habitationClaimsImageAnalyzer) DO work.
+    # The persona's custom document analyzers do not exist on the GA API 2025-11-01
+    # (404 ModelNotFound: they were created with the retired preview API). Skip them to
+    # avoid a failed round-trip before prebuilt-layout; remove an entry once its analyzer
+    # is recreated on the GA API.
     _BROKEN_ANALYZERS = {
         "healthUnderwritingAnalyzer",
         "lifeHealthClaimsAnalyzer",
@@ -781,10 +979,11 @@ def run_content_understanding_for_files(
         )
         doc_analyzer_id = "prebuilt-layout"
 
-    # Enable image processing for all personas using prebuilt analyzer as fallback
-    if not image_analyzer_id:
-        image_analyzer_id = "prebuilt-image"
+    # Images: the persona's custom image analyzer, else a GPT vision description. Base
+    # analyzers such as prebuilt-image only serve as parents and cannot run on their own.
     is_multimodal_persona = True  # All personas can now process images
+    # Analyzers the service rejected for good during this run are not called again.
+    rejected_analyzers: set[str] = set()
 
     for idx, stored in enumerate(app_md.files):
         # Skip files already extracted (incremental processing) — but only when
@@ -836,9 +1035,13 @@ def run_content_understanding_for_files(
                 logger.warning("Composite PDF profiling skipped for %s: %s", stored.filename, exc)
 
         # Route to appropriate analyzer based on media type (for multimodal personas)
-        if is_multimodal_persona and media_type == "image" and image_analyzer_id:
-            # Process as image with image analyzer
+        if is_multimodal_persona and media_type == "image":
+            usable_analyzer = (
+                bool(image_analyzer_id) and image_analyzer_id not in rejected_analyzers
+            )
             try:
+                if not usable_analyzer:
+                    raise ContentUnderstandingError("no usable Content Understanding analyzer")
                 logger.info(
                     "[CU-CALL] file=%s media=image analyzer=%s size_kb=%.1f "
                     "completion=%s embedding=%s",
@@ -914,95 +1117,48 @@ def run_content_understanding_for_files(
                 )
 
             except Exception as e:
-                logger.error("Image analysis failed for %s: %s", stored.filename, e)
-                image_recovered = False
-                # First fallback: CU prebuilt-image (handles missing custom analyzers
-                # without depending on the GPT-vision deployment).
-                if image_analyzer_id != "prebuilt-image":
-                    try:
-                        logger.info("Falling back to prebuilt-image for %s", stored.filename)
-                        payload = analyze_image(
-                            settings.content_understanding,
-                            file_bytes=file_content,
-                            analyzer_id="prebuilt-image",
+                if isinstance(e, ContentUnderstandingRequestError):
+                    rejected_analyzers.add(image_analyzer_id)
+                if usable_analyzer:
+                    logger.error("Image analysis failed for %s: %s", stored.filename, e)
+                logger.info("Describing %s with GPT vision", stored.filename)
+                try:
+                    vision_md = _gpt_vision_describe_image(
+                        settings,
+                        file_content,
+                        stored.filename,
+                        persona=app_md.persona or "automotive_claims",
+                        language=language,
+                    )
+                    if vision_md:
+                        all_markdown_parts.append(vision_md)
+                        page_counter += 1
+                        all_pages.append(
+                            {
+                                "file": stored.filename,
+                                "page_number": page_counter,
+                                "markdown": vision_md,
+                            }
                         )
-                        extracted = extract_markdown_from_result(payload)
-                        image_md = extracted.get("document_markdown", "")
-                        if image_md:
-                            summary = f"# Image Analysis: {stored.filename}\n\n{image_md}\n\n"
-                            all_markdown_parts.append(summary)
-                            page_counter += 1
-                            all_pages.append(
-                                {
-                                    "file": stored.filename,
-                                    "page_number": page_counter,
-                                    "markdown": summary,
-                                }
-                            )
-                            analyzer_used = "prebuilt-image"
-                            file_provenance.append(
-                                {
-                                    "file": stored.filename,
-                                    "media_type": "image",
-                                    "extraction_backend": "content-understanding",
-                                    "analyzer_id": "prebuilt-image",
-                                    "fallback_from": image_analyzer_id,
-                                    "field_count": 0,
-                                    "page_count": 1,
-                                }
-                            )
-                            image_recovered = True
-                            logger.info(
-                                "prebuilt-image fallback produced %d chars for %s",
-                                len(image_md),
-                                stored.filename,
-                            )
-                    except Exception as e_pi:
-                        logger.warning(
-                            "prebuilt-image fallback failed for %s: %s", stored.filename, e_pi
+                        analyzer_used = f"{settings.openai.model_name}-vision-fallback"
+                        file_provenance.append(
+                            {
+                                "file": stored.filename,
+                                "media_type": "image",
+                                "extraction_backend": "gpt-vision-fallback",
+                                "analyzer_id": analyzer_used,
+                                "fallback_from": image_analyzer_id,
+                                "field_count": 0,
+                                "page_count": 1,
+                            }
                         )
-                # Second fallback: GPT vision description.
-                if not image_recovered:
-                    logger.info("Falling back to GPT vision for %s", stored.filename)
-                    try:
-                        vision_md = _gpt_vision_describe_image(
-                            settings,
-                            file_content,
+                        logger.info(
+                            "GPT vision fallback produced %d chars for %s",
+                            len(vision_md),
                             stored.filename,
-                            persona=app_md.persona or "automotive_claims",
-                            language=language,
                         )
-                        if vision_md:
-                            all_markdown_parts.append(vision_md)
-                            page_counter += 1
-                            all_pages.append(
-                                {
-                                    "file": stored.filename,
-                                    "page_number": page_counter,
-                                    "markdown": vision_md,
-                                }
-                            )
-                            analyzer_used = f"{settings.openai.model_name}-vision-fallback"
-                            file_provenance.append(
-                                {
-                                    "file": stored.filename,
-                                    "media_type": "image",
-                                    "extraction_backend": "gpt-vision-fallback",
-                                    "analyzer_id": analyzer_used,
-                                    "fallback_from": image_analyzer_id,
-                                    "field_count": 0,
-                                    "page_count": 1,
-                                }
-                            )
-                            logger.info(
-                                "GPT vision fallback produced %d chars for %s",
-                                len(vision_md),
-                                stored.filename,
-                            )
-                    except Exception as e2:
-                        logger.error(
-                            "GPT vision fallback also failed for %s: %s", stored.filename, e2
-                        )
+                except Exception as e2:
+                    logger.error("GPT vision fallback also failed for %s: %s", stored.filename, e2)
 
         elif is_multimodal_persona and media_type == "video" and video_analyzer_id:
             # Process as video with video analyzer
@@ -1996,12 +2152,15 @@ def _try_repair_truncated_json(text: str) -> Dict[str, Any]:
 
 
 # Per-subsection max_tokens overrides for prompts that produce large JSON.
-# Subsections not listed here use the chat_completion default (1200).
+# Subsections not listed here use the chat_completion default (1200), raised to 4000 for
+# reasoning models, whose hidden reasoning shares that budget with the answer.
 _SUBSECTION_MAX_TOKENS: Dict[str, int] = {
     "body_system_review": 16000,  # Multi-system structured JSON for 100+ page docs
     "pending_investigations": 4000,  # Can be lengthy for large APS docs
     "abnormal_labs": 4000,  # Many abnormal labs in complex cases
     "last_office_visit": 2000,
+    # Claims with several documents and photos: reasoning plus an answer above 4000 tokens
+    "visual_damage_analysis": 12000,
 }
 
 
@@ -2222,6 +2381,9 @@ def _run_section_prompts(
 # ===========================================================================
 # Context Labels & Tasks Generation (backend-driven badges/alerts/tasks)
 # ===========================================================================
+
+
+_PROPERTY_PERSONAS = {"habitation_claims", "property_casualty_claims"}
 
 
 def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
@@ -2450,6 +2612,8 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
     cause = _fv("NatureSinistre", "CauseOfLoss").lower()
     desc = _fv("DescriptionSinistre", "Description").lower()
     combined = f"{cause} {desc}"
+    is_property = persona in _PROPERTY_PERSONAS
+    damage = combined if is_property or persona == "automotive_claims" else ""
     # Swiss claims: no French conventions (IRSI) nor Cat-Nat regime, amounts in CHF.
     jurisdiction = application_jurisdiction(app_md)
     swiss = jurisdiction.country == "CH"
@@ -2457,7 +2621,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
     # 1. Guarantee labels (from nature/cause) ----------------------------------
     import re
 
-    if re.search(
+    if is_property and re.search(
         r"dégâts? des eaux|dde|fuite|infiltration|inondation"
         r"|wasserschaden|leitungswasser|überschwemmung|hochwasser",
         combined,
@@ -2484,7 +2648,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
             }
         )
     if re.search(
-        r"tempête|grêle|neige|vent|ouragan|tornade|hagel|sturm|unwetter|gewitter", combined
+        r"tempête|grêle|neige|\bvent\b|ouragan|tornade|hagel|sturm|unwetter|gewitter", damage
     ):
         labels.append(
             {
@@ -2495,7 +2659,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "sky",
             }
         )
-    if re.search(r"vol|cambriolage|effraction|vandalisme|diebstahl|einbruch", combined):
+    if re.search(r"\bvol\b|cambriolage|effraction|vandalisme|diebstahl|einbruch", damage):
         labels.append(
             {
                 "key": "garantie_vol",
@@ -2515,7 +2679,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     "color": "rose",
                 }
             )
-    if re.search(r"incendie|feu|explosion|fumée|brand|feuer", combined):
+    if re.search(r"incendie|\bfeu\b|explosion|fumée|brand|feuer", damage):
         labels.append(
             {
                 "key": "garantie_incendie",
@@ -2525,9 +2689,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "orange",
             }
         )
-    if re.search(
-        r"bris de glace|vitre|fenêtre|vitrage|glasbruch|verglasung|schaufenster", combined
-    ):
+    if re.search(r"bris de glace|vitre|fenêtre|vitrage|glasbruch|verglasung|schaufenster", damage):
         labels.append(
             {
                 "key": "bris_glace",
@@ -2537,7 +2699,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "cyan",
             }
         )
-    if re.search(r"responsabilité civile|\brc\b|tiers|voisin", combined):
+    if is_property and re.search(r"responsabilité civile|\brc\b|tiers|voisin", combined):
         labels.append(
             {
                 "key": "rc_habitation",
@@ -2547,9 +2709,13 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "indigo",
             }
         )
-    if not swiss and re.search(
-        r"cat.?nat|catastrophe naturelle|séisme|mouvement de terrain|sécheresse|avalanche|submersion|crue",
-        combined,
+    if (
+        is_property
+        and not swiss
+        and re.search(
+            r"cat.?nat|catastrophe naturelle|séisme|mouvement de terrain|sécheresse|avalanche|submersion|crue",
+            combined,
+        )
     ):
         labels.append(
             {
@@ -2560,10 +2726,14 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "amber",
             }
         )
-    if swiss and re.search(
-        r"elementar|hagel|sturm|unwetter|hochwasser|überschwemmung|lawine|erdrutsch"
-        r"|steinschlag|felssturz|schneedruck|grêle|tempête|inondation|crue|avalanche",
-        combined,
+    if (
+        is_property
+        and swiss
+        and re.search(
+            r"elementar|hagel|sturm|unwetter|hochwasser|überschwemmung|lawine|erdrutsch"
+            r"|steinschlag|felssturz|schneedruck|grêle|tempête|inondation|crue|avalanche",
+            combined,
+        )
     ):
         labels.append(
             {
@@ -2587,7 +2757,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
         )
 
     # Fallback
-    if not labels:
+    if not any(label["type"] == "guarantee" for label in labels):
         if persona == "automotive_claims":
             labels.append(
                 {
@@ -2608,7 +2778,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     "color": "slate",
                 }
             )
-        else:
+        elif is_property:
             labels.append(
                 {
                     "key": "sinistre_habitation",
@@ -2675,15 +2845,27 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 )
             # Fraud indicators
             fi = parsed.get("fraud_indicators") or parsed.get("fraud_flags")
+            if section_name == "fraud_detection" and _sub == "red_flag_analysis":
+                fi = fi or parsed.get("red_flags") or parsed.get("indicators")
             if fi and isinstance(fi, list) and len(fi) > 0:
                 labels.append(
                     {
                         "key": "indicateurs_fraude",
                         "label": "Indicateurs de fraude",
                         "type": "fraud",
-                        "urgency": "critical",
+                        "urgency": "warning",
                         "color": "rose",
-                        "tooltip": "; ".join(str(f) for f in fi[:3]),
+                        "tooltip": "; ".join(
+                            str(
+                                f.get("indicator")
+                                or f.get("description")
+                                or f.get("category")
+                                or ""
+                            )
+                            if isinstance(f, dict)
+                            else str(f)
+                            for f in fi[:3]
+                        ),
                     }
                 )
 
@@ -2748,12 +2930,12 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     source_url = first.get("url", first.get("source_url", ""))
                 elif isinstance(first, str):
                     source_url = first
-            # Switzerland has no Cat-Nat regime: the check confirms the weather event.
+            generic_event = swiss or not is_property
             if verified:
                 labels.append(
                     {
-                        "key": "evenement_confirme" if swiss else "catnat_confirmee",
-                        "label": "✓ Événement confirmé" if swiss else "✓ Cat-Nat confirmée",
+                        "key": "evenement_confirme" if generic_event else "catnat_confirmee",
+                        "label": "✓ Événement confirmé" if generic_event else "✓ Cat-Nat confirmée",
                         "type": "verification",
                         "urgency": "success",
                         "color": "emerald",
@@ -2764,8 +2946,12 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
             else:
                 labels.append(
                     {
-                        "key": "evenement_non_confirme" if swiss else "catnat_non_confirmee",
-                        "label": "✗ Événement non confirmé" if swiss else "✗ Cat-Nat non confirmée",
+                        "key": "evenement_non_confirme"
+                        if generic_event
+                        else "catnat_non_confirmee",
+                        "label": "✗ Événement non confirmé"
+                        if generic_event
+                        else "✗ Cat-Nat non confirmée",
                         "type": "verification",
                         "urgency": "warning",
                         "color": "amber",
@@ -2921,13 +3107,25 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
     # Swiss claims follow the AVB (no French conventions nor Cat-Nat), amounts in CHF.
     jurisdiction = application_jurisdiction(app_md)
     swiss = jurisdiction.country == "CH"
-    policy_ref = "AVB (CH)" if swiss else "CG Habitation"
+    is_property = persona in _PROPERTY_PERSONAS
+    damage_claim = is_property or persona == "automotive_claims"
+    if swiss:
+        policy_ref = "AVB (CH)"
+    elif is_property:
+        policy_ref = "CG Habitation"
+    else:
+        policy_ref = {
+            "automotive_claims": "CG Auto",
+            "life_health_claims": "CG Santé",
+        }.get(persona, "du contrat")
 
     def _cause_has(*words: str) -> bool:
-        return any(word in cause for word in words)
+        return damage_claim and any(word in cause for word in words)
 
     # Task 1: Verify coverage
-    if _cause_has("dde", "dégât", "fuite", "inondation", "wasserschaden", "leitungswasser"):
+    if is_property and _cause_has(
+        "dde", "dégât", "fuite", "inondation", "wasserschaden", "leitungswasser"
+    ):
         tasks.append(
             {
                 "key": "verify_dde_coverage",
@@ -3037,7 +3235,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
                 "key": "third_party_recourse",
                 "task": (
                     "Engager recours tiers"
-                    if swiss
+                    if swiss or not is_property
                     else "Engager recours tiers — convention IRSI / CIDE-COP"
                 ),
                 "category": "recourse",
@@ -3060,14 +3258,14 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
         for f in files
         for ext in (".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp")
     )
-    if not has_photos:
+    if damage_claim and not has_photos:
         missing.append("Photos des dommages (min. 3)")
-    if not any(
+    if damage_claim and not any(
         word in file_names_lower
         for word in ("devis", "facture", "offerte", "rechnung", "kostenvoranschlag")
     ):
         missing.append("Devis ou facture de réparation")
-    if tiers in ("oui", "yes", "true") and "constat" not in file_names_lower:
+    if damage_claim and tiers in ("oui", "yes", "true") and "constat" not in file_names_lower:
         missing.append("Constat amiable (tiers impliqué)")
     if missing:
         tasks.append(
@@ -3105,7 +3303,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
             )
 
     # Task 7: Cat-Nat verification (French regime only)
-    if not swiss and re.search(r"cat.?nat|catastrophe|séisme|inondation", cause):
+    if is_property and not swiss and re.search(r"cat.?nat|catastrophe|séisme|inondation", cause):
         wi = {}
         if fa and isinstance(fa, dict):
             wi = fa.get("web_intelligence") or fa.get("overall_assessment", {}).get(
@@ -3136,6 +3334,11 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
         )
 
     return tasks
+
+
+# Entries of llm_outputs that no analysis step produces: the recorded decision and saved
+# weather forecasts. A full re-analysis replaces the analysis, never these.
+_NON_ANALYSIS_OUTPUTS = ("decision", "aurora", "aurora_demo")
 
 
 def run_underwriting_prompts(
@@ -3286,27 +3489,7 @@ def run_underwriting_prompts(
 
     # Load persona-specific prompts from prompts_root
     prompts = prompts_override or load_prompts(settings.app.prompts_root, persona)
-
-    # Normalize prompts structure - convert single prompts to subsection format
-    # Structure can be either:
-    # 1. {"section": {"prompt": "...", "json_schema": {...}}} - single prompt section
-    # 2. {"section": {"subsection": {"prompt": "...", "json_schema": {...}}}} - nested subsections
-    normalized_prompts: Dict[str, Dict[str, str]] = {}
-    for section, content in prompts.items():
-        if isinstance(content, dict):
-            if "prompt" in content:
-                # Single prompt section - use section name as subsection too
-                normalized_prompts[section] = {section: content["prompt"]}
-            else:
-                # Nested subsections
-                subsections = {}
-                for subsection, sub_content in content.items():
-                    if isinstance(sub_content, dict) and "prompt" in sub_content:
-                        subsections[subsection] = sub_content["prompt"]
-                    elif isinstance(sub_content, str):
-                        subsections[subsection] = sub_content
-                if subsections:
-                    normalized_prompts[section] = subsections
+    normalized_prompts = analysis_steps(prompts)
 
     # Determine which sections to run
     sections_to_process = []
@@ -3415,8 +3598,9 @@ def run_underwriting_prompts(
     if swiss_claim:
         policy_context += (
             "\n\n---\n\nJURISDICTION: Switzerland. Apply the Swiss policy conditions (AVB) above. "
-            "The French Cat-Nat regime, the IRSI convention and EUR deductibles do not apply; "
-            "amounts are in CHF.\n"
+            "French rules do not exist here: leave the Cat-Nat regime, the IRSI convention and "
+            "the French water-damage (DDE) deductible out of the answer, with no field or comment "
+            "about them. Report the deductible set by the AVB; amounts are in CHF.\n"
         )
 
     # Load glossary for the current persona to help LLM understand domain terminology
@@ -3559,9 +3743,23 @@ def run_underwriting_prompts(
                 existing[section] = section_results
         app_md.llm_outputs = existing
     else:
-        app_md.llm_outputs = results
+        kept = {
+            key: value
+            for key, value in (app_md.llm_outputs or {}).items()
+            if key in _NON_ANALYSIS_OUTPUTS
+        }
+        app_md.llm_outputs = {**kept, **results}
 
-    record_stage(app_md, budget, assess_analysis(budget=budget, results=results))
+    reasons = assess_analysis(budget=budget, results=results)
+    for reason in reasons:
+        if reason["code"] == "analysis_errors":
+            # The "analysis step failures" alert (infra/alerts.bicep) matches this message.
+            logger.warning(
+                "Analysis steps failed for application %s: %s",
+                app_md.id,
+                ", ".join(reason["detail"]),
+            )
+    record_stage(app_md, budget, reasons)
     app_md.status = "completed"
     app_md.analysis_locale = language
     save_application_metadata(settings.app.storage_root, app_md)

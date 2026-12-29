@@ -8,8 +8,10 @@ from types import SimpleNamespace
 import pytest
 
 import api_server
+from app import processing
 from app.languages import UnsupportedLanguageError, require_language
 from app.processing import (
+    ANALYSIS_LABELS_KEY,
     cached_localized_analysis_payload,
     localized_analysis_payload,
     translate_analysis_payload,
@@ -22,6 +24,14 @@ from app.storage import (
     save_application_metadata,
     save_localized_analysis_cache,
 )
+
+_REAL_TRANSLATE_ANALYSIS_LABELS = processing.translate_analysis_labels
+
+
+@pytest.fixture(autouse=True)
+def _no_label_model_calls(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Analysis labels have their own tests; elsewhere a projection must not call a model."""
+    monkeypatch.setattr("app.processing.translate_analysis_labels", lambda *args, **kwargs: {})
 
 
 def _metadata() -> ApplicationMetadata:
@@ -53,8 +63,10 @@ def test_external_language_validation_is_explicit() -> None:
         require_language("es")
 
 
+@pytest.mark.parametrize("language", ["de-DE", "de-CH"])
 def test_process_endpoint_propagates_normalized_language(
     monkeypatch: pytest.MonkeyPatch,
+    language: str,
 ) -> None:
     metadata = _metadata()
     metadata.processing_status = None
@@ -73,13 +85,13 @@ def test_process_endpoint_propagates_normalized_language(
     monkeypatch.setattr(api_server, "run_extract_and_analyze_background", fake_background)
 
     async def exercise() -> dict:
-        response = await api_server.process_application(metadata.id, "standard", "de-DE")
+        response = await api_server.process_application(metadata.id, "standard", language)
         await asyncio.sleep(0)
         return response
 
     response = asyncio.run(exercise())
 
-    assert captured == [(metadata.id, "standard", "de")]
+    assert captured == [(metadata.id, "standard", require_language(language))]
     assert response["message"].startswith("Die Verarbeitung")
 
 
@@ -114,7 +126,10 @@ def test_extraction_handoff_preserves_language(monkeypatch: pytest.MonkeyPatch) 
     assert captured == ["de"]
 
 
-def test_risk_background_uses_requested_language(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("language", ["de-DE", "de-CH"])
+def test_risk_background_uses_requested_language(
+    monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
     metadata = _metadata()
     captured: list[str] = []
 
@@ -129,9 +144,9 @@ def test_risk_background_uses_requested_language(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(api_server, "load_application", lambda *args: metadata)
     monkeypatch.setattr("app.processing.run_risk_analysis", fake_risk_analysis)
 
-    asyncio.run(api_server._risk_analysis_background(metadata.id, "de-DE"))
+    asyncio.run(api_server._risk_analysis_background(metadata.id, language))
 
-    assert captured == ["de"]
+    assert captured == [require_language(language)]
 
 
 def test_translation_preserves_shape_and_source_values(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -154,6 +169,37 @@ def test_translation_preserves_shape_and_source_values(monkeypatch: pytest.Monke
     assert parsed["citations"] == [{"article": "Article L113-2", "quote": "Texte source"}]
     assert translated["llm_outputs"]["summary"]["raw"] == original["summary"]["raw"]
     assert original["summary"]["parsed"]["summary"].startswith("Le dossier")
+
+
+def test_swiss_projection_adapts_generated_prose_but_keeps_source_quotes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = []
+
+    def fake_completion(_settings, messages, **_kwargs):
+        captured.extend(messages)
+        return {"content": '{"0":"Bitte schliessen Sie den Schadenfall erst nach der Prüfung."}'}
+
+    monkeypatch.setattr("app.processing.chat_completion", fake_completion)
+    original = _metadata().llm_outputs
+    original["summary"]["parsed"]["summary"] = (
+        "Bitte schließen Sie den Schadenfall erst nach der Prüfung."
+    )
+    original["summary"]["parsed"]["citations"][0]["quote"] = "Die Straße bleibt unverändert."
+    translated = translate_analysis_payload(
+        SimpleNamespace(openai=object()),
+        {"llm_outputs": original},
+        source_language="de",
+        target_language="de-CH",
+    )
+    parsed = translated["llm_outputs"]["summary"]["parsed"]
+    assert "schliessen" in parsed["summary"]
+    assert "schließen" in original["summary"]["parsed"]["summary"]
+    assert parsed["citations"] == original["summary"]["parsed"]["citations"]
+    assert parsed["policy_id"] == "CG-AUTO-42"
+    assert parsed["status"] == "review_needed"
+    assert "Schweizer Hochdeutsch" in captured[0]["content"]
+    assert "Die Straße" not in captured[1]["content"]
 
 
 def test_translation_keeps_web_iq_queries_verbatim(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -316,10 +362,12 @@ def test_localized_cache_uses_distinct_revision_locale_objects(
 
     localized_analysis_payload(settings, metadata, "en")
     localized_analysis_payload(settings, metadata, "de")
+    localized_analysis_payload(settings, metadata, "de-CH")
 
-    assert len(saved) == 2
+    assert len(saved) == 3
     assert saved[0][:2] == saved[1][:2]
-    assert {saved[0][2], saved[1][2]} == {"en", "de"}
+    assert saved[1][:2] == saved[2][:2]
+    assert {item[2] for item in saved} == {"en", "de", "de-CH"}
 
 
 def test_localized_cache_is_persisted_separately_from_metadata(tmp_path) -> None:
@@ -443,3 +491,278 @@ def test_localization_contract_bump_invalidates_cached_translations(
     assert cached_localized_analysis_payload(settings, metadata, "en") == cached
     monkeypatch.setattr("app.storage._LOCALIZATION_CONTRACT_VERSION", 999)
     assert cached_localized_analysis_payload(settings, metadata, "en") is None
+
+
+_FRENCH_DECISION = (
+    "Le sinistre est en principe couvert pour la Fahrhabe, sous réserve de la vérification "
+    "des quantités et de la preuve de causalité."
+)
+_GERMAN_DECISION = (
+    "Der Schaden ist grundsätzlich für die Fahrhabe gedeckt, vorbehaltlich der Prüfung "
+    "der Mengen und des Kausalitätsnachweises."
+)
+
+
+def _swiss_case_outputs() -> dict:
+    """A French analysis of a Swiss case: values quote German terms from the documents."""
+    return {
+        "llm_outputs": {
+            "damage_assessment": {
+                "system": {
+                    "parsed": {
+                        "dossier": {"nature_evenement": "Sturm mit Orkanböen und Starkregen"},
+                        "decision": {
+                            "statut": "Partiellement acceptable",
+                            "conclusion": _FRENCH_DECISION,
+                        },
+                        "status": "review_needed",
+                    }
+                }
+            }
+        }
+    }
+
+
+def test_prose_nested_under_an_enum_key_is_translated(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict] = []
+
+    def fake_completion(_settings, messages, **_kwargs):
+        chunk = json.loads(messages[1]["content"])
+        sent.append(chunk)
+        return {"content": json.dumps({key: f"DE {text}" for key, text in chunk.items()})}
+
+    monkeypatch.setattr("app.processing.chat_completion", fake_completion)
+
+    translated = translate_analysis_payload(
+        SimpleNamespace(openai=object()),
+        _swiss_case_outputs(),
+        source_language="fr",
+        target_language="de-CH",
+    )
+
+    parsed = translated["llm_outputs"]["damage_assessment"]["system"]["parsed"]
+    assert parsed["decision"]["statut"] == "DE Partiellement acceptable"
+    assert parsed["decision"]["conclusion"] == f"DE {_FRENCH_DECISION}"
+    assert parsed["status"] == "review_needed"
+    assert "review_needed" not in sent[0].values()
+
+
+def test_values_echoed_in_the_source_language_are_retried_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict]] = []
+
+    def fake_completion(_settings, messages, **_kwargs):
+        chunk = json.loads(messages[1]["content"])
+        calls.append((messages[0]["content"], chunk))
+        if len(calls) == 1:
+            return {"content": json.dumps(chunk)}  # the whole chunk comes back unchanged
+        return {"content": json.dumps({key: _GERMAN_DECISION for key in chunk})}
+
+    monkeypatch.setattr("app.processing.chat_completion", fake_completion)
+
+    translated = translate_analysis_payload(
+        SimpleNamespace(openai=object()),
+        _swiss_case_outputs(),
+        source_language="fr",
+        target_language="de-CH",
+    )
+
+    parsed = translated["llm_outputs"]["damage_assessment"]["system"]["parsed"]
+    assert len(calls) == 2
+    assert list(calls[1][1].values()) == [_FRENCH_DECISION]
+    assert parsed["decision"]["conclusion"] == _GERMAN_DECISION
+    assert "from French into Swiss Standard German" in calls[0][0]
+    assert "mixed sentences included" in calls[0][0]
+
+
+def test_retry_of_untranslated_values_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict] = []
+
+    def echo(_settings, messages, **_kwargs):
+        calls.append(json.loads(messages[1]["content"]))
+        return {"content": messages[1]["content"]}
+
+    monkeypatch.setattr("app.processing.chat_completion", echo)
+
+    translated = translate_analysis_payload(
+        SimpleNamespace(openai=object()),
+        _swiss_case_outputs(),
+        source_language="fr",
+        target_language="en",
+    )
+
+    parsed = translated["llm_outputs"]["damage_assessment"]["system"]["parsed"]
+    assert len(calls) == 2
+    assert parsed["decision"]["conclusion"] == _FRENCH_DECISION
+
+
+def test_same_language_family_adaptation_is_not_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls = 0
+
+    def echo(_settings, messages, **_kwargs):
+        nonlocal calls
+        calls += 1
+        return {"content": messages[1]["content"]}
+
+    monkeypatch.setattr("app.processing.chat_completion", echo)
+    payload = {"summary": {"parsed": {"summary": _GERMAN_DECISION}}}
+
+    translate_analysis_payload(
+        SimpleNamespace(openai=object()), payload, source_language="de", target_language="de-CH"
+    )
+
+    assert calls == 1
+
+
+def test_prose_in_another_language_is_translated_in_the_analysis_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    metadata = _metadata()
+    metadata.analysis_locale = "de-CH"
+    metadata.llm_outputs = {
+        "liability_assessment": {
+            "coverage_verification": {
+                "parsed": {"conclusion": _GERMAN_DECISION, "commentaire": _FRENCH_DECISION}
+            }
+        }
+    }
+    sent: list[tuple[str, dict]] = []
+
+    def fake_completion(_settings, messages, **_kwargs):
+        chunk = json.loads(messages[1]["content"])
+        sent.append((messages[0]["content"], chunk))
+        return {"content": json.dumps({key: _GERMAN_DECISION for key in chunk})}
+
+    monkeypatch.setattr("app.processing.chat_completion", fake_completion)
+    monkeypatch.setattr("app.processing.load_application", lambda *args: metadata)
+    monkeypatch.setattr("app.processing.load_localized_analysis_cache", lambda *args: None)
+    monkeypatch.setattr("app.processing.save_localized_analysis_cache", lambda *args: "cache")
+    settings = SimpleNamespace(openai=object(), app=SimpleNamespace(storage_root="unused"))
+
+    assert cached_localized_analysis_payload(settings, metadata, "de-CH") is None
+    localized = localized_analysis_payload(settings, metadata, "de-CH")
+
+    parsed = localized["llm_outputs"]["liability_assessment"]["coverage_verification"]["parsed"]
+    assert parsed == {"conclusion": _GERMAN_DECISION, "commentaire": _GERMAN_DECISION}
+    # Only the French value is sent: the German prose stays as the model wrote it.
+    assert [list(chunk.values()) for _, chunk in sent] == [[_FRENCH_DECISION]]
+    assert "from French into Swiss Standard German" in sent[0][0]
+
+
+def _label_case() -> ApplicationMetadata:
+    metadata = _metadata()
+    metadata.llm_outputs = {
+        "damage_assessment": {
+            "system": {
+                "parsed": {
+                    "langue": "fr",
+                    "decision": {"statut": "partiellement_acceptable", "_debug": "x"},
+                    "montant_total_reclame": 14968600,
+                    "policy_citations": [{"policy_id": "CH-AVB-ELE-001"}],
+                },
+                "raw": "{}",
+            }
+        }
+    }
+    return metadata
+
+
+def _localize_with_labels(
+    monkeypatch: pytest.MonkeyPatch,
+    metadata: ApplicationMetadata,
+    language: str,
+    fake_completion,
+) -> dict:
+    monkeypatch.setattr(
+        "app.processing.translate_analysis_labels", _REAL_TRANSLATE_ANALYSIS_LABELS
+    )
+    monkeypatch.setattr(
+        "app.processing.translate_analysis_payload", lambda settings, payload, **kwargs: payload
+    )
+    monkeypatch.setattr("app.processing.chat_completion", fake_completion)
+    monkeypatch.setattr("app.processing.load_application", lambda *args: metadata)
+    monkeypatch.setattr("app.processing.load_localized_analysis_cache", lambda *args: None)
+    monkeypatch.setattr("app.processing.save_localized_analysis_cache", lambda *args: "cache")
+    settings = SimpleNamespace(openai=object(), app=SimpleNamespace(storage_root="unused"))
+    return localized_analysis_payload(settings, metadata, language)
+
+
+def test_translated_analysis_carries_labels_for_field_names_and_codes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    german = {
+        "langue": "Sprache",
+        "decision": "Entscheid",
+        "statut": "Status",
+        "partiellement_acceptable": "Teilweise annehmbar",
+        "montant_total_reclame": "Geforderter Gesamtbetrag:",
+        "policy_citations": "Zitierte Bedingungen",
+        "policy_id": "policy_id",  # returned unchanged: shown as written
+    }
+    sent: list[dict] = []
+
+    def fake_completion(_settings, messages, **_kwargs):
+        chunk = json.loads(messages[1]["content"])
+        sent.append(chunk)
+        return {"content": json.dumps({key: german[name] for key, name in chunk.items()})}
+
+    metadata = _label_case()
+    localized = _localize_with_labels(monkeypatch, metadata, "de-CH", fake_completion)
+
+    # Field names and coded values only: not the language code, identifiers or amounts.
+    assert list(sent[0].values()) == list(german)
+    assert localized[ANALYSIS_LABELS_KEY] == {
+        "langue": "Sprache",
+        "decision": "Entscheid",
+        "statut": "Status",
+        "partiellement_acceptable": "Teilweise annehmbar",
+        "montant_total_reclame": "Geforderter Gesamtbetrag",
+        "policy_citations": "Zitierte Bedingungen",
+    }
+    parsed = localized["llm_outputs"]["damage_assessment"]["system"]["parsed"]
+    assert parsed["decision"]["statut"] == "partiellement_acceptable"  # data never changes
+
+
+def test_label_failure_keeps_the_translated_analysis(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def failing_completion(*_args, **_kwargs):
+        raise RuntimeError("model unavailable")
+
+    localized = _localize_with_labels(monkeypatch, _label_case(), "en", failing_completion)
+
+    assert ANALYSIS_LABELS_KEY not in localized
+    assert localized["llm_outputs"]["damage_assessment"]["system"]["parsed"]["decision"]
+
+
+@pytest.mark.parametrize("language", ["de-CH", "de"])
+def test_labels_are_requested_in_the_analysis_language_and_its_family(
+    monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    # Field names and codes follow the French prompts, not the analysis language.
+    german = {
+        "garanties": "Garantien",
+        "type": "Art",
+        "tempete": "Sturm",
+        "niveau": "Stufe",
+        "non_applicable": "Nicht anwendbar",
+    }
+
+    def fake_completion(_settings, messages, **_kwargs):
+        chunk = json.loads(messages[1]["content"])
+        return {"content": json.dumps({key: german[name] for key, name in chunk.items()})}
+
+    metadata = _metadata()
+    metadata.analysis_locale = "de-CH"
+    metadata.llm_outputs = {
+        "liability_assessment": {
+            "coverage_verification": {
+                "parsed": {"garanties": [{"type": "tempete", "niveau": "non_applicable"}]}
+            }
+        }
+    }
+
+    localized = _localize_with_labels(monkeypatch, metadata, language, fake_completion)
+
+    assert localized[ANALYSIS_LABELS_KEY] == german

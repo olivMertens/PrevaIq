@@ -74,16 +74,7 @@ export default function PersonaSelector() {
     }
   };
 
-  // Translate persona display name; fall back to the persona config name if a key is missing.
-  const personaLabel = (id: PersonaId, fallback: string) => {
-    try {
-      return t(`labels.${id}`);
-    } catch {
-      return fallback;
-    }
-  };
-
-  const currentUILabel = personaLabel(currentPersona, personaConfig.name);
+  const currentUILabel = t(`labels.${currentPersona}`);
   const IconComponent = personaConfig.icon;
 
   // Filter groups to only show those with at least one enabled persona OR placeholders
@@ -101,7 +92,7 @@ export default function PersonaSelector() {
         aria-label={currentUILabel}
         title={currentUILabel}
       >
-        <IconComponent className="w-4 h-4 shrink-0" style={{ color: brand.primary }} />
+        <IconComponent className="w-4 h-4 shrink-0" style={{ color: brand.ink }} />
         <span className="hidden truncate text-slate-700 lg:block">{currentUILabel}</span>
         <ChevronDown 
           className={clsx(
@@ -131,7 +122,7 @@ export default function PersonaSelector() {
                   {/* Group Items */}
                   {group.personas.map((persona) => {
                     const PersonaIcon = persona.icon;
-                    const uiLabel = personaLabel(persona.id, persona.name);
+                    const uiLabel = t(`labels.${persona.id}`);
                     return (
                       <button
                         key={persona.id}
@@ -141,7 +132,7 @@ export default function PersonaSelector() {
                           'hover:bg-slate-50 cursor-pointer',
                           currentPersona === persona.id && 'font-medium'
                         )}
-                        style={currentPersona === persona.id ? { color: brand.primary, backgroundColor: `${brand.primary}0D` } : undefined}
+                        style={currentPersona === persona.id ? { color: brand.ink, backgroundColor: `${brand.primary}0D` } : undefined}
                       >
                         <PersonaIcon className="w-4 h-4 flex-shrink-0" />
                         <div className="flex-1 min-w-0">

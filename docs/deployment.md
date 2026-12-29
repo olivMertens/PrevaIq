@@ -13,6 +13,39 @@ $env:PREVAIQ_API_KEY = "<32+ characters>"; $env:PREVAIQ_PG_PASSWORD = "<password
 
 The tenant and subscription can also be provided with `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
 
+## Compare the public source with running images
+
+Use a full clone of the public GitHub repository, authenticated GitHub and Azure CLIs,
+and the intended Azure subscription. Run from the repository root:
+
+```powershell
+git fetch origin --prune
+python .\scripts\check_deployment_parity.py --group $env:RESOURCE_GROUP --api $env:API_APP --frontend $env:FRONTEND_APP --strict
+```
+
+This read-only check compares the SHA prefix of each traffic-serving image to the
+**remote default branch**, not the current checkout. `ahead` and `behind` count
+commits relative to that branch. A suffix denotes a custom or dirty build: only
+its possible base is known. A matching tag is **not** a binary attestation; tags
+can be reused. The JSON omits resource names, hostnames, arbitrary tag text, app
+settings and claims. Exit 2 means incomplete evidence (including missing history,
+ambiguous containers or incomplete traffic); `--strict` also exits 1 for drift or
+unverifiable tags. Without `--strict`, inspect `tags_aligned` in the report.
+
+Before promoting a build, merge the intended source, build both components from
+the same clean commit with `.\infra\deploy.ps1` without a custom tag, record the
+registry digests privately, then repeat the check. Do not overwrite a newer
+deployment just to make its tags match an older default branch.
+
+For the optional [agent v1 transport and Decisions evaluation](architecture.md#agent-transport-and-decision-routing),
+set `agentsOpenAIUseV1` (Terraform `agents_openai_use_v1`) for v1 alone. Providing
+`decisionsDeployment` (`decisions_deployment`) selects v1 and enables routing to
+an **existing** deployment. Defaults are `false` and `''`; neither template buys
+model capacity for this option. Set Aurora endpoint and expiry per environment;
+the examples do not select a shared resource. Demo photo generation likewise
+requires `MAI_IMAGE_ENDPOINT` and `MAI_IMAGE_DEPLOYMENT` for the documented image
+model. Building PDFs from existing assets does not require those settings.
+
 ## Infrastructure
 
 `infra/main.bicep` and `infra/terraform/` describe the same resources, names, and optional private network. Use exactly one tool per environment.
@@ -28,10 +61,73 @@ The tenant and subscription can also be provided with `AZURE_TENANT_ID` and `AZU
 
 ### Bicep
 
+For a new subscription/resource group, the Container Apps cannot be created
+until their `latest` images exist in ACR. Use this bootstrap sequence:
+
 ```powershell
-az deployment group what-if -g rg-prevaiq-demo --template-file infra/main.bicep --parameters infra/main.bicepparam   # optional
-az deployment group create  -g rg-prevaiq-demo --template-file infra/main.bicep --parameters infra/main.bicepparam
+$subscriptionId = "<subscription-id>"
+$tenantId = "<tenant-id>"
+$resourceGroup = "rg-prevaiq-demo"
+$operatorObjectId = az ad signed-in-user show --query id -o tsv
+
+az login --tenant $tenantId
+az account set --subscription $subscriptionId
+az group create -n $resourceGroup -l swedencentral
+$env:AZURE_SUBSCRIPTION_ID = $subscriptionId
+$env:AZURE_TENANT_ID = $tenantId
+$env:PREVAIQ_API_KEY = "<32+ characters>"
+$env:PREVAIQ_PG_PASSWORD = "<strong PostgreSQL password>"
+
+# 1. Shared resources only: ACR, identity, storage, database, Foundry and ACA environment.
+az deployment group create `
+  -g $resourceGroup `
+  --template-file infra/main.bicep `
+  --parameters infra/main.bicepparam `
+  deployApps=false `
+  adminPrincipalIds="['$operatorObjectId']"
+
+# 2. Build the images before the Container Apps reference them.
+$defaultDomain = az containerapp env show `
+  -g $resourceGroup `
+  -n cae-prevaiq-demo `
+  --query properties.defaultDomain -o tsv
+$apiFqdn = "ca-api-demo.$defaultDomain"
+.\infra\deploy.ps1 `
+  -BuildOnly `
+  -ApiFqdn $apiFqdn `
+  -ResourceGroup $resourceGroup `
+  -AcrName acrprevaiqdemo `
+  -SubscriptionId $subscriptionId `
+  -TenantId $tenantId
+
+# 3. Create the Container Apps after both latest images exist. If Aurora access
+#    and current.nc are already ready, add the Aurora parameters shown below to
+#    this deployment so Entra is configured only once afterward.
+az deployment group create `
+  -g $resourceGroup `
+  --template-file infra/main.bicep `
+  --parameters infra/main.bicepparam `
+  deployApps=true `
+  adminPrincipalIds="['$operatorObjectId']"
+
+# 4. Configure hosted Entra sign-in. This stores the client secret in Key Vault
+#    and performs the first normal image rollout through deploy.ps1.
+$adminEmail = "<your-admin-UPN>"
+.\infra\set-entra-auth.ps1 `
+  -CreateRegistration `
+  -SubscriptionId $subscriptionId `
+  -TenantId $tenantId `
+  -ResourceGroup $resourceGroup `
+  -SignInTenant $tenantId `
+  -AllowedTenantIds $tenantId `
+  -AdminEmails $adminEmail
 ```
+
+If app-registration creation is disabled in the directory, ask an Entra
+administrator for a dedicated Web app registration and pass `-ClientId`
+instead of `-CreateRegistration`. Do not run a normal `deploy.ps1` before the
+Entra helper: hosted deployment intentionally fails when `ENTRA_TENANT_ID`,
+`ENTRA_CLIENT_ID`, or `ENTRA_CLIENT_SECRET` is absent.
 
 ### Terraform
 
@@ -43,6 +139,35 @@ terraform -chdir=infra/terraform apply
 ```
 
 Defaults in `infra/terraform/variables.tf` target the demo environment. To override them, copy `infra/terraform/terraform.tfvars.example` to `terraform.tfvars`, which is ignored by git. On bash, run `./infra/deploy.sh --infra --iac terraform`, or `--full` to also build images and update apps. Bicep is the default IaC option.
+
+### Alerts
+
+`infra/alerts.bicep` (a module of `main.bicep`) and `infra/terraform/alerts.tf` create two Azure Monitor log alerts on the Log Analytics workspace. Each one checks the last 15 minutes, every 15 minutes, and resolves itself once the matches stop.
+
+| Alert | Fires when |
+|---|---|
+| `alert-<prefix>-api-5xx` | The API answered at least one HTTP 5xx (`AppRequests`). |
+| `alert-<prefix>-analysis-failures` | An analysis step failed and the case shows the AI pipeline problem badge (`Analysis steps failed for application …` in `AppTraces`; the message names the case and the steps). |
+
+Fired alerts appear in **Azure Monitor > Alerts**. To also receive an email, set `PREVAIQ_ALERT_EMAIL` before a Bicep deployment (read by `main.bicepparam` as `alertEmail`) or `alert_email` in Terraform. To add the alerts to an existing deployment without reapplying the other resources:
+
+```powershell
+$workspace = az monitor log-analytics workspace show -g <resource-group> -n <workspace> --query id -o tsv
+az deployment group create -g <resource-group> -n prevaiq-alerts `
+  --template-file infra\alerts.bicep --parameters prefix=<project>-<environment> workspaceId=$workspace
+# Optional: add alertEmail=<address> to the parameters.
+```
+
+### Data protection
+
+The storage account keeps blob versions, plus soft-deleted blobs and containers for 7 days. A lifecycle rule deletes previous versions after 30 days. To recover an overwritten case file such as `metadata.json`, open the blob's **Versions** in the portal and make the right version current. To enable the same protection on an existing account without reapplying the infrastructure:
+
+```powershell
+az storage account blob-service-properties update -g <resource-group> --account-name <storage-account> `
+  --enable-versioning true --enable-delete-retention true --delete-retention-days 7 `
+  --enable-container-delete-retention true --container-delete-retention-days 7
+# Then create the delete-old-versions rule from main.bicep with: az storage account management-policy create
+```
 
 ## Images and Container Apps
 
@@ -69,11 +194,185 @@ Image deployment is identical for Bicep and Terraform.
 - RAG policy PDFs are not included. Put insurer policy PDFs in `assets/pdf/` before running `scripts/index_pdf_policies.py`.
 - `assets/video/` contains README demo videos only: they are versioned in Git but excluded from deployment. The root `.dockerignore` excludes this folder, `deploy.ps1` stages only `assets/pdf/` from the assets tree, and the frontend build context is limited to `frontend/`. The in-app demo guide still uses `assets/demo-prevaiq/`; its document selections are unchanged.
 
+## Aurora 1.5 preview deployment and smoke test
+
+Aurora is not one of the Azure OpenAI deployments created by this template.
+The `Aurora-v1p5` custom model asset shown in Foundry can be used directly in
+the subscription that owns the project. Open the asset, select **Use this
+model > Real-time endpoint**, and deploy the published inference environment
+on supported GPU compute. Record the managed online endpoint scoring URI; that
+URI is `AURORA_FOUNDRY_ENDPOINT`.
+
+The PrevaIQ adapter uses the Aurora task/Blob protocol exposed by the real-time
+inference environment. The separate **Batch endpoint** wizard creates an Azure
+ML batch-job contract and is not interchangeable with this adapter. A future
+batch-job integration would submit and poll Azure ML jobs rather than POST
+Aurora task messages to a scoring URI.
+
+Before creating billable compute, confirm the portal shows the expected target:
+
+- tenant and subscription that host PrevaIQ;
+- Foundry project / Azure ML workspace containing `Aurora-v1p5`;
+- endpoint region and GPU family with sufficient quota;
+- the endpoint authentication type shown in the portal;
+- minimum instance count appropriate for the demo budget.
+
+If the model asset is only visible through a shared registry reference, the
+deployment wizard copies/registers the selected version into the target
+workspace as part of endpoint deployment. If the wizard reports unavailable
+compute, request quota in the endpoint region before continuing.
+
+Aurora also requires a current NetCDF initial condition; latitude and longitude
+alone are not model input. Follow the [official Aurora 1.5
+example](https://microsoft.github.io/aurora/example_v1p5.html) to construct a
+`Batch`, write it with `Batch.to_netcdf`, and upload it to the PrevaIQ data
+container:
+
+```powershell
+$storageAccount = az storage account list -g $resourceGroup `
+  --query "[?starts_with(name, 'stprevaiq')].name | [0]" -o tsv
+az storage blob upload `
+  --auth-mode login `
+  --account-name $storageAccount `
+  --container-name prevaiq-data `
+  --name aurora/initial/current.nc `
+  --file .tmp/current.nc `
+  --overwrite
+$initialConditionUrl = "https://$storageAccount.blob.core.windows.net/prevaiq-data/aurora/initial/current.nc"
+```
+
+For an Entra-authenticated Azure Machine Learning managed online endpoint, grant
+the PrevaIQ managed identity permission to score that specific endpoint. The
+`AzureML Data Scientist` role includes the required
+`Microsoft.MachineLearningServices/workspaces/onlineEndpoints/score/action`;
+scope the assignment to the endpoint rather than the whole subscription:
+
+```powershell
+$identityPrincipalId = az identity show -g $resourceGroup -n id-prevaiq-demo `
+  --query principalId -o tsv
+$auroraEndpointResourceId = az ml online-endpoint show `
+  -g "<aurora-endpoint-resource-group>" `
+  -w "<aurora-workspace>" `
+  -n "<aurora-endpoint-name>" `
+  --query id -o tsv
+az role assignment create `
+  --assignee-object-id $identityPrincipalId `
+  --assignee-principal-type ServicePrincipal `
+  --role "AzureML Data Scientist" `
+  --scope $auroraEndpointResourceId
+```
+
+The endpoint shown for this demo uses **Key** authentication. Store its primary
+or secondary key without placing it in source, shell history, chat, or the admin
+form:
+
+```powershell
+.\infra\set-aurora-endpoint-secret.ps1 `
+  -SubscriptionId $subscriptionId `
+  -TenantId $tenantId `
+  -ResourceGroup $resourceGroup
+```
+
+The script uses hidden input, writes `aurora-endpoint-key` to the existing
+PrevaIQ Key Vault through ARM, and creates the Container App Key Vault
+reference. Bicep parameter `auroraEndpointKeySecretEnabled` and Terraform
+variable `aurora_endpoint_key_secret_enabled` control whether
+`AURORA_ENDPOINT_TOKEN` is mapped and `AURORA_USE_AZURE_AD` is set to `false`.
+Blob input and task-channel access continue to use managed identity.
+
+Set `auroraEndpointExpiresAt` (Bicep) or `aurora_endpoint_expires_at`
+(Terraform) to the temporary allocation's absolute ISO 8601 deadline. The
+admin and claim UIs count down to this timestamp, warn below 48 and 12 hours,
+and stop new forecast submissions after expiry while retaining existing
+evidence. When deploying images without reapplying IaC, pass the same value to
+`deploy.ps1 -AuroraEndpointExpiresAt`.
+
+Reapply Bicep to enable the adapter. The Container App identity already has
+Storage Blob Data Contributor and generates a short-lived delegated SAS for the
+`prevaiq-data/aurora` exchange folder:
+
+```powershell
+$auroraEndpoint = "https://<tenant-specific-aurora-scoring-endpoint>"
+az deployment group what-if `
+  -g $resourceGroup `
+  --template-file infra/main.bicep `
+  --parameters infra/main.bicepparam `
+  deployApps=true `
+  auroraEnabled=true `
+  auroraFoundryEndpoint=$auroraEndpoint `
+  auroraInitialConditionBlobUrl=$initialConditionUrl `
+  auroraEndpointKeySecretEnabled=true `
+  adminPrincipalIds="['$operatorObjectId']"
+
+az deployment group create `
+  -g $resourceGroup `
+  --template-file infra/main.bicep `
+  --parameters infra/main.bicepparam `
+  deployApps=true `
+  auroraEnabled=true `
+  auroraFoundryEndpoint=$auroraEndpoint `
+  auroraInitialConditionBlobUrl=$initialConditionUrl `
+  auroraEndpointKeySecretEnabled=true `
+  adminPrincipalIds="['$operatorObjectId']"
+
+# A Bicep reapply owns the complete Container App template, so restore hosted
+# Entra configuration and roll out through the helper rather than calling
+# deploy.ps1 directly. Reusing -CreateRegistration finds the dedicated app and
+# appends a fresh six-month credential.
+.\infra\set-entra-auth.ps1 `
+  -CreateRegistration `
+  -SubscriptionId $subscriptionId `
+  -TenantId $tenantId `
+  -ResourceGroup $resourceGroup `
+  -SignInTenant $tenantId `
+  -AllowedTenantIds $tenantId `
+  -AdminEmails $adminEmail
+```
+
+Alternatively, deploy the identity and storage permissions with Aurora disabled, then sign in with
+an administrator account and open **Admin > Aurora weather**. Enter the managed endpoint, model
+identifiers, private initial-condition Blob URL, task-channel container URL, and a 6-12 hour demo
+horizon. Save the configuration, enable Aurora, and run **Test readiness**. The live test verifies
+the deployment-provided endpoint authentication, endpoint reachability, the full NetCDF input
+contract, and managed-identity delegated Blob-channel access.
+
+This admin record contains no credentials and takes precedence over the resource settings supplied
+by Bicep or Terraform. Tokens, keys, SAS URLs, and URL query strings are rejected. Keep infrastructure
+defaults in Bicep and Terraform aligned even when an operator uses the admin override.
+
+Run local contract tests, then a real six-hour forecast through the deployed
+API. Restore a property-claims demo case in the UI first if the environment has
+no suitable dossier:
+
+```powershell
+uv run python -m pytest tests/test_aurora.py tests/test_aurora_admin.py -q
+
+$apiUrl = az containerapp show -g $resourceGroup -n ca-api-demo `
+  --query "'https://' + properties.configuration.ingress.fqdn" -o tsv
+.\scripts\test_aurora_endpoint.ps1 `
+  -ApiBaseUrl $apiUrl `
+  -Latitude 46.2044 `
+  -Longitude 6.1432 `
+  -HorizonHours 6
+```
+
+The smoke test checks readiness, submits the forecast with `X-API-Key`,
+confirms forecast points and weather metrics, and verifies that the same Aurora
+task was persisted with the dossier. Use `-Ensemble` only after the
+deterministic path succeeds. Aurora remains advisory and requires expert review.
+
+In the customer-facing property-claim workflow, the persisted Aurora result is
+converted into bounded decision support: weather severity, a potential hazard
+window, an hourly gust/precipitation/temperature evidence timeline, case-triage
+actions, and localized customer-call talking points. These
+signals can prioritize outreach and evidence collection, but they never approve,
+deny, price, or pay a claim.
+
 ## Environment-specific script inputs
 
 The deployment scripts read environment-specific values from environment variables, with parameters available for overrides.
 
-- `infra/deploy.ps1`, `infra/set-webiq-secret.ps1`, and `infra/set-entra-auth.ps1` read `AZURE_SUBSCRIPTION_ID` and `AZURE_TENANT_ID`. These are optional and default to the current `az account` context.
+- `infra/deploy.ps1`, `infra/set-webiq-secret.ps1`, `infra/set-aurora-endpoint-secret.ps1`, and `infra/set-entra-auth.ps1` read `AZURE_SUBSCRIPTION_ID` and `AZURE_TENANT_ID`. These are optional and default to the current `az account` context.
 - `infra/deploy.ps1` also reads optional `PREVAIQ_KNOWN_API_FQDN` and `PREVAIQ_KNOWN_FE_FQDN` to detect DNS changes after the first deployment.
 - `infra/set-entra-auth.ps1` requires `ENTRA_CLIENT_ID` (or `-CreateRegistration`) and `PREVAIQ_ADMIN_EMAILS`. `PREVAIQ_ACCESS_REQUEST_EMAIL` defaults to the first admin email. `PREVAIQ_ALLOWED_EMAILS` pre-approves API access. `PREVAIQ_ENTRA_SECRET_TFVARS` can point to a gitignored tfvars file containing `entra_client_secret`; otherwise the client secret is prompted with hidden input. With `-CreateRegistration`, a six-month credential is generated and stored in Key Vault without printing it. The script rolls out both images through `deploy.ps1`; it no longer updates app revisions independently.
 

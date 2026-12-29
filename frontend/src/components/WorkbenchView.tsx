@@ -25,7 +25,8 @@ import CaseTitle from '@/components/case/CaseTitle';
 import BodySystemDeepDiveModal from '@/components/BodySystemDeepDiveModal';
 import LifeHealthClaimsOverview from '@/components/claims/LifeHealthClaimsOverview';
 import PropertyCasualtyClaimsOverview from '@/components/claims/PropertyCasualtyClaimsOverview';
-import AutomotiveClaimsOverview from '@/components/claims/AutomotiveClaimsOverview';
+import AutomotiveClaimsWorkspace from '@/components/claims/AutomotiveClaimsWorkspace';
+import { isClaimsWorkspace } from '@/lib/claimsWorkspace';
 import UnderwritingDecisionFooter from '@/components/UnderwritingDecisionFooter';
 import { MortgageWorkbench } from '@/components/mortgage';
 import { usePersona } from '@/lib/PersonaContext';
@@ -33,31 +34,46 @@ import { useToast } from '@/lib/ToastProvider';
 import { useLocale, useTranslations } from 'next-intl';
 import { getApplication, runRiskAnalysis } from '@/lib/api';
 import { getApplicationDisplayTitle } from '@/lib/applicationDisplay';
+import { writeCaseParams, type CaseView } from '@/lib/caseUrl';
 import type { ApplicationMetadata, ApplicationListItem } from '@/lib/types';
+import { useApplicationCurrency } from '@/lib/CurrencyProvider';
 
-type ViewType = 'overview' | 'timeline' | 'documents' | 'source';
+type ViewType = CaseView;
 
 interface WorkbenchViewProps {
   applicationId: string;
   applications: ApplicationListItem[];
   onBack: () => void;
   onSelectApp: (appId: string) => void;
+  /** Chat conversation to reopen (link from another case's chat history). */
+  initialConversationId?: string | null;
+  /** Tab and source page to reopen (address bar after a reload, e.g. a language switch). */
+  initialView?: ViewType | null;
+  initialPage?: number | null;
 }
 
 export default function WorkbenchView({ 
   applicationId, 
   applications, 
   onBack,
-  onSelectApp 
+  onSelectApp,
+  initialConversationId,
+  initialView,
+  initialPage,
 }: WorkbenchViewProps) {
   const [selectedApp, setSelectedApp] = useState<ApplicationMetadata | null>(null);
+  const currency = useApplicationCurrency(selectedApp);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<ViewType>('overview');
   const [isPolicyReportOpen, setIsPolicyReportOpen] = useState(false);
-  const [isChatOpen, setIsChatOpen] = useState(false);
+  const [isChatOpen, setIsChatOpen] = useState(!!initialConversationId);
   const [isDeepDiveOpen, setIsDeepDiveOpen] = useState(false);
   const [sourcePageNumber, setSourcePageNumber] = useState<number | undefined>(undefined);
+  // Page being read in Documents & Pages, kept in the address bar with the tab.
+  const [readingPage, setReadingPage] = useState<number | null>(null);
+  // Applied once, when the first case loads; another case opens on its overview.
+  const restore = useRef({ view: initialView ?? null, page: initialPage ?? null });
   const { currentPersona, personaConfig } = usePersona();
   const locale = useLocale();
   const tw = useTranslations('workbench');
@@ -74,8 +90,12 @@ export default function WorkbenchView({
         console.log('Loading application:', applicationId);
         const app = await getApplication(applicationId);
         setSelectedApp(app);
-        // Reset view when app changes
-        setActiveView('overview');
+        // Reset view when app changes (or reopen the tab and page of the address bar)
+        const { view, page } = restore.current;
+        restore.current = { view: null, page: null };
+        setActiveView(view ?? 'overview');
+        setSourcePageNumber(page ?? undefined);
+        setReadingPage(null);
       } catch (err) {
         console.error('Failed to load application:', err);
         setError(tw('applicationLoadError'));
@@ -87,6 +107,15 @@ export default function WorkbenchView({
     
     loadApp();
   }, [applicationId]);
+
+  const loadedAppId = selectedApp?.id;
+  useEffect(() => {
+    if (!loadedAppId) return;
+    writeCaseParams({
+      view: activeView === 'overview' ? null : activeView,
+      page: activeView === 'source' ? readingPage : null,
+    });
+  }, [loadedAppId, activeView, readingPage]);
 
   // Poll for status updates if application is processing
   const lastProcessingTime = useRef(0);
@@ -125,8 +154,8 @@ export default function WorkbenchView({
     return () => clearInterval(interval);
   }, [selectedApp]);
 
-  // In a new language the analysis is shown as generated while the API translates it;
-  // the translated case replaces it as soon as it is ready (bounded: 3 minutes).
+  // In another language than the analysis, and until its field labels are localized, the
+  // analysis is shown as generated; the localized case replaces it when ready (3 minutes max).
   const pendingLanguage = selectedApp?.analysis_translation_pending;
   const selectedAppId = selectedApp?.id;
   useEffect(() => {
@@ -151,6 +180,23 @@ export default function WorkbenchView({
   const renderContent = () => {
     if (!selectedApp) return null;
 
+    if (isClaimsWorkspace(currentPersona)) {
+      return (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className={activeView === 'source' ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
+            {currentPersona === 'automotive_claims' ? (
+              <AutomotiveClaimsWorkspace key={selectedApp.id} application={selectedApp} view={activeView}
+                onChangeView={setActiveView} onApplicationUpdate={setSelectedApp} />
+            ) : (
+              <PropertyCasualtyClaimsOverview application={selectedApp} onApplicationUpdate={setSelectedApp}
+                view={activeView} onChangeView={setActiveView} />
+            )}
+          </div>
+          {activeView === 'source' && <SourceReviewView application={selectedApp} initialPage={sourcePageNumber} onPageChange={setReadingPage} />}
+        </div>
+      );
+    }
+
     switch (activeView) {
       case 'timeline':
         return (
@@ -165,30 +211,14 @@ export default function WorkbenchView({
           </div>
         );
       case 'source':
-        return <SourceReviewView application={selectedApp} initialPage={sourcePageNumber} />;
+        return <SourceReviewView application={selectedApp} initialPage={sourcePageNumber} onPageChange={setReadingPage} />;
       case 'overview':
       default:
-        if (currentPersona === 'automotive_claims') {
-          return (
-            <AutomotiveClaimsOverview 
-                // Reloads its own data once the analysis has been translated.
-                key={`${selectedApp.id}-${selectedApp.analysis_language ?? ''}`}
-                applicationId={selectedApp.id}
-                displayTitle={getApplicationDisplayTitle(selectedApp, locale)}
-            />
-          );
-        }
         if (currentPersona === 'life_health_claims') {
           return <LifeHealthClaimsOverview application={selectedApp} />;
         }
-        if (currentPersona === 'property_casualty_claims') {
-          return <PropertyCasualtyClaimsOverview application={selectedApp} onApplicationUpdate={setSelectedApp} />;
-        }
-        if (currentPersona === 'habitation_claims') {
-          return <PropertyCasualtyClaimsOverview application={selectedApp} onApplicationUpdate={setSelectedApp} />;
-        }
         if (currentPersona === 'mortgage') {
-          return <MortgageWorkbench applicationId={selectedApp.id} />;
+          return <MortgageWorkbench applicationId={selectedApp.id} currency={currency} />;
         }
         // Default: Underwriting overview
         return renderUnderwritingOverview();
@@ -410,6 +440,8 @@ export default function WorkbenchView({
           applicationStatus={selectedApp.status}
           processingStatus={selectedApp.processing_status}
           hasDecision={!!(selectedApp.llm_outputs as Record<string, unknown> | undefined)?.decision}
+          caseTitle={getApplicationDisplayTitle(selectedApp, locale)}
+          initialConversationId={initialConversationId}
         />
       )}
     </div>

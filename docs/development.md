@@ -192,6 +192,10 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `POST` | `/api/applications/{id}/extract` | Run Content Understanding extraction |
 | `POST` | `/api/applications/{id}/analyze` | Run GPT analysis |
 | `POST` | `/api/applications/{id}/risk-analysis` | Run policy evaluation |
+| `GET` | `/api/applications/{id}/files/{filename}` | Download a case file (`?preview=thumb\|screen` for compressed images) |
+| `GET` | `/api/applications/{id}/emails/{filename}` | Read an `.eml` file: headers, body, attachments (flagged when the case holds them) |
+| `GET` | `/api/applications/{id}/location` | Loss address and its position on a map (building, street or town level) |
+| `POST` | `/api/applications/{id}/content-translations` | Translate page text and batch summaries into a UI language (up to 8 items per request) |
 | **Customer 360** | | |
 | `GET` | `/api/customers` | List customer profiles |
 | `GET` | `/api/customers/{id}` | Get Customer 360 view with profile, journey, and risk correlations |
@@ -212,12 +216,39 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `GET` | `/api/rag/stats` | Get RAG index statistics |
 | `POST` | `/api/rag/query` | Query policies with semantic search |
 | **Admin** | | |
+| `GET` | `/api/glossary/{persona}` | Persona glossary; `?language=en\|fr\|de` returns its categories, meanings and contexts in that language |
 | `GET` | `/api/prompts` | Get prompt catalog |
 | `PUT` | `/api/prompts/{section}/{subsection}` | Update a prompt |
 | `GET` | `/api/policies` | Get underwriting policies |
 | `POST` | `/api/policies` | Create an underwriting policy |
 | `GET` | `/api/analyzer/status` | Get custom analyzer status |
 | `POST` | `/api/analyzer/create` | Create a custom analyzer |
+
+Ask IQ conversations are stored with their application, as hidden files
+`.conversation-<id>.json` among the application's files (Blob Storage or local storage).
+They survive redeploys and are shared by all API replicas. `GET /api/agents/status` also
+returns `capabilities` (`fabric_data`, `web_iq`), so the chat panel only offers the modes
+that can answer in the current environment.
+
+The open case is kept in the address bar (`/?app=…&persona=…&view=…&page=…`), so a reload
+reopens it: the language switch reloads the page and stays on the same case, tab and page.
+
+The loss location card (property claims) reads the address from the extracted fields
+(`LieuSinistre`, else the insured's address) and geocodes it once per case with
+OpenStreetMap Nominatim: at most one request per second, an identifying User-Agent, and the
+result stored with the case as the hidden file `.location.json`. Only a match in the claim's
+town is kept. Nominatim also finds the street in neighbouring towns of the same
+arrondissement, so the map shows the building, else the street, else the town (structured
+search on town and postcode), and says which. The browser loads OpenStreetMap or Esri World
+Imagery tiles; the links open Google Maps, Street View (building only) and directions. The
+demo addresses are fictitious; a deployment with real customer addresses should use Azure Maps.
+
+The Glossary menu follows the UI language. Each glossary in `prompts/glossary.json` declares
+the language its terms are written in (`language`: French for property claims and mortgage,
+English for the others). For another UI language, the API translates category names, meanings
+and contexts once with the model (abbreviations never change) and keeps the result in memory,
+keyed by the glossary content, so an edited term is translated again. If the translation fails,
+the menu shows the original terms and says so. The admin glossary editor keeps the source text.
 
 ## Development tasks
 

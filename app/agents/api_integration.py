@@ -13,7 +13,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Dict, List
 
 from ..config import Settings
-from ..languages import language_instruction, require_language
+from ..languages import base_language, language_instruction, require_language
 from ..telemetry import record_span_error, start_span
 from ..utils import setup_logging
 from .errors import agent_response_text, agent_tools_called, translate_agent_error
@@ -52,7 +52,7 @@ FRAMEWORK_LABEL = _framework_label()
 
 def _format_fraud_response(raw_output: str, language: str) -> str:
     """Format fraud tool output into a readable localized chat response."""
-    locale = require_language(language)
+    locale = base_language(language)
     labels = {
         "en": {
             "title": "Fraud photo analysis",
@@ -189,7 +189,7 @@ def _format_fraud_response(raw_output: str, language: str) -> str:
 
 
 def _timeout_response(kind: str, language: str) -> str:
-    locale = require_language(language)
+    locale = base_language(language)
     messages = {
         "fraud": {
             "en": "## Fraud analysis timeout\nThe photo analysis is taking longer than expected. Please try again or launch a full AI analysis.",
@@ -242,6 +242,7 @@ async def agent_chat(
         resolve_web_tool,
         get_glossary,
         get_application_summary,
+        get_weather_evidence,
         get_risk_analysis,
         get_customer360_overview,
         get_extracted_fields,
@@ -314,9 +315,25 @@ async def agent_chat(
     image_terms = {"photo", "photos", "image", "images", "png", "jpg", "jpeg", "capture"}
     lowered_message = message.lower()
     looks_like_fraud = agent_type in {"fraud", "fraud_detection"} or (
-        any(term in lowered_message for term in fraud_terms)
+        agent_type == "auto"
+        and any(term in lowered_message for term in fraud_terms)
         and any(term in lowered_message for term in image_terms)
     )
+
+    if agent_type == "auto" and not looks_like_fraud and 0 < len(message) <= 2000:
+        deployment = settings.foundry.decisions_deployment
+        if deployment:
+            from openai import OpenAIError
+
+            from .decisions import decide_route
+
+            try:
+                with start_span("chat.decisions"):
+                    agent_type = await decide_route(
+                        _get_chat_client(settings).client, deployment, message
+                    )
+            except (OpenAIError, TimeoutError, ValueError, TypeError, AttributeError) as exc:
+                logger.warning("Decisions unavailable (%s); retaining Auto", type(exc).__name__)
 
     agent = None
     agent_name = "ChatAgent"
@@ -359,14 +376,16 @@ async def agent_chat(
             "get_extracted_fields",
             "search_policies",
             "get_application_summary",
+            "get_weather_evidence",
         ]
-        agent = await create_analysis_agent(settings)
+        agent = await create_analysis_agent(settings, language=language)
 
     elif agent_type == "dashboard":
         # KPIs pill → Dashboard/KPI agent
         agent_name = "DashboardAgent"
         tools_available = [
             "get_application_summary",
+            "get_weather_evidence",
             "get_risk_analysis",
             "get_customer360_overview",
             "get_extracted_fields",
@@ -376,18 +395,23 @@ async def agent_chat(
             name="DashboardAgent",
             default_options=_agent_options(settings, effort=settings.openai.chat_reasoning_effort),
             instructions=(
-                "Tu es un agent spécialisé dans les indicateurs clés (KPIs) et tableaux de bord.\n"
-                "Réponds avec des données structurées : montants, délais, taux, volumes, tendances.\n"
+                "Tu es un agent spécialisé dans les indicateurs clés (KPIs) d'un dossier "
+                "d'assurance.\n"
+                "Présente uniquement les indicateurs utiles au gestionnaire : montant déclaré, "
+                "estimation et indemnité recommandée, franchise, risque de fraude, statut et "
+                "délais, tâches ouvertes, historique client.\n"
+                "N'affiche pas d'identifiants techniques (identifiant de dossier, persona, statut "
+                "brut, numéro d'entreprise).\n"
                 "Utilise les outils pour récupérer les données du dossier et du client.\n"
-                "Présente les résultats sous forme de tableau Markdown ou liste structurée.\n"
-                "Format recommandé :\n"
-                "## KPIs Dossier\n"
-                "| Indicateur | Valeur |\n|---|---|\n| ... | ... |\n\n"
+                "Format : un titre court puis un tableau Markdown à deux colonnes (indicateur, "
+                "valeur), avec le titre, les en-têtes et les libellés dans la langue de "
+                "réponse demandée.\n"
                 f"Contexte : Persona={persona}, Dossier={app_id}.\n"
                 f"{language_instruction(language)}"
             ),
             tools=[
                 get_application_summary,
+                get_weather_evidence,
                 get_risk_analysis,
                 get_customer360_overview,
                 get_extracted_fields,
@@ -413,6 +437,7 @@ async def agent_chat(
         tools_available = [
             "search_policies",
             "get_application_summary",
+            "get_weather_evidence",
             "get_glossary",
             "query_fabric_data",
             "analyze_image_fraud",
@@ -561,6 +586,7 @@ async def agent_workflow(
     workflow_id: str,
     persona: str = "habitation_claims",
     language: str = "en",
+    on_event: Callable[[dict[str, Any]], Awaitable[None]] | None = None,
 ) -> Dict[str, Any]:
     """Execute a named workflow on an application.
 
@@ -602,12 +628,19 @@ async def agent_workflow(
             language,
         )
         try:
+            event_options = {"on_event": on_event} if on_event is not None else {}
             if workflow_id == "express":
-                result = await create_express_workflow(settings, app_id, persona, language=language)
+                result = await create_express_workflow(
+                    settings, app_id, persona, language=language, **event_options
+                )
             elif workflow_id == "complet":
-                result = await create_complet_workflow(settings, app_id, persona, language=language)
+                result = await create_complet_workflow(
+                    settings, app_id, persona, language=language, **event_options
+                )
             elif workflow_id == "fraude":
-                result = await create_fraud_workflow(settings, app_id, persona, language=language)
+                result = await create_fraud_workflow(
+                    settings, app_id, persona, language=language, **event_options
+                )
             else:
                 result = {"error": f"Workflow {workflow_id} not implemented"}
         except Exception as exc:

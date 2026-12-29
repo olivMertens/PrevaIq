@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from datetime import datetime, UTC
 from pathlib import Path
@@ -40,12 +41,19 @@ from app.languages import (
 )
 from app.database.settings import DatabaseSettings
 from app.database.pool import init_pool
-from app.telemetry import configure_telemetry, install_claim_correlation_middleware
+from app.telemetry import (
+    configure_telemetry,
+    install_claim_correlation_middleware,
+    instrument_fastapi_app,
+)
 from app.storage import (
+    delete_application_file,
+    list_application_files,
     list_applications,
     load_application,
     load_file,
     new_metadata,
+    save_application_file,
     save_uploaded_files,
     save_application_metadata,
     ApplicationMetadata,
@@ -65,6 +73,14 @@ from app.content_understanding_client import (
 from app.config import UNDERWRITING_FIELD_SCHEMA
 from app.personas import list_personas, get_persona_config, get_field_schema
 from app.utils import setup_logging
+from app.aurora import (
+    AuroraConfigurationError,
+    AuroraServiceError,
+    saved_weather_result,
+    status as aurora_status,
+    submit_forecast,
+    weather_evidence_context,
+)
 
 # Setup logging
 logger = setup_logging()
@@ -114,6 +130,7 @@ app.add_middleware(
 )
 
 install_claim_correlation_middleware(app)
+instrument_fastapi_app(app)
 
 
 # Health check + API key middleware — runs on HTTP only (not WebSocket).
@@ -142,8 +159,10 @@ async def auth_and_health_middleware(request: Request, call_next):
 
 # Include modular routers (lazy loading to avoid circular imports)
 from app.access_api import router as access_api_router  # noqa: E402
+from app.aurora_admin_api import router as aurora_admin_api_router  # noqa: E402
 
 app.include_router(access_api_router)
+app.include_router(aurora_admin_api_router)
 
 try:
     from app.claims.api import router as claims_api_router
@@ -298,6 +317,13 @@ class AnalyzeRequest(BaseModel):
     sections: Optional[List[str]] = None
     processing_mode: Optional[str] = None  # 'auto', 'standard', or 'large_document'
     language: Optional[str] = None  # UI locale (en/fr/de) — controls LLM response language
+
+
+class AuroraForecastRequest(BaseModel):
+    latitude: float
+    longitude: float
+    horizon_hours: int = 48
+    ensemble: bool = False
 
 
 class ChatMessage(BaseModel):
@@ -621,18 +647,15 @@ def _try_auto_affiliate_customer(app_md: ApplicationMetadata, storage_root: str)
 
     ef = app_md.extracted_fields or {}
     # Extract insured name from extracted fields
-    name_fields = [
-        "NomAssure",
-        "AssuréNom",
-        "NomSouscripteur",
-        "InsuredName",
-        "ApplicantName",
-        "PatientName",
-        "assure",
-        "beneficiaire",
-        "emprunteur",
-        "Conducteur",
-    ]
+    if app_md.persona == "automotive_claims":
+        name_fields = [
+            "InsuredName", "NomAssure", "AssuréNom", "NomSouscripteur", "PolicyholderName", "assure"
+        ]
+    else:
+        name_fields = [
+            "NomAssure", "AssuréNom", "NomSouscripteur", "InsuredName", "ApplicantName",
+            "PatientName", "assure", "beneficiaire", "emprunteur", "Conducteur",
+        ]
     insured_name = ""
     for target in name_fields:
         entry = ef.get(target)
@@ -661,20 +684,23 @@ def _try_auto_affiliate_customer(app_md: ApplicationMetadata, storage_root: str)
 
         customers = list_customers(storage_root)
         name_parts = [p.lower() for p in insured_name.split() if len(p) > 2]
-        if not name_parts:
+        if len(set(name_parts)) < 2:
             return
 
-        matched_customer = None
+        candidates = []
+        insured_parts = sorted(insured_name.lower().split())
         for c in customers:
             c_name = (c.name if hasattr(c, "name") else c.get("name", "")).lower()
-            # Strict match: ALL name parts (≥3 chars) must appear in customer name
-            matches = sum(1 for p in name_parts if p in c_name)
-            if len(name_parts) >= 2 and matches == len(name_parts):
-                matched_customer = c
-                break
+            if app_md.persona == "automotive_claims":
+                matches = insured_parts == sorted(c_name.split())
+            else:
+                matches = all(part in c_name for part in name_parts)
+            if matches:
+                candidates.append(c)
 
-        if not matched_customer:
+        if len(candidates) != 1:
             return
+        matched_customer = candidates[0]
 
         customer_id = (
             matched_customer.id
@@ -688,10 +714,9 @@ def _try_auto_affiliate_customer(app_md: ApplicationMetadata, storage_root: str)
         app_md.external_reference = customer_id
         save_application_metadata(storage_root, app_md)
         logger.info(
-            "Auto-affiliated app %s to customer %s (matched name: %s)",
+            "Auto-affiliated app %s to customer %s",
             app_md.id,
             customer_id,
-            insured_name,
         )
 
         # Add journey event to the customer
@@ -1655,6 +1680,50 @@ async def get_application_file(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/applications/{app_id}/emails/{filename:path}")
+async def get_application_email(app_id: str, filename: str):
+    """Readable view of an e-mail file of a case: headers, body and attachment list.
+
+    The raw .eml is downloaded by browsers instead of being displayed; the document viewer
+    shows this view instead. Attachments the case also holds are flagged so they can be opened.
+    """
+    from app.email_preview import MAX_EMAIL_BYTES, email_preview
+    from app.markitdown_service import html_to_markdown
+
+    if ".." in filename or filename.startswith("/") or not filename.lower().endswith(".eml"):
+        raise HTTPException(status_code=404, detail="E-mail not found")
+    settings = load_settings()
+    root = settings.app.storage_root
+    content = await asyncio.to_thread(load_file, root, app_id, filename)
+    if content is None:
+        raise HTTPException(status_code=404, detail="E-mail not found")
+    if len(content) > MAX_EMAIL_BYTES:
+        raise HTTPException(status_code=413, detail="E-mail too large to display")
+    app_md = await asyncio.to_thread(load_application, root, app_id)
+    case_files = [stored.filename for stored in (app_md.files if app_md else None) or []]
+    try:
+        return await asyncio.to_thread(email_preview, content, case_files, html_to_markdown)
+    except Exception as e:
+        logger.warning("E-mail %s of %s could not be read: %s", filename, app_id, e)
+        raise HTTPException(status_code=422, detail="E-mail could not be read") from e
+
+
+@app.get("/api/applications/{app_id}/location")
+async def get_claim_location(app_id: str):
+    """Address of the loss (else of the insured) and its position on a map.
+
+    Geocoded once with OpenStreetMap (Nominatim) and stored with the case; ``status`` tells
+    whether the position is known (``place.precise``: street number found, else the town).
+    """
+    from app.claim_location import claim_location
+
+    settings = load_settings()
+    app_md = await asyncio.to_thread(load_application, settings.app.storage_root, app_id)
+    if not app_md:
+        raise HTTPException(status_code=404, detail="Application not found")
+    return await asyncio.to_thread(claim_location, settings.app.storage_root, app_md)
+
+
 _RESTORE_MAX_BYTES = 50 * 1024 * 1024
 # Leading bytes of the formats demo cases use; other supported types are not sniffed.
 _FILE_SIGNATURES = {
@@ -2461,7 +2530,7 @@ async def generate_communication(app_id: str, body: dict):
             if recipient_name:
                 break
         if not recipient_name:
-            recipient_name = get_current_brand_profile().member_term.capitalize()
+            recipient_name = localized_message("communication_recipient", language)
 
         for ek, ev in list(ef.items())[:15]:
             fn = ek.split(":")[-1] if ":" in ek else ek
@@ -2544,6 +2613,15 @@ async def generate_communication(app_id: str, body: dict):
         brand = brand_profile.brand_name
         system_prompt = comm_prompts["system_prompt"].replace("{brand}", brand)
         system_prompt += "\n\n" + language_instruction(language)
+        system_prompt += (
+            "\nThe selected language applies to the entire communication, including SMS, "
+            "subject, greeting, signature, closing and brand-value phrases. The French "
+            "examples above describe tone and structure, not text to copy verbatim. "
+            "Translate those phrases into the selected language. Preserve person and "
+            "company names, addresses, filenames, references, amounts, contact details, "
+            "URLs and source quotations exactly. Use the localized signature supplied "
+            "below, not a French signature from an example."
+        )
         channel_desc = comm_prompts["channels"].get(channel, "").replace("{brand}", brand)
 
         # Brand-specific INSURER contact details — these MUST appear in the
@@ -2551,7 +2629,9 @@ async def generate_communication(app_id: str, body: dict):
         insurer_phone = brand_profile.insurer_phone
         insurer_email = brand_profile.insurer_email
         insurer_portal = f"{brand_profile.portal_base_url}/dossier/{contrat or app_id[:12]}"
-        insurer_signature = brand_profile.signature
+        insurer_signature = localized_message("communication_signature", language).format(
+            brand=brand
+        )
 
         # Build user prompt
         user_prompt = (
@@ -3032,6 +3112,91 @@ async def get_application_risk_analysis(app_id: str, language: str = "en"):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/api/aurora/status")
+async def get_aurora_status():
+    """Return Aurora readiness without exposing credentials or endpoint details."""
+    return aurora_status()
+
+
+@app.post("/api/applications/{app_id}/aurora-forecast", status_code=202)
+async def create_aurora_forecast(app_id: str, request: AuroraForecastRequest):
+    """Run a bounded Aurora forecast for a dossier location.
+
+    Aurora output remains advisory and requires human review. The raw response is
+    kept with the dossier so the workbench can show provenance and uncertainty.
+    """
+    settings = load_settings()
+    app_md = load_application(settings.app.storage_root, app_id)
+    if not app_md:
+        raise HTTPException(status_code=404, detail="Dossier introuvable")
+
+    try:
+        result = await submit_forecast(
+            latitude=request.latitude,
+            longitude=request.longitude,
+            horizon_hours=request.horizon_hours,
+            ensemble=request.ensemble,
+            application_id=app_id,
+        )
+    except AuroraConfigurationError as exc:
+        raise HTTPException(
+            status_code=503, detail={"code": "aurora_not_configured", "message": str(exc)}
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except AuroraServiceError as exc:
+        logger.error(
+            "aurora.forecast.failed application_id=%s error_type=%s", app_id, type(exc).__name__
+        )
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "aurora_unavailable",
+                "message": "Aurora inference failed. Check the administrator readiness diagnostics.",
+            },
+        ) from exc
+
+    outputs = dict(app_md.llm_outputs or {})
+    output_key = (
+        "aurora_demo" if result.get("provenance", {}).get("source") == "demo_simulation" else "aurora"
+    )
+    outputs[output_key] = result
+    app_md.llm_outputs = outputs
+    save_application_metadata(settings.app.storage_root, app_md)
+    return {
+        "application_id": app_id,
+        "status": "completed",
+        "human_review_required": True,
+        "result": result,
+        "context": weather_evidence_context(result),
+    }
+
+
+@app.get("/api/applications/{app_id}/aurora-forecast")
+async def get_aurora_forecast(app_id: str):
+    """Return the latest persisted Aurora result for a dossier."""
+    settings = load_settings()
+    app_md = load_application(settings.app.storage_root, app_id)
+    if not app_md:
+        raise HTTPException(status_code=404, detail="Dossier introuvable")
+    result = saved_weather_result(app_md.llm_outputs)
+    if not result:
+        raise HTTPException(status_code=404, detail="No Aurora forecast found.")
+    try:
+        context = weather_evidence_context(result)
+    except (ValueError, KeyError, TypeError) as error:
+        logger.warning("Saved Aurora evidence invalid for %s: %s", app_id, type(error).__name__)
+        raise HTTPException(
+            status_code=503, detail="Saved weather evidence could not be validated"
+        ) from error
+    return {
+        "application_id": app_id,
+        "human_review_required": True,
+        "result": result,
+        "context": context,
+    }
+
+
 @app.get("/api/config/status")
 async def config_status():
     """Check configuration status."""
@@ -3263,6 +3428,10 @@ def _get_policy_pdfs(brand: str = DEFAULT_BRAND.brand_name) -> dict:
             "filename": f"{prefix}/{prefix}-conditions-generales-habitation.pdf",
             "title": f"CG Habitation {profile.brand_name}",
         },
+        "kmu_ch": {
+            "filename": f"{prefix}/{prefix}-ch-avb-kmu-geschaeftsversicherung-2026.pdf",
+            "title": f"AVB KMU {profile.brand_name} (CH)",
+        },
         "sante": {
             "filename": f"{prefix}/{prefix}-complementaire-sante.pdf",
             "title": f"CG Complémentaire Santé {profile.brand_name}",
@@ -3340,12 +3509,23 @@ async def list_all_glossaries():
 
 
 @app.get("/api/glossary/{persona}")
-async def get_persona_glossary(persona: str):
-    """Get the full glossary for a specific persona."""
+async def get_persona_glossary(
+    persona: str,
+    language: Optional[str] = Query(
+        None, description="UI language (en, fr, de): categories, meanings and contexts in it"
+    ),
+):
+    """Get the full glossary for a specific persona, in its own language or in ``language``."""
+    from app.glossary_translation import localized_glossary
+
     try:
         settings = load_settings()
+        if language:
+            return await asyncio.to_thread(localized_glossary, settings, persona, language)
         glossary = get_glossary_for_persona(settings.app.prompts_root, persona)
         return glossary
+    except UnsupportedLanguageError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
@@ -3969,24 +4149,12 @@ async def get_policy_by_id(policy_id: str, persona: str = "underwriting"):
     import json
     from pathlib import Path
 
-    # Mapping of personas to their policy files
-    PERSONA_POLICY_FILES = {
-        "underwriting": "prompts/life-health-underwriting-policies.json",
-        "life_health_claims": "prompts/life-health-claims-policies.json",
-        "automotive_claims": "prompts/automotive-claims-policies.json",
-        "property_casualty_claims": "prompts/property-casualty-claims-policies.json",
-        "mortgage_underwriting": "prompts/mortgage-underwriting-policies.json",
-        "mortgage": "prompts/mortgage-underwriting-policies.json",
-    }
-
     try:
-        # Get the policy file for this persona
-        policy_file = PERSONA_POLICY_FILES.get(persona.lower())
-        if not policy_file:
-            # Fall back to underwriting
-            policy_file = PERSONA_POLICY_FILES["underwriting"]
+        from app.underwriting_policies import get_policy_file_for_persona
 
-        policy_path = Path(policy_file)
+        policy_path = Path(
+            get_policy_file_for_persona(load_settings().app.prompts_root, persona.lower())
+        )
         if not policy_path.exists():
             raise HTTPException(
                 status_code=404, detail=f"Policy file not found for persona: {persona}"
@@ -4342,9 +4510,9 @@ async def chat_with_application(app_id: str, request: ChatRequest):
 async def generate_chat_suggestions(app_id: str, body: dict | None = None):
     """Generate dossier-aware chat suggestion pills using the LLM.
 
-    Returns 3-4 short French questions a claims/underwriting handler is likely
-    to ask about THIS specific dossier, based on its persona, status, decision,
-    context labels and tasks.
+    Returns 3-4 short questions, in the requested language, that a claims/underwriting
+    handler is likely to ask about THIS specific dossier, based on its persona, status,
+    decision, context labels and tasks.
 
     Body (all optional):
         { "language": "fr", "agent": "auto|data|policy|analysis|dashboard" }
@@ -4359,9 +4527,22 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
         language = require_language(_body.get("language"))
         agent = _body.get("agent", "auto")
 
-        # Build a compact, structured context for the LLM
-        labels = app_md.context_labels or []
-        tasks = app_md.context_tasks or []
+        # Context labels and tasks are written in French: use their cached translation so
+        # the suggestions do not quote French labels in an English or German UI.
+        localized: dict = {}
+        try:
+            from app.processing import cached_localized_analysis_payload
+
+            localized = (
+                await asyncio.to_thread(
+                    cached_localized_analysis_payload, settings, app_md, language
+                )
+                or {}
+            )
+        except Exception:  # noqa: BLE001 — the stored labels are still usable
+            logger.debug("No localized context for suggestions of %s", app_id, exc_info=True)
+        labels = localized.get("context_labels") or app_md.context_labels or []
+        tasks = localized.get("context_tasks") or app_md.context_tasks or []
         decision = None
         if isinstance(app_md.llm_outputs, dict):
             decision = app_md.llm_outputs.get("decision") or app_md.llm_outputs.get(
@@ -4375,14 +4556,20 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
                 or app_md.llm_outputs.get("synthese")
             )
 
-        # Compact labels/tasks to just key + label/category to keep prompt small
+        def plain(text: Any) -> str:
+            # Leading symbols such as "✓ " would otherwise be echoed in the suggestions.
+            return re.sub(r"^\W+", "", str(text or "")).strip()
+
+        # Compact labels/tasks to keep the prompt small
         compact_labels = [
-            {"key": l.get("key"), "type": l.get("type"), "label": l.get("label")}
-            for l in labels[:20]
+            {"type": label.get("type"), "label": plain(label.get("label"))}
+            for label in labels[:20]
+            if label.get("label")
         ]
         compact_tasks = [
-            {"category": t.get("category"), "label": t.get("label") or t.get("title")}
-            for t in tasks[:10]
+            {"category": task.get("category"), "task": plain(task.get("task"))}
+            for task in tasks[:10]
+            if task.get("task")
         ]
 
         dossier_ctx: dict[str, Any] = {
@@ -4403,8 +4590,10 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
             "STRICT RULES:\n"
             "- Return 3 to 4 short suggestions (at most 12 words), as questions or direct commands.\n"
             "- Make them application-specific using the supplied labels, tasks, status and persona.\n"
+            "- Match the insurance line to the persona. For automotive_claims use only motor insurance terms (CG Auto), never home insurance or IRSI.\n"
             "- Each suggestion must cover a distinct angle (coverage, evidence, fraud, recovery, compliance).\n"
-            f"- Professional tone; preserve insurance terms such as CG, IRSI, HCSF, Cat-Nat, LTV and franchise.\n"
+            "- Professional tone. Keep acronyms (CG, AVB, IRSI, HCSF, Cat-Nat, LTV, SIU) unchanged; "
+            "translate every other term, including labels quoted from the context.\n"
             "- For pending/processing applications, ask about progress.\n"
             "- If a decision exists, ask about next steps.\n"
             f"- {language_instruction(language)}\n\n"
@@ -4448,6 +4637,11 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
             if not isinstance(s, str):
                 continue
             s = s.strip().strip('"').strip()
+            if app_md.persona == "automotive_claims" and re.search(
+                r"\b(?:habitation|IRSI|CIDE-COP|home(?:owners?)? insurance|household insurance|Hausratversicherung|Wohngebäudeversicherung)\b",
+                s, re.IGNORECASE,
+            ):
+                continue
             if not s or s.lower() in seen:
                 continue
             seen.add(s.lower())
@@ -4497,6 +4691,12 @@ async def run_workflow(app_id: str, workflow_id: str, body: dict | None = None):
         language = require_language(_body.get("language"))
 
         from app.agents.api_integration import agent_workflow
+        from app.agents.workflows import WORKFLOWS
+
+        if workflow_id not in WORKFLOWS:
+            raise HTTPException(status_code=400, detail=f"Unknown workflow: {workflow_id}")
+        if _body.get("stream") is True:
+            return _stream_workflow(settings, app_id, workflow_id, effective_persona, language)
 
         result = await agent_workflow(
             settings, app_id, workflow_id, effective_persona, language=language
@@ -4518,6 +4718,56 @@ async def run_workflow(app_id: str, workflow_id: str, body: dict | None = None):
         raise HTTPException(status_code=500, detail="Workflow could not be completed") from e
 
 
+def _stream_workflow(settings, app_id: str, workflow_id: str, persona: str, language: str):
+    from app.agents.api_integration import agent_workflow
+
+    async def events():
+        queue: asyncio.Queue[dict] = asyncio.Queue(maxsize=32)
+
+        async def produce():
+            try:
+                result = await agent_workflow(
+                    settings,
+                    app_id,
+                    workflow_id,
+                    persona,
+                    language=language,
+                    on_event=queue.put,
+                )
+                await queue.put({"type": "done", "result": result})
+            except Exception as exc:
+                logger.exception("Workflow stream %s failed for %s", workflow_id, app_id)
+                detail = (
+                    exc.public_detail()
+                    if isinstance(exc, AgentServiceError)
+                    else "Workflow could not be completed"
+                )
+                status = exc.status_code if isinstance(exc, AgentServiceError) else 500
+                await queue.put({"type": "error", "status": status, "detail": detail})
+
+        task = asyncio.create_task(produce())
+        try:
+            yield ": connected\n\n"
+            while True:
+                try:
+                    event = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    yield ": keepalive\n\n"
+                    continue
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+                if event["type"] in {"done", "error"}:
+                    break
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 # =============================================================================
 # Agent Framework API Endpoints
 # =============================================================================
@@ -4527,6 +4777,7 @@ async def run_workflow(app_id: str, workflow_id: str, body: dict | None = None):
 async def get_agent_status():
     """Return Agent Framework status, agents and workflows actually wired in the backend."""
     from app.agents.api_integration import FRAMEWORK_LABEL
+    from app.agents.tools import fabric_data_configured
     from app.agents.workflows import WORKFLOWS
 
     settings = load_settings()
@@ -4538,6 +4789,12 @@ async def get_agent_status():
     return {
         "enabled": True,
         "framework": FRAMEWORK_LABEL,
+        # Lets the UI offer only the chat modes that can answer in this environment.
+        "capabilities": {
+            "fabric_data": fabric_data_configured(),
+            "web_iq": bool(settings.webiq.enabled),
+            "weather_evidence": True,
+        },
         "agents": [
             {
                 "name": "ChatAgent",
@@ -4545,6 +4802,7 @@ async def get_agent_status():
                 "tools": [
                     "search_policies",
                     "get_application_summary",
+                    "get_weather_evidence",
                     "get_glossary",
                     "query_fabric_data",
                     "analyze_image_fraud",
@@ -4573,75 +4831,103 @@ async def get_agent_status():
 # Conversation History API Endpoints
 # =============================================================================
 
+# Conversations are hidden files of their application (Blob storage in Azure): they
+# survive restarts and redeployments, are shared by every API replica and are deleted
+# with the application.
+_CONVERSATION_FILE_PREFIX = ".conversation-"
+_STORAGE_ID_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_CONVERSATION_LIST_WORKERS = 8
 
-def get_conversations_dir(storage_root: str) -> Path:
-    """Get the conversations directory path."""
-    return Path(storage_root) / "conversations"
+
+def _conversation_filename(conversation_id: str) -> str:
+    return f"{_CONVERSATION_FILE_PREFIX}{conversation_id}.json"
 
 
-def get_app_conversations_dir(storage_root: str, app_id: str) -> Path:
-    """Get the conversations directory for a specific application."""
-    return get_conversations_dir(storage_root) / app_id
+def _valid_storage_ids(*values: Any) -> bool:
+    """Ids used in storage paths: letters, digits, '-' and '_' only."""
+    return all(isinstance(value, str) and _STORAGE_ID_RE.fullmatch(value) for value in values)
 
 
 def load_conversation(storage_root: str, app_id: str, conversation_id: str) -> Optional[dict]:
-    """Load a conversation from disk."""
-    conv_file = get_app_conversations_dir(storage_root, app_id) / f"{conversation_id}.json"
-    if conv_file.exists():
-        try:
-            return json.loads(conv_file.read_text(encoding="utf-8"))
-        except Exception as e:
-            logger.error("Failed to load conversation %s: %s", conversation_id, e)
-    return None
+    """Load a conversation stored with its application."""
+    if not _valid_storage_ids(app_id, conversation_id):
+        return None
+    content = load_file(storage_root, app_id, _conversation_filename(conversation_id))
+    if content is None:
+        return None
+    try:
+        conversation = json.loads(content.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        logger.error("Invalid conversation %s for application %s", conversation_id, app_id)
+        return None
+    return conversation if isinstance(conversation, dict) else None
 
 
 def save_conversation(storage_root: str, app_id: str, conversation: dict) -> None:
-    """Save a conversation to disk."""
-    conv_dir = get_app_conversations_dir(storage_root, app_id)
-    conv_dir.mkdir(parents=True, exist_ok=True)
-    conv_file = conv_dir / f"{conversation['id']}.json"
-    conv_file.write_text(json.dumps(conversation, indent=2), encoding="utf-8")
+    """Save a conversation with its application (Blob storage in Azure)."""
+    if not _valid_storage_ids(app_id, conversation.get("id")):
+        raise ValueError("Invalid application or conversation id")
+    content = json.dumps(conversation, ensure_ascii=False, indent=2).encode("utf-8")
+    save_application_file(storage_root, app_id, _conversation_filename(conversation["id"]), content)
 
 
-def list_conversations(storage_root: str, app_id: str) -> List[dict]:
-    """List all conversations for an application."""
-    conv_dir = get_app_conversations_dir(storage_root, app_id)
-    if not conv_dir.exists():
+def delete_stored_conversation(storage_root: str, app_id: str, conversation_id: str) -> bool:
+    """Delete a stored conversation; False when it does not exist."""
+    if not _valid_storage_ids(app_id, conversation_id):
+        return False
+    return delete_application_file(storage_root, app_id, _conversation_filename(conversation_id))
+
+
+def _conversation_summary(conversation: dict, app_id: str) -> dict:
+    messages = conversation.get("messages") or []
+    first_question = next(
+        (str(msg.get("content") or "") for msg in messages if msg.get("role") == "user"), None
+    )
+    preview = None
+    if first_question is not None:
+        preview = first_question[:100] + ("..." if len(first_question) > 100 else "")
+    return {
+        "id": conversation.get("id"),
+        "application_id": conversation.get("application_id", app_id),
+        "persona": conversation.get("persona"),
+        "title": conversation.get("title", "Untitled Conversation"),
+        "created_at": conversation.get("created_at", ""),
+        "updated_at": conversation.get("updated_at", ""),
+        "message_count": len(messages),
+        "preview": preview,
+    }
+
+
+def list_conversations(
+    storage_root: str, app_id: Optional[str] = None, limit: Optional[int] = None
+) -> List[dict]:
+    """Summaries of stored conversations, newest first (``app_id=None``: every application)."""
+    if app_id is not None and not _valid_storage_ids(app_id):
+        return []
+    stored = [
+        item
+        for item in list_application_files(storage_root, app_id, _CONVERSATION_FILE_PREFIX)
+        if item[1].endswith(".json")
+    ]
+    stored.sort(key=lambda item: item[2], reverse=True)
+    refs = [
+        (stored_app_id, filename[len(_CONVERSATION_FILE_PREFIX) : -len(".json")])
+        for stored_app_id, filename, _ in stored[:limit]
+    ]
+    if not refs:
         return []
 
-    conversations = []
-    for conv_file in conv_dir.glob("*.json"):
-        try:
-            conv = json.loads(conv_file.read_text(encoding="utf-8"))
-            # Create summary
-            messages = conv.get("messages", [])
-            preview = None
-            if messages:
-                # Get first user message as preview
-                for msg in messages:
-                    if msg.get("role") == "user":
-                        preview = msg.get("content", "")[:100]
-                        if len(msg.get("content", "")) > 100:
-                            preview += "..."
-                        break
+    from concurrent.futures import ThreadPoolExecutor
 
-            conversations.append(
-                {
-                    "id": conv["id"],
-                    "application_id": conv.get("application_id", app_id),
-                    "title": conv.get("title", "Untitled Conversation"),
-                    "created_at": conv.get("created_at", ""),
-                    "updated_at": conv.get("updated_at", ""),
-                    "message_count": len(messages),
-                    "preview": preview,
-                }
-            )
-        except Exception as e:
-            logger.error("Failed to read conversation file %s: %s", conv_file, e)
-
-    # Sort by updated_at descending
-    conversations.sort(key=lambda c: c.get("updated_at", ""), reverse=True)
-    return conversations
+    with ThreadPoolExecutor(max_workers=min(_CONVERSATION_LIST_WORKERS, len(refs))) as pool:
+        loaded = list(pool.map(lambda ref: load_conversation(storage_root, *ref), refs))
+    summaries = [
+        _conversation_summary(conversation, ref_app_id)
+        for (ref_app_id, _), conversation in zip(refs, loaded)
+        if conversation
+    ]
+    summaries.sort(key=lambda summary: summary.get("updated_at", ""), reverse=True)
+    return summaries
 
 
 def generate_conversation_title(first_message: str) -> str:
@@ -4658,80 +4944,27 @@ async def get_application_conversations(app_id: str):
     """List all conversations for an application."""
     try:
         settings = load_settings()
-        conversations = list_conversations(settings.app.storage_root, app_id)
+        conversations = await asyncio.to_thread(
+            list_conversations, settings.app.storage_root, app_id
+        )
         return {"conversations": conversations}
     except Exception as e:
         logger.error("Failed to list conversations for %s: %s", app_id, e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Conversations could not be listed") from e
 
 
 @app.get("/api/conversations")
 async def get_all_conversations(limit: int = 50):
-    """List conversations across all applications."""
+    """List the most recent conversations across all applications."""
     try:
         settings = load_settings()
-        storage_root = Path(settings.app.storage_root)
-
-        all_conversations = []
-
-        # Iterate through all application directories
-        if storage_root.exists():
-            # Check for conversations in data/conversations/ (legacy)
-            conversations_dir = storage_root / "conversations"
-            if conversations_dir.exists():
-                for app_dir in conversations_dir.iterdir():
-                    if app_dir.is_dir():
-                        app_id = app_dir.name
-                        convs = list_conversations(settings.app.storage_root, app_id)
-                        all_conversations.extend(convs)
-
-            # Check for conversations in data/applications/*/conversations/
-            applications_dir = storage_root / "applications"
-            if applications_dir.exists():
-                for app_dir in applications_dir.iterdir():
-                    if app_dir.is_dir():
-                        app_id = app_dir.name
-                        app_conv_dir = app_dir / "conversations"
-                        if app_conv_dir.exists():
-                            for conv_file in app_conv_dir.glob("*.json"):
-                                try:
-                                    conv = json.loads(conv_file.read_text(encoding="utf-8"))
-                                    messages = conv.get("messages", [])
-                                    preview = None
-                                    if messages:
-                                        for msg in messages:
-                                            if msg.get("role") == "user":
-                                                preview = msg.get("content", "")[:100]
-                                                if len(msg.get("content", "")) > 100:
-                                                    preview += "..."
-                                                break
-
-                                    all_conversations.append(
-                                        {
-                                            "id": conv["id"],
-                                            "application_id": app_id,
-                                            "title": conv.get("title", "Untitled Conversation"),
-                                            "created_at": conv.get("created_at", ""),
-                                            "updated_at": conv.get("updated_at", ""),
-                                            "message_count": len(messages),
-                                            "preview": preview,
-                                        }
-                                    )
-                                except Exception as e:
-                                    logger.error(
-                                        "Failed to read conversation file %s: %s", conv_file, e
-                                    )
-
-        # Sort by updated_at descending (most recent first)
-        all_conversations.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
-
-        # Apply limit
-        all_conversations = all_conversations[:limit]
-
-        return {"conversations": all_conversations}
+        conversations = await asyncio.to_thread(
+            list_conversations, settings.app.storage_root, None, max(1, min(limit, 200))
+        )
+        return {"conversations": conversations}
     except Exception as e:
         logger.error("Failed to list all conversations: %s", e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Conversations could not be listed") from e
 
 
 @app.get("/api/applications/{app_id}/conversations/{conversation_id}")
@@ -4739,15 +4972,36 @@ async def get_conversation(app_id: str, conversation_id: str):
     """Get a specific conversation with all messages."""
     try:
         settings = load_settings()
-        conversation = load_conversation(settings.app.storage_root, app_id, conversation_id)
+        conversation = await asyncio.to_thread(
+            load_conversation, settings.app.storage_root, app_id, conversation_id
+        )
         if not conversation:
             raise HTTPException(status_code=404, detail="Conversation introuvable")
-        return conversation
+        from app.underwriting_policies import collect_policy_citations
+
+        persona = conversation.get("persona")
+        if not persona:
+            application = await asyncio.to_thread(
+                load_application, settings.app.storage_root, app_id
+            )
+            persona = getattr(application, "persona", None) or "underwriting"
+        messages = []
+        for message in conversation.get("messages", []):
+            if message.get("role") == "assistant":
+                citations = await asyncio.to_thread(
+                    collect_policy_citations,
+                    settings.app.prompts_root,
+                    persona,
+                    message["content"],
+                )
+                message = {**message, "policy_citations": citations}
+            messages.append(message)
+        return {**conversation, "messages": messages}
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Failed to get conversation %s: %s", conversation_id, e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Conversation could not be loaded") from e
 
 
 @app.delete("/api/applications/{app_id}/conversations/{conversation_id}")
@@ -4755,18 +5009,17 @@ async def delete_conversation(app_id: str, conversation_id: str):
     """Delete a conversation."""
     try:
         settings = load_settings()
-        conv_file = (
-            get_app_conversations_dir(settings.app.storage_root, app_id) / f"{conversation_id}.json"
+        deleted = await asyncio.to_thread(
+            delete_stored_conversation, settings.app.storage_root, app_id, conversation_id
         )
-        if not conv_file.exists():
+        if not deleted:
             raise HTTPException(status_code=404, detail="Conversation introuvable")
-        conv_file.unlink()
         return {"success": True}
     except HTTPException:
         raise
     except Exception as e:
         logger.error("Failed to delete conversation %s: %s", conversation_id, e, exc_info=True)
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Conversation could not be deleted") from e
 
 
 @app.post("/api/applications/{app_id}/conversations")
@@ -4825,6 +5078,8 @@ async def _complete_conversation(app_id: str, request: ChatRequest, on_delta=Non
         app_md = await asyncio.to_thread(load_application, settings.app.storage_root, app_id)
         if not app_md:
             raise HTTPException(status_code=404, detail=f"Application {app_id} not found")
+        # Conversations are stored under the canonical id (the URL may carry a reference).
+        app_id = getattr(app_md, "id", None) or app_id
 
         # Determine persona - use from request, then app's persona, then default
         persona = request.persona or app_md.persona or "underwriting"
@@ -4885,11 +5140,18 @@ async def _complete_conversation(app_id: str, request: ChatRequest, on_delta=Non
             **({"on_delta": on_delta} if on_delta is not None else {}),
         )
 
+        from app.underwriting_policies import collect_policy_citations
+
+        policy_citations = await asyncio.to_thread(
+            collect_policy_citations, settings.app.prompts_root, persona, result["response"]
+        )
+
         # Save agent response into conversation
         assistant_message = {
             "role": "assistant",
             "content": result["response"],
             "timestamp": datetime.utcnow().isoformat() + "Z",
+            "policy_citations": policy_citations,
         }
         conversation["messages"].append(assistant_message)
         conversation["updated_at"] = assistant_message["timestamp"]
@@ -4907,6 +5169,7 @@ async def _complete_conversation(app_id: str, request: ChatRequest, on_delta=Non
             "usage": result.get("usage", {}),
             "title": conversation["title"],
             "agent": result.get("agent"),
+            "policy_citations": policy_citations,
         }
 
     except HTTPException:

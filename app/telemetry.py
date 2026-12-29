@@ -227,6 +227,23 @@ def _register_baggage_span_processor() -> None:
         logger.warning("Failed to register baggage span processor", exc_info=True)
 
 
+def instrument_fastapi_app(app) -> None:
+    """Record the incoming requests of this app (AppRequests table).
+
+    The distro instruments the FastAPI class, but the API module imports FastAPI before
+    configure_telemetry() runs, so its app is built from the original class: the instance
+    is instrumented here. No-op when telemetry is disabled.
+    """
+    if not _initialized:
+        return
+    try:
+        from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+    except ImportError:
+        logger.warning("opentelemetry-instrumentation-fastapi missing: requests not recorded")
+        return
+    FastAPIInstrumentor.instrument_app(app)
+
+
 def install_claim_correlation_middleware(app) -> None:
     """Register a FastAPI middleware that sets claim.id + brand in OTel baggage.
 
@@ -312,6 +329,7 @@ def start_span(
     *,
     tracer_name: str = "workbenchiq.agents",
     kind: str = "internal",
+    record_exception: bool = True,
 ) -> Generator[Any, None, None]:
     """Open a span that is current for the duration of the ``with`` block.
 
@@ -329,6 +347,8 @@ def start_span(
         name,
         kind=getattr(trace.SpanKind, kind.upper()),
         attributes={key: value for key, value in (attributes or {}).items() if value is not None},
+        record_exception=record_exception,
+        set_status_on_exception=record_exception,
     ) as span:
         yield span
 

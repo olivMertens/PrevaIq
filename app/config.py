@@ -337,13 +337,23 @@ class FoundrySettings:
     project_endpoint: str = ""
     # MAF agents: "responses" (OpenAIChatClient, default) or "chat_completions" (rollback)
     agents_openai_api: str = "responses"
+    agents_openai_transport: str = "dated"
+    decisions_deployment: str = ""
 
     @classmethod
     def from_env(cls) -> "FoundrySettings":
         api = os.getenv("AGENTS_OPENAI_API", "responses").strip().lower()
+        transport = os.getenv("AGENTS_OPENAI_TRANSPORT", "dated").strip().lower()
+        decisions = os.getenv("AZURE_OPENAI_DECISIONS_DEPLOYMENT", "").strip()
+        if transport not in {"dated", "v1"}:
+            raise ValueError("AGENTS_OPENAI_TRANSPORT must be dated or v1")
+        if decisions and transport != "v1":
+            raise ValueError("AZURE_OPENAI_DECISIONS_DEPLOYMENT requires AGENTS_OPENAI_TRANSPORT=v1")
         return cls(
             project_endpoint=os.getenv("FOUNDRY_PROJECT_ENDPOINT", "").rstrip("/"),
             agents_openai_api=api if api in {"responses", "chat_completions"} else "responses",
+            agents_openai_transport=transport,
+            decisions_deployment=decisions,
         )
 
 

@@ -33,6 +33,8 @@ locals {
     AZURE_OPENAI_MODEL_NAME                           = local.primary_model
     AZURE_OPENAI_CHAT_DEPLOYMENT_NAME                 = local.primary_model
     AZURE_OPENAI_CHAT_MODEL_NAME                      = local.primary_model
+    AGENTS_OPENAI_TRANSPORT                           = var.agents_openai_use_v1 || var.decisions_deployment != "" ? "v1" : "dated"
+    AZURE_OPENAI_DECISIONS_DEPLOYMENT                 = var.decisions_deployment
     AZURE_OPENAI_NANO_DEPLOYMENT_NAME                 = local.nano_model
     AZURE_OPENAI_NANO_MODEL_NAME                      = local.nano_model
     AZURE_OPENAI_API_VERSION                          = local.openai_api_version
@@ -68,6 +70,17 @@ locals {
     AZURE_SEARCH_INDEX_NAME = "corrections"
     # Foundry project is used by the Fabric Data Agent connection only.
     FOUNDRY_PROJECT_ENDPOINT = local.foundry_project_endpoint
+    # Aurora 1.5 is a data-in/data-out deployment, separate from chat deployments.
+    AURORA_ENABLED                    = tostring(var.aurora_enabled)
+    AURORA_FOUNDRY_ENDPOINT           = var.aurora_foundry_endpoint
+    AURORA_DEPLOYMENT_NAME            = var.aurora_deployment_name
+    AURORA_ENSEMBLE_DEPLOYMENT_NAME   = var.aurora_ensemble_deployment_name
+    AURORA_INITIAL_CONDITION_BLOB_URL = var.aurora_initial_condition_blob_url
+    AURORA_CHANNEL_CONTAINER_URL      = var.aurora_channel_storage_account_name == "" ? "${azurerm_storage_account.this.primary_blob_endpoint}${local.data_container_name}/aurora" : "${data.azurerm_storage_account.aurora_channel[0].primary_blob_endpoint}${var.aurora_channel_container_name}"
+    AURORA_TOKEN_SCOPE                = "https://ml.azure.com/.default"
+    AURORA_TIMEOUT_SECONDS            = "900"
+    AURORA_USE_AZURE_AD               = tostring(!var.aurora_endpoint_key_secret_enabled)
+    AURORA_ENDPOINT_EXPIRES_AT        = var.aurora_endpoint_expires_at
   }
 
   # Fabric Data Agent IDs (set them after creating the Data Agent in Fabric); omitted while empty.
@@ -85,6 +98,7 @@ locals {
       POSTGRESQL_PASSWORD = "pg-password"
     },
     var.webiq_secret_enabled ? { WEBIQ_API_KEY = "webiq-api-key" } : {},
+    var.aurora_endpoint_key_secret_enabled ? { AURORA_ENDPOINT_TOKEN = "aurora-endpoint-key" } : {},
   )
 }
 
@@ -122,6 +136,16 @@ resource "azurerm_container_app" "api" {
     content {
       name                = "webiq-api-key"
       key_vault_secret_id = "${azurerm_key_vault.this.vault_uri}secrets/webiq-api-key"
+      identity            = azurerm_user_assigned_identity.this.id
+    }
+  }
+
+  dynamic "secret" {
+    for_each = var.aurora_endpoint_key_secret_enabled ? [1] : []
+
+    content {
+      name                = "aurora-endpoint-key"
+      key_vault_secret_id = "${azurerm_key_vault.this.vault_uri}secrets/aurora-endpoint-key"
       identity            = azurerm_user_assigned_identity.this.id
     }
   }

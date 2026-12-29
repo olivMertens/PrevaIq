@@ -23,7 +23,7 @@ PrevaIQ (technical name *WorkbenchIQ*) is a brand-agnostic, AI-powered insurance
 - `api_server.py` — FastAPI entry point
 - `app/` — Application modules (config, auth, storage, processing, claims, rag, mortgage, multimodal)
 - `app/orchestration.py` — Controlled orchestration: `StageBudget` (time/tokens/re-extractions), validation (`assess_extraction`, `assess_analysis`), review status (`needs_review` / `auto_ok` / `reviewed`) persisted in `ApplicationMetadata.orchestration`. Never add open-ended retry loops: every retry must be bounded by a stage budget.
-- Localized analysis (`localized_analysis_payload` in `app/processing.py`): each canonical part is translated from its own language — `analysis_locale` for LLM outputs, French for `generate_context_labels/tasks` (they always write French), the fraud result's `language` field for `fraud_analysis`. Translations are cached per `analysis_source_revision`; bump `_LOCALIZATION_CONTRACT_VERSION` in `app/storage.py` whenever the sources or the translation prompt change, so cached translations are rebuilt.
+- Localized analysis (`localized_analysis_payload` in `app/processing.py`): each canonical part is translated from its own language — `analysis_locale` for LLM outputs, French for `generate_context_labels/tasks` (they always write French), the fraud result's `language` field for `fraud_analysis`. A part already in the requested language still has its stray prose (values the model wrote in another language, e.g. French in a German analysis) translated (`_translation_plan`). Values that come back still in the source language are retried once (bounded). Field names and coded values (single words such as `tempete` included) are never rewritten; their display labels travel as `analysis_labels` in every language, the analysis language included, because names follow the French prompts rather than the analysis language. Analysis prompts must not name an output language (`language_instruction()` sets it). Translations are cached per `analysis_source_revision`; bump `_LOCALIZATION_CONTRACT_VERSION` in `app/storage.py` whenever the sources or the translation prompt change, so cached translations are rebuilt.
 - `app/claims/` — Claims processing engine (engine.py, api.py, policies.py, search.py)
 - `app/rag/` — RAG pipeline (indexer.py, chunker.py, embeddings.py, search.py, repository.py)
 - `app/storage_providers/` — Azure Blob or local file storage
@@ -43,6 +43,8 @@ PrevaIQ (technical name *WorkbenchIQ*) is a brand-agnostic, AI-powered insurance
 - `main.bicep` — All Azure resources (ACR, ACA, Storage, PostgreSQL, Key Vault, AI Search, Foundry account + project + model deployments for OpenAI and Content Understanding)
 - `main.bicepparam` — Parameter values (`projectName=prevaiq`, `environment=demo`, `location=swedencentral`; secrets from `PREVAIQ_API_KEY` / `PREVAIQ_PG_PASSWORD`)
 - `main.bicep` and `terraform/` are a pair and must change together in the same edit: every resource, role assignment, app setting, network rule, output and default must exist in both with the same name (`prevaiq-*` naming) and the same default values. Validate both before finishing (`az bicep build --file infra/main.bicep` and `terraform -chdir=infra/terraform fmt -check` / `validate`). Never apply both tools to the same resource group. Optional private networking exists in both: Bicep `privateNetworkingEnabled` / `vnetAddressSpace` / `adminIpRanges`, Terraform `private_networking_enabled` / `vnet_address_space` / `admin_ip_ranges` (`network.tf`).
+- `main.json` — tracked ARM build of `main.bicep`; `az bicep build --file infra/main.bicep` rewrites it, commit it with every `main.bicep` change
+- `alerts.bicep` / `terraform/alerts.tf` — Azure Monitor log alerts on the workspace (API HTTP 5xx from `AppRequests`, failed analysis steps from `AppTraces`) with an optional email action group (`alertEmail` / `alert_email`); deployable alone on an existing environment (`docs/deployment.md`). The analysis query matches the `Analysis steps failed for application` warning of `run_underwriting_prompts`: change both together
 - `deploy.ps1` — Image build + Container Apps rollout (mandatory deploy path)
 - `deploy.sh` — CLI deployment script (infra + images); `--iac bicep|terraform` picks the infra tool
 - `set-webiq-secret.ps1` — Stores the Web IQ key in Key Vault
@@ -87,8 +89,8 @@ PrevaIQ (technical name *WorkbenchIQ*) is a brand-agnostic, AI-powered insurance
 - Logo: exact FDR PNGs `frontend/public/prevaiq-logo.png` / `prevaiq-logo-dark.png`, rendered through `BrandMark` (choose the variant for the actual surface; never invert/recolor it). Canonical files: `assets/logos/prevaiq_*.png`.
 - Favicon: exact FDR `frontend/public/favicon.svg`; PNG touch icon: `prevaiq-icon.png`. Approved byte hashes and integration checks: `npm run test:branding` in `frontend/`. See `frontend/README.md` for compatibility aliases.
 - Primary color: `#17395C`, Secondary: `#2EC4B6`, Accent: `#0F2E4D`
-- Default language: English (`<html lang="en">`), French available via the FR/EN switcher
-- All persona names in French (Souscription, Sinistres Auto, etc.)
+- Default language: English (`<html lang="en">`); French and German available from the language menu
+- Persona names and descriptions follow the UI language (`persona.labels` / `persona.descriptions` in `frontend/messages`): the French names (Souscription, Sinistres Auto, etc.) appear only in French. Never hard-code a persona name in a component.
 
 ## Docker & Deployment
 
@@ -131,7 +133,7 @@ The script handles: Azure login verification, AI deployment preflight, minimal c
 - The brand controls: email/SMS signatures, agent instructions, policy search context, communication templates, blob prefix `brands/<brand>/...`
 - **NEVER set `BRAND_NAME` via `az containerapp update --set-env-vars`** — it would override the baked-in value. `deploy.ps1` removes it if present.
 
-**ACA revision immutability**: ACA revisions are immutable — if the image tag hasn't changed, `az containerapp update` is a no-op and the old code keeps running. The deploy script uses `--revision-suffix d<MMddHHmmss>` to force a new revision on every deploy, even when the image tag is reused. The git short SHA is the default tag. Verify active revisions with `az containerapp revision list`.
+**ACA revision immutability**: ACA revisions are immutable — if the image tag hasn't changed, `az containerapp update` is a no-op and the old code keeps running. The deploy script uses `--revision-suffix d<MMddHHmmss>` to force a new revision on every deploy, even when the image tag is reused. The git short SHA is the default tag; when files copied into the images being built have uncommitted changes, it becomes `<sha>-dirty-<MMddHHmmss>` and the banner lists those files, so a tag never claims a commit the image does not match. Verify active revisions with `az containerapp revision list`.
 
 ### Build Images (reference only — prefer deploy.ps1)
 ```bash
@@ -160,8 +162,8 @@ az containerapp update --name ca-frontend-demo --resource-group rg-prevaiq-demo 
 ## CI/CD Pipeline
 
 ### CI (ci.yml) — Runs on every push/PR
-1. **Backend lint**: `ruff check` + `ruff format --check` + import verification
-2. **Frontend lint**: TypeScript type check + Next.js lint + build
+1. **Backend lint & tests**: `ruff check` + `ruff format --check` + import verification + `pytest` (integration tests are skipped unless `RUN_INTEGRATION_TESTS=1`)
+2. **Frontend lint**: TypeScript type check + Next.js lint + `npm test` (all `frontend/tests/*.test.js`) + build
 3. **Docker build check**: Verify both Dockerfiles build (no push)
 
 ### CD (deploy.yml) — Runs after CI passes on main
@@ -194,7 +196,7 @@ python scripts/index_pdf_policies.py --local --force   # Uses PyMuPDF fallback
 | Conditions générales flotte auto | Fleet | automotive |
 | AVB KMU-Geschäftsversicherung (CH, German) | Property, Switzerland | property_casualty_ch (kept apart from French property terms) |
 
-Claims are jurisdiction-aware (`app/jurisdiction.py`): a Swiss claim (4-digit postcode with CHF, +41 or "Schweiz") gets CHF amounts, the CH policy set (`"jurisdiction": "CH"` entries of `prompts/property-casualty-claims-policies.json`, untagged entries are French), German or French Web IQ searches with `region: "CH"` and no Cat-Nat query. `application_to_dict` exposes `jurisdiction: {country, currency}` for the UI.
+Claims are jurisdiction-aware (`app/jurisdiction.py`): a Swiss claim (4-digit postcode with CHF, +41 or "Schweiz") gets CHF amounts, the CH policy set (`"jurisdiction": "CH"` entries of `prompts/property-casualty-claims-policies.json`, untagged entries are French), German or French Web IQ searches with `region: "CH"` and no Cat-Nat query. `application_to_dict` exposes `jurisdiction: {country, currency}` for the UI. French-only rules (Cat-Nat regime, IRSI convention, DDE deductible) are asked only for French claims; the Cover tab shows Cat-Nat and IRSI only for a French claim where they apply or remain to be determined (`relevantRules` in `coverageView.ts`), since the model may still mention them for a Swiss claim.
 
 ### Search Methods
 - `semantic_search()` — Pure vector similarity
@@ -213,7 +215,7 @@ Claims are jurisdiction-aware (`app/jurisdiction.py`): a Swiss claim (4-digit po
 - `STORAGE_BACKEND` — `azure_blob` or `local`
 - `AGENTS_OPENAI_API` — `responses` (default) or `chat_completions` for MAF agents
 - `FRAUD_PROVENANCE_MODE` — `inform` (default: C2PA Content Credentials badge per photo, read locally with `c2pa-python`, never passed to the fraud model), `score` (also weighed by the fraud model) or `off`. Set in Bicep and Terraform.
-- `APPLICATIONINSIGHTS_CONNECTION_STRING` — enables OpenTelemetry → Application Insights (set by Bicep). Startup logs the masked connection and emits an `app_insights.connection_check` span; agent spans/logs come from `app/telemetry.py` (`start_span`)
+- `APPLICATIONINSIGHTS_CONNECTION_STRING` — enables OpenTelemetry → Application Insights (set by Bicep). Startup logs the masked connection and emits an `app_insights.connection_check` span; agent spans/logs come from `app/telemetry.py` (`start_span`); incoming requests (`AppRequests`) need `instrument_fastapi_app(app)`, because the app is built from the `FastAPI` class imported before the distro instruments it
 - `LOG_LEVEL` — `INFO` (default) or `DEBUG` for the app logger (`app.utils.setup_logging()`); use it to see agent/telemetry debug logs
 - `EXTRACTION_BUDGET_SECONDS` / `ANALYSIS_BUDGET_SECONDS` / `ANALYSIS_TOKEN_BUDGET` / `MAX_REEXTRACTIONS` / `REEXTRACTION_QUALITY_THRESHOLD` / `REVIEW_CONFIDENCE_THRESHOLD` — orchestration budgets and review thresholds
 - `DATABASE_BACKEND` — `postgresql` or `json`
@@ -269,7 +271,9 @@ Claims are jurisdiction-aware (`app/jurisdiction.py`): a Swiss claim (4-digit po
 
 ### Mandatory Demo UI and Content Consistency Check
 - **Before completing any change to UI components, dialogs, tags, elements, names, labels, translations, assets, demo content, or demo folders, check whether the demo dialog and its referenced content are affected.** Do not assume a UI-only change has no demo impact.
-- Update affected demo dialog titles, descriptions, tags, displayed names, previews, and file selections to match the modified UI and demo content. Keep French and English translations synchronized.
+- Update affected demo dialog titles, descriptions, tags, displayed names, previews, and file selections to match the modified UI and demo content. Keep translations synchronized across all supported UI languages, including English, French, and German.
+- **Whenever a demo scenario, workflow, capability, or UI changes, update the demo features shown in the login page tabs in the same change.** Keep tab labels, feature descriptions, scenario steps, expected results, screenshots/previews, and linked demo content accurate to the current implementation; never advertise obsolete or unimplemented behavior.
+- Verify the login demo tabs in every supported UI language: switch languages, open each affected tab and linked demo guide/dialog, and check that content is translated, current, and consistent with the scenario and UI. Remove stale wording and translation keys that are no longer referenced.
 - When an asset or demo file/folder is added, renamed, moved, or removed, update all affected dialog references, manifests, loaders, seed/generation scripts, and copy/download/upload paths. Verify that each referenced file exists in the intended folder and that obsolete names or paths are no longer offered.
 - Verify the affected demo dialog in the running UI: open it, check the displayed content and assets, and exercise the relevant selection, preview, download, or upload action. Run focused checks for changed references and report any UI verification that could not be performed.
 - In the completion summary, explicitly state whether demo dialog/content/folder updates were required, what was synchronized, and what was verified. If no update was needed, state why.

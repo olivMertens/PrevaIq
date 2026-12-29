@@ -29,6 +29,7 @@ from .tools import (
     resolve_web_tool,
     search_policies,
     get_application_summary,
+    get_weather_evidence,
     get_glossary,
     query_fabric_data,
     analyze_section,
@@ -49,6 +50,27 @@ from .tools import (
 
 logger = setup_logging()
 
+WEATHER_EVIDENCE_RULES = """
+**Aurora : données météo enregistrées, pas un agent conversationnel ni un certificat observé.**
+- Si disponible, utiliser `get_weather_evidence` pour une période précise, la configuration de
+  nouveaux calculs ou des indicateurs météo manquants. Une configuration activée ne prouve
+  pas que l'inférence fonctionne : ce lecteur ne teste pas le service.
+  Cet outil lit seulement le résultat enregistré ; ne jamais annoncer une nouvelle inférence.
+- Distinguer la date de demande, les conditions initiales et la fenêtre des points retournés.
+  `demo_simulation` contient uniquement des données synthétiques de démonstration :
+  l'annoncer explicitement, ne jamais les présenter comme une inférence Aurora ou une preuve
+  réelle de météo, de dommage ou de fraude. Les conseils restent hypothétiques et humains.
+  `historical_simulation` ne décrit pas la météo actuelle. Une date sans heure permet seulement
+  un recoupement de journée, jamais la confirmation de l'heure du sinistre ou de la tempête.
+- Si la date demandée est hors fenêtre, dire explicitement que les données ne la couvrent pas.
+  Ne pas extrapoler à aujourd'hui, à plusieurs semaines/mois ou au climat saisonnier.
+- Une évolution de rafales/pluie vaut uniquement dans la fenêtre retournée ; une hausse relative
+  n'implique pas un risque élevé. Sans ensemble validé, ne pas inventer probabilité ou confiance.
+- Pour le passé, rechercher des observations historiques sourcées avec Web IQ si nécessaire.
+  Pour surveiller le futur, il faut des conditions fraîches et une inférence opérationnelle.
+  Aurora peut aider au triage, à l'appel client et à la revue experte ; jamais décider couverture,
+  fraude, tarification, paiement ou refus. Ne pas transmettre de données privées à Web IQ.
+"""
 
 # ---------------------------------------------------------------------------
 # Agent factory — single source of truth for Agent(client=, name=, instructions=, tools=)
@@ -92,7 +114,7 @@ def _create_agent(
     kwargs: dict[str, Any] = {
         "client": client,
         "name": name,
-        "instructions": instructions,
+        "instructions": instructions + "\n" + WEATHER_EVIDENCE_RULES,
         "default_options": default_options,
     }
     if tools:
@@ -278,13 +300,11 @@ def _get_chat_client(
     every call wastes ~10-30 ms per agent and forces ``DefaultAzureCredential``
     to re-bootstrap. Caching is safe because:
 
-    * ``Settings`` is a process-wide singleton (``load_settings`` is cached).
     * ``DefaultAzureCredential`` transparently refreshes expired tokens, so the
       same credential instance is fine for the lifetime of the process.
     * ``OpenAIChatClient`` / ``AsyncAzureOpenAI`` are designed to be shared.
 
-    The cache key includes ``id(settings)`` so hot-reloading settings in tests
-    (which produces a new instance) invalidates entries automatically.
+    Cache clients by connection, transport and deployment, not by settings identity.
     """
     openai = settings.openai
     cache_key = (
@@ -294,6 +314,7 @@ def _get_chat_client(
         openai.get_deployment(tier),
         openai.chat_api_version or openai.api_version,
         settings.foundry.agents_openai_api,
+        settings.foundry.agents_openai_transport,
     )
     cached = _CHAT_CLIENT_CACHE.get(cache_key)
     if cached is not None:
@@ -355,6 +376,9 @@ async def initialize_chat_runtime(settings: Settings) -> dict[str, float]:
 
 
 async def close_chat_runtime() -> None:
+    from .workflows import _AGENT_CACHE
+
+    _AGENT_CACHE.clear()
     clients = list(_CHAT_CLIENT_CACHE.values())
     _CHAT_CLIENT_CACHE.clear()
     _CHAT_TOKEN_PROVIDERS.clear()
@@ -392,7 +416,7 @@ def _build_chat_client(
         ManagedIdentityCredential,
         get_bearer_token_provider,
     )
-    from openai import AsyncAzureOpenAI, DefaultAsyncHttpxClient
+    from openai import AsyncAzureOpenAI, AsyncOpenAI, DefaultAsyncHttpxClient
 
     endpoint = settings.openai.endpoint
     if not endpoint:
@@ -426,42 +450,34 @@ def _build_chat_client(
                     span.set_attribute("workbenchiq.chat.auth_ms", duration)
                     logger.info("chat authentication: duration_ms=%.1f", duration)
 
-        async_client = AsyncAzureOpenAI(
-            azure_endpoint=endpoint,
-            azure_deployment=deployment,
-            api_version=api_version,
-            azure_ad_token_provider=token_provider,
-            http_client=DefaultAsyncHttpxClient(
-                event_hooks={
-                    "request": [_http_request_started],
-                    "response": [_http_response_received],
-                }
-            ),
-            max_retries=1,
-            timeout=90.0,
-        )
-        client = client_cls(model=deployment, async_client=async_client)
-        _CHAT_TOKEN_PROVIDERS[id(client)] = token_provider
-        return client
-
-    if not settings.openai.api_key:
+    elif not settings.openai.api_key:
         raise RuntimeError("AZURE_OPENAI_API_KEY manquant (et use_azure_ad=false).")
 
-    async_client = AsyncAzureOpenAI(
-        azure_endpoint=endpoint,
-        azure_deployment=deployment,
-        api_version=api_version,
-        api_key=settings.openai.api_key,
-        http_client=DefaultAsyncHttpxClient(
+    options: dict[str, Any] = {
+        "http_client": DefaultAsyncHttpxClient(
             event_hooks={"request": [_http_request_started], "response": [_http_response_received]}
         ),
-        max_retries=1,
-        timeout=90.0,
-    )
-    return client_cls(
-        model=deployment,
-        async_client=async_client,
-    )
+        "max_retries": 1,
+        "timeout": 90.0,
+    }
+    if settings.foundry.agents_openai_transport == "v1":
+        async_client = AsyncOpenAI(
+            base_url=f"{endpoint.rstrip('/')}/openai/v1/",
+            api_key=token_provider if settings.openai.use_azure_ad else settings.openai.api_key,
+            **options,
+        )
+    else:
+        if settings.openai.use_azure_ad:
+            options["azure_ad_token_provider"] = token_provider
+        else:
+            options["api_key"] = settings.openai.api_key
+        async_client = AsyncAzureOpenAI(
+            azure_endpoint=endpoint, azure_deployment=deployment, api_version=api_version, **options
+        )
+    client = client_cls(model=deployment, async_client=async_client)
+    if settings.openai.use_azure_ad:
+        _CHAT_TOKEN_PROVIDERS[id(client)] = token_provider
+    return client
 
 
 async def create_chat_agent(
@@ -505,6 +521,7 @@ async def create_chat_agent(
             get_glossary,
             # Phase 1 — Application context (core + P1 enrichments)
             get_application_summary,
+            get_weather_evidence,
             get_risk_analysis,
             get_customer360_overview,
             get_image_descriptions,
@@ -529,13 +546,16 @@ async def create_chat_agent(
 async def create_analysis_agent(
     settings: Settings | None = None,
     instructions_override: str | None = None,
+    language: str = "en",
 ) -> Agent:
     """Create the AnalysisAgent (Phase 2) — prompt-based analysis."""
     if settings is None:
         settings = load_settings()
 
-    instructions = instructions_override or ANALYSIS_AGENT_INSTRUCTIONS.format(
-        brand=settings.brand_name
+    instructions = instructions_override or (
+        ANALYSIS_AGENT_INSTRUCTIONS.format(brand=settings.brand_name)
+        + "\n"
+        + language_instruction(require_language(language))
     )
 
     return _create_agent(
@@ -549,5 +569,6 @@ async def create_analysis_agent(
             get_extracted_fields,
             search_policies,
             get_application_summary,
+            get_weather_evidence,
         ],
     )

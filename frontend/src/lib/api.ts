@@ -36,7 +36,7 @@ import { textValue } from './applicationDisplay';
 
 // Backend API base URL - uses relative paths to go through Next.js proxy rewrites
 const API_BASE_URL = '';
-const SUPPORTED_LOCALES = new Set(['en', 'fr', 'de']);
+const SUPPORTED_LOCALES = new Set(['en', 'fr', 'de', 'de-CH']);
 
 function resolveLocale(locale?: string): string {
   const browserLocale = typeof document !== 'undefined'
@@ -44,7 +44,8 @@ function resolveLocale(locale?: string): string {
     : typeof navigator !== 'undefined'
       ? navigator.language
       : 'en';
-  const normalized = (locale || browserLocale || 'en').trim().toLowerCase().split('-')[0];
+  const requested = (locale || browserLocale || 'en').trim().toLowerCase();
+  const normalized = requested === 'de-ch' ? 'de-CH' : requested.split('-')[0];
   return SUPPORTED_LOCALES.has(normalized) ? normalized : 'en';
 }
 
@@ -169,11 +170,68 @@ export interface ConversationResponse {
   conversation_id: string;
   title: string;
   response: string;
+  policy_citations?: { policy_id: string; policy_name: string; chunk_type: string; criteria_id?: string }[];
   agent?: { name: string; tools_available?: string[]; tools_called?: string[]; framework?: string };
   rag?: {
     enabled: boolean;
     citations?: { policy_id: string; policy_name: string; chunk_type: string; criteria_id?: string }[];
   };
+}
+
+export interface ConversationSummary {
+  id: string;
+  application_id: string;
+  persona?: string | null;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  message_count: number;
+  preview?: string | null;
+}
+
+function isConversationSummary(value: unknown): value is ConversationSummary {
+  return value !== null && typeof value === 'object'
+    && 'id' in value && typeof value.id === 'string' && value.id.length > 0
+    && 'application_id' in value && typeof value.application_id === 'string' && value.application_id.length > 0
+    && 'title' in value && typeof value.title === 'string'
+    && 'created_at' in value && typeof value.created_at === 'string'
+    && 'updated_at' in value && typeof value.updated_at === 'string'
+    && 'message_count' in value && typeof value.message_count === 'number'
+    && Number.isInteger(value.message_count) && value.message_count >= 0
+    && (!('persona' in value) || value.persona == null || typeof value.persona === 'string')
+    && (!('preview' in value) || value.preview == null || typeof value.preview === 'string');
+}
+
+export async function listConversations(
+  applicationId: string | undefined,
+  signal: AbortSignal,
+): Promise<ConversationSummary[]> {
+  const endpoint = applicationId === undefined
+    ? '/api/conversations?limit=50'
+    : `/api/applications/${encodeURIComponent(applicationId)}/conversations`;
+  const result = await apiFetch<unknown>(endpoint, {signal, cache: 'no-store'});
+  if (!result || typeof result !== 'object' || !('conversations' in result)
+    || !Array.isArray(result.conversations) || !result.conversations.every(isConversationSummary)) {
+    throw new APIError(502, 'Invalid conversation history response', {
+      detail: {code: 'invalid_conversation_history'},
+    });
+  }
+  return result.conversations;
+}
+
+export async function deleteConversation(
+  applicationId: string,
+  conversationId: string,
+): Promise<void> {
+  const result = await apiFetch<unknown>(
+    `/api/applications/${encodeURIComponent(applicationId)}/conversations/${encodeURIComponent(conversationId)}`,
+    {method: 'DELETE'},
+  );
+  if (!result || typeof result !== 'object' || !('success' in result) || result.success !== true) {
+    throw new APIError(502, 'Invalid conversation deletion response', {
+      detail: {code: 'invalid_conversation_history'},
+    });
+  }
 }
 
 export async function sendConversation(
@@ -351,7 +409,7 @@ export async function runContentUnderstanding(
 /**
  * Run underwriting prompts analysis on an application
  * @param background If true, starts in background and returns immediately
- * @param locale Optional UI locale (en/fr/de) — controls LLM response language
+ * @param locale Optional UI locale (en/fr/de/de-CH) — controls LLM response language
  */
 export async function runUnderwritingAnalysis(
   appId: string,
@@ -1300,6 +1358,11 @@ export interface PersonaGlossary {
   description: string;
   categories: GlossaryCategory[];
   total_terms: number;
+  /** Language of the categories, meanings and contexts returned (the glossary's own when untranslated). */
+  language?: string | null;
+  /** Language the glossary is written in. */
+  source_language?: string | null;
+  translated?: boolean;
 }
 
 /**
@@ -1323,8 +1386,9 @@ export async function listGlossaries(): Promise<{ glossaries: GlossarySummary[] 
 /**
  * Get the full glossary for a specific persona
  */
-export async function getGlossary(persona: string): Promise<PersonaGlossary> {
-  return apiFetch<PersonaGlossary>(`/api/glossary/${persona}`);
+export async function getGlossary(persona: string, language?: string): Promise<PersonaGlossary> {
+  const query = language ? `?language=${encodeURIComponent(language)}` : '';
+  return apiFetch<PersonaGlossary>(`/api/glossary/${persona}${query}`);
 }
 
 /**
@@ -1572,7 +1636,7 @@ export interface LiabilityAssessment {
   fault_determination: string;
   fault_percentage: number;
   contributing_factors: string[];
-  liability_notes: string;
+  liability_notes: string | null;
 }
 
 export interface FraudIndicator {
@@ -1585,7 +1649,7 @@ export interface FraudIndicator {
 export interface PolicyCitationClaim {
   policy_id: string;
   policy_name: string;
-  section: string;
+  section: string | null;
   citation_text: string;
   relevance_score: number;
   supports_coverage: boolean;
@@ -1593,8 +1657,8 @@ export interface PolicyCitationClaim {
 
 export interface PayoutRecommendation {
   recommended_amount: number;
-  min_amount: number;
-  max_amount: number;
+  min_amount: number | null;
+  max_amount: number | null;
   breakdown: Record<string, number>;
   adjustments: Array<{
     reason: string;
@@ -1620,7 +1684,7 @@ export interface ClaimAssessmentResponse {
     decided_by?: string;
   };
   created_at: string;
-  updated_at: string;
+  updated_at: string | null;
 }
 
 export async function getClaimAssessment(claimId: string): Promise<ClaimAssessmentResponse> {
@@ -1661,7 +1725,7 @@ export async function updateAdjusterDecision(
 export interface ClaimsPolicySearchRequest {
   query: string;
   category?: string;
-  limit?: number;
+  top_k?: number;
 }
 
 export interface ClaimsPolicySearchResult {
@@ -2048,5 +2112,191 @@ export async function translateApplicationContent(
   return apiFetch(`/api/applications/${encodeURIComponent(applicationId)}/content-translations`, {
     method: 'POST',
     body: JSON.stringify({ pages: [], batches: [], ...request }),
+  });
+}
+
+export interface EmailAttachment {
+  filename: string;
+  content_type: string;
+  size: number;
+  /** The case holds a file with the same name, so the viewer can open it. */
+  in_case: boolean;
+}
+
+export interface EmailPreview {
+  subject: string;
+  from: string;
+  to: string;
+  cc: string;
+  date: string;
+  date_iso: string | null;
+  body: string;
+  body_format: 'text' | 'markdown';
+  attachments: EmailAttachment[];
+}
+
+/** Readable view of an e-mail file of a case (browsers download a raw .eml instead of showing it). */
+export async function getEmailPreview(applicationId: string, fileName: string): Promise<EmailPreview> {
+  return apiFetch(
+    `/api/applications/${encodeURIComponent(applicationId)}/emails/${encodeURIComponent(fileName)}`,
+  );
+}
+
+/** What the map position is: the building itself, only its street, or only its town. */
+export type PlaceLevel = 'building' | 'street' | 'town';
+
+export interface ClaimLocation {
+  /** `unavailable`: the geocoder could not be reached, the next visit tries again. */
+  status: 'resolved' | 'not_found' | 'no_address' | 'unavailable';
+  /** Address as extracted from the claim, with its description ("— Salon"). */
+  address: string | null;
+  /** Address without its description, for map links. */
+  search_address: string | null;
+  /** `loss`: where the loss happened; `insured`: the insured's address (no loss location stated). */
+  kind: 'loss' | 'insured' | null;
+  place: {
+    lat: number;
+    lon: number;
+    display_name: string;
+    /** What the map shows, e.g. "8400 Winterthur" or "Rue des Vignobles, Bordeaux". */
+    label: string;
+    level: PlaceLevel;
+    /** The building was found (`level` is `building`). */
+    precise: boolean;
+    country_code: string | null;
+    source: string;
+  } | null;
+}
+
+/** Loss address and its position on a map (geocoded once with OpenStreetMap, kept with the case). */
+export async function getClaimLocation(applicationId: string): Promise<ClaimLocation> {
+  return apiFetch(`/api/applications/${encodeURIComponent(applicationId)}/location`);
+}
+
+export type AuroraDemoScenario = 'swiss-chocolate-storm' | 'swiss-watch-storm' | 'wine-cellar';
+
+export interface AuroraForecast {
+  request_id: string;
+  model: string;
+  requested_at: string;
+  initial_condition_at?: string;
+  latitude: number;
+  longitude: number;
+  horizon_hours: number;
+  ensemble: boolean;
+  forecast: {
+    series: Array<{
+      valid_at: string;
+      temperature_c: number | null;
+      wind_speed_ms: number | null;
+      wind_gust_ms: number | null;
+      precipitation_mm: number | null;
+      snowfall_mm: number | null;
+      cloud_cover_percent: number | null;
+    }>;
+    max_wind_speed_ms: number | null;
+    max_wind_gust_ms: number | null;
+    total_precipitation_mm: number;
+  };
+  decision_support: {
+    severity: 'low' | 'moderate' | 'high' | 'critical';
+    triage_priority: 'standard' | 'priority' | 'urgent';
+    signals: Array<'strong_wind' | 'heavy_rain' | 'limited_weather_signal'>;
+    recommended_actions: Array<
+      | 'contact_customer'
+      | 'confirm_safety'
+      | 'preserve_evidence'
+      | 'expedite_adjuster'
+      | 'review_policy_terms'
+      | 'monitor_conditions'
+      | 'verify_claim_evidence'
+    >;
+    customer_talking_points: Array<
+      | 'safety_first'
+      | 'confirm_damage_timing'
+      | 'emergency_mitigation'
+      | 'photos_before_repairs'
+      | 'keep_receipts'
+    >;
+    hazard_window: { starts_at: string; ends_at: string } | null;
+    advisory_only: true;
+    human_review_required: true;
+  };
+  provenance: {
+    provider: string;
+    model: string;
+    source: string;
+    synthetic?: boolean;
+    scenario_id?: AuroraDemoScenario;
+    scenario_version?: number;
+    scenario_started_at?: string;
+    initial_condition_blob?: string;
+  };
+}
+
+export interface AuroraStatus {
+  enabled: boolean;
+  disabled_reason?: 'blob_access_denied' | null;
+  configured: boolean;
+  model: string;
+  ensemble_model: string;
+  provider: string;
+  mode: string;
+  demo_scenario?: AuroraDemoScenario;
+  demo_location?: { latitude: number; longitude: number };
+  human_review_required: boolean;
+  requires_initial_conditions: boolean;
+  default_horizon_hours: number;
+  endpoint_expires_at: string | null;
+  endpoint_expired: boolean;
+  endpoint_seconds_remaining: number | null;
+  configuration_source: 'admin' | 'environment';
+  missing: string[];
+}
+
+export async function getAuroraStatus(): Promise<AuroraStatus> {
+  return apiFetch('/api/aurora/status');
+}
+
+export interface AuroraForecastResponse {
+  application_id: string;
+  human_review_required: boolean;
+  result: AuroraForecast;
+  context?: AuroraEvidenceContext;
+}
+
+export interface AuroraEvidenceContext {
+  kind: 'historical_simulation' | 'model_forecast' | 'demo_simulation';
+  window: { starts_at: string; ends_at: string };
+  point_count: number;
+  horizon_hours: number;
+  covers_present: boolean;
+  uncertainty_available: boolean;
+  requested_scope: {
+    requested: string | null;
+    precision: 'day' | 'instant' | null;
+    overlaps: boolean | null;
+    fully_covered?: boolean;
+  };
+  kpis: {
+    max_wind_gust_ms: number | null;
+    total_precipitation_mm: number | null;
+    min_temperature_c: number | null;
+    max_temperature_c: number | null;
+    gust_change_ms: number | null;
+  };
+}
+
+export async function getAuroraForecast(applicationId: string): Promise<AuroraForecastResponse> {
+  return apiFetch(`/api/applications/${encodeURIComponent(applicationId)}/aurora-forecast`);
+}
+
+export async function createAuroraForecast(
+  applicationId: string,
+  request: { latitude: number; longitude: number; horizon_hours?: number; ensemble?: boolean },
+): Promise<AuroraForecastResponse & { status: string }> {
+  return apiFetch(`/api/applications/${encodeURIComponent(applicationId)}/aurora-forecast`, {
+    method: 'POST',
+    body: JSON.stringify(request),
   });
 }

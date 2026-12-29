@@ -1,9 +1,70 @@
 {
+  "auroraExpiry": {
+    "remaining": "{days}T {hours}Std {minutes}Min {seconds}Sek",
+    "remainingAccessible": "{days} Tage, {hours} Stunden und {minutes} Minuten verbleibend",
+    "expired": "Abgelaufen",
+    "expiresAt": "Endpunkt läuft ab: {value}",
+    "states": {
+      "active": {
+        "title": "Countdown der temporären Aurora-Kapazität",
+        "body": "Der Endpunkt ist aktiv. Planen Sie Ersatz oder Verlängerung vor Ablauf der Zuweisung."
+      },
+      "warning": {
+        "title": "Aurora-Kapazität läuft bald ab",
+        "body": "Weniger als 48 Stunden verbleiben. Bestätigen Sie jetzt Ersatzendpunkt, Schlüssel und Anfangsbedingungen."
+      },
+      "urgent": {
+        "title": "Aurora-Ersatz erforderlich",
+        "body": "Weniger als 12 Stunden verbleiben. Aktualisieren Sie die Konfiguration, bevor neue Vorhersagen unterbrochen werden."
+      },
+      "expired": {
+        "title": "Aurora-Endpunktzuweisung abgelaufen",
+        "body": "Neue Vorhersagen sind deaktiviert. Konfigurieren Sie einen Ersatzendpunkt und dessen Ablaufzeit."
+      }
+    }
+  },
   "app": {
     "title": "{brand}",
     "description": "KI-gestützte Dokumentenverarbeitung für Versicherungen"
   },
+  "claimSubjects": {
+    "critical": "Kritisch",
+    "water": "Wasserschaden",
+    "storm": "Sturm",
+    "hail": "Hagel",
+    "structural": "Strukturschäden",
+    "flood": "Überschwemmung",
+    "fire": "Brand",
+    "theft": "Diebstahl",
+    "vandalism": "Vandalismus",
+    "glass": "Glasbruch",
+    "electrical": "Elektroschäden",
+    "liability": "Haftpflicht",
+    "natural": "Elementarschaden",
+    "naturalDisaster": "Naturkatastrophe",
+    "collision": "Kollision",
+    "sideScrape": "Seitlicher Streifschaden mit Glasbruch",
+    "infiltration": "Wassereintritt nach Sturm",
+    "dental": "Zahnbehandlung",
+    "hospitalization": "Krankenhausaufenthalt",
+    "low": "Gering",
+    "moderate": "Mittel",
+    "high": "Hoch",
+    "severe": "Schwer"
+  },
   "nav": {
+    "claims": {
+      "navigation": "Schadenarbeitsbereich",
+      "overview": "Übersicht",
+      "documents": "Belege",
+      "analysis": "Analyse und Fakten",
+      "customer": "Kunde",
+      "weather": "Wetter und Karte",
+      "timeline": "Zeitachse",
+      "more": "Mehr",
+      "data": "Extrahierte Daten",
+      "pipeline": "KI-Pipeline"
+    },
     "overview": "Übersicht",
     "timeline": "Zeitachse",
     "documents": "Dokumente",
@@ -21,12 +82,26 @@
     "userMenu": "Konto und Einstellungen",
     "signedInAs": "Angemeldet als {user}"
   },
+  "appearance": {
+    "title": "Darstellung",
+    "light": "Helles Design",
+    "dark": "Dunkles Design"
+  },
+  "currency": {
+    "selectorLabel": "Währung",
+    "title": "Referenzwährung",
+    "USD": "US-Dollar",
+    "EUR": "Euro",
+    "CHF": "Schweizer Franken",
+    "referenceHint": "Nur für Fälle ohne angegebene Währung. Keine Wechselkursumrechnung."
+  },
   "auth": {
     "splashEyebrow": "KI-Arbeitsbereich für Versicherungen",
     "languageLabel": "Sprache",
     "languageEnglish": "Englisch",
     "languageFrench": "Französisch",
     "languageGerman": "Deutsch",
+    "languageGermanSwiss": "Deutsch (Schweiz)",
     "useLightTheme": "Zum hellen Design wechseln",
     "useDarkTheme": "Zum dunklen Design wechseln",
     "signIn": "Melden Sie sich an, um fortzufahren",
@@ -136,6 +211,7 @@
   "dashboard": {
     "title": "Übersicht",
     "greetingMorning": "Guten Morgen",
+    "loadError": "Fälle konnten nicht geladen werden. Prüfen Sie die Serververbindung und versuchen Sie es erneut.",
     "greetingAfternoon": "Guten Tag",
     "greetingEvening": "Guten Abend",
     "readyForReview": "Bereit zur Prüfung",
@@ -200,23 +276,32 @@
   },
   "persona": {
     "groups": {
-      "underwriting": "Zeichnung",
-      "claims": "Forderungen",
+      "underwriting": "Risikoprüfung",
+      "claims": "Schadenfälle",
       "wealth": "Vermögen"
     },
     "labels": {
-      "underwriting": "Souscription",
-      "life_health_claims": "Sinistres Santé",
-      "automotive_claims": "Sinistres Auto",
-      "property_casualty_claims": "Sinistres IARD (Legacy)",
-      "habitation_claims": "Sinistres Habitation",
-      "mortgage": "Souscription Hypothécaire",
+      "underwriting": "Risikoprüfung Leben & Gesundheit",
+      "life_health_claims": "Gesundheitsschäden",
+      "automotive_claims": "Kfz-Schäden",
+      "property_casualty_claims": "Sach- und Haftpflichtschäden (alt)",
+      "habitation_claims": "Sachschäden",
+      "mortgage": "Hypothekenprüfung",
       "securities_lending": "Wertpapierleihgeschäft"
     },
-    "comingSoon": "Bald kommen"
+    "descriptions": {
+      "underwriting": "Arbeitsplatz für die Risikoprüfung von Anträgen und medizinischen Unterlagen",
+      "life_health_claims": "Arbeitsplatz für Gesundheitsschäden: Anspruchsprüfung und Regulierung",
+      "automotive_claims": "Multimodaler Arbeitsplatz zur Bewertung von Kfz-Schäden mit Bildern, Videos und Dokumenten",
+      "property_casualty_claims": "Altes Sach- und Haftpflichtmodul: stattdessen Sachschäden verwenden",
+      "habitation_claims": "Arbeitsplatz für Sachschäden: Wasserschäden, Stürme und Naturkatastrophen, mit Fotos und Dokumenten",
+      "mortgage": "Arbeitsplatz für Hypothekenprüfung mit HCSF-Konformitätsprüfungen"
+    },
+    "comingSoon": "Demnächst verfügbar"
   },
   "documents": {
     "title": "Dokumente",
+    "view": "Ansehen",
     "noDocuments": "Keine Dokumente hochgeladen",
     "uploaded": "Hochgeladen",
     "download": "Herunterladen",
@@ -239,6 +324,161 @@
     "glossaryTab": "Glossar",
     "correctionsTab": "Korrekturen",
     "accessTab": "Zugänge",
+    "auroraTab": "Aurora-Wetter",
+    "aurora": {
+      "eyebrow": "Microsoft Research · Aurora 1.5",
+      "title": "Erdsystem-Intelligenz für Versicherungsentscheidungen",
+      "lead": "Bereiten Sie den verwalteten Endpunkt vor und stellen Sie Fallagenten nachvollziehbare Wetterdaten bereit, ohne Anmeldedaten zu speichern oder Deckungsentscheidungen zu automatisieren.",
+      "facts": {
+        "hourly": "Stündliche hochauflösende Prognosen",
+        "variables": "22 zusätzliche Erdsystemvariablen",
+        "ensemble": "Deterministische und Ensemble-Modelle",
+        "advisory": "Nur beratend · fachliche Prüfung"
+      },
+      "readiness": "Bereitschaft für die Bereitstellung",
+      "readyCount": "{ready} von {total} Voraussetzungen erfüllt",
+      "source": {
+        "admin": "Sicher gespeicherte Administratorkonfiguration wird verwendet",
+        "environment": "Konfiguration der Bereitstellungsumgebung wird verwendet"
+      },
+      "loading": "Aurora-Bereitschaft wird geladen…",
+      "loadError": "Die Aurora-Konfiguration konnte nicht geladen werden.",
+      "saveError": "Die Aurora-Konfiguration konnte nicht gespeichert werden.",
+      "testError": "Der Aurora-Bereitschaftstest konnte nicht abgeschlossen werden.",
+      "testScope": "Die Diagnose erfolgt im PrevaIQ-Backend, auch bei deaktiviertem Aurora. Dieser Test startet keine Vorhersage und prüft nicht den Blob-Zugriff des Aurora-Workers. Eine erreichbare API oder ein erstellter SAS belegen keine vollständige Inferenz.",
+      "diagnostics": {
+        "origin": "Ursprung der Anfrage",
+        "backend": "PrevaIQ-Backend",
+        "operation": "Vorgang",
+        "checkedAt": "Geprüft um (UTC)",
+        "httpStatus": "HTTP-Status",
+        "errorCode": "Fehlercode",
+        "requestId": "Anfrage-ID",
+        "operations": {
+          "acquire_endpoint_credential": "Authentifizierung an der Aurora-API",
+          "endpoint_task_info": "Aurora-API-Test ohne Inferenz",
+          "download_initial_condition": "Initiales NetCDF lesen",
+          "get_user_delegation_key": "SAS für den Blob-Kanal erstellen"
+        }
+      },
+      "saved": "Aurora-Konfiguration gespeichert.",
+      "testPassed": "Alle Aurora-Bereitschaftsprüfungen waren erfolgreich.",
+      "testFailed": "Mindestens eine Aurora-Prüfung erfordert Aufmerksamkeit.",
+      "save": "Konfiguration speichern",
+      "saving": "Wird gespeichert…",
+      "test": "Bereitschaft testen",
+      "testing": "Test läuft…",
+      "reload": "Neu laden",
+      "hours": "{count} Stunden",
+      "configuration": {
+        "title": "Konfiguration des echten Modells",
+        "lead": "Konfigurieren Sie nur nicht geheime Ressourcenbezeichner. Der Blob-Zugriff nutzt die verwaltete Identität; die Endpunktauthentifizierung wird sicher durch die Bereitstellung bereitgestellt.",
+        "enabled": "Echtes Modell aktivieren",
+        "disabledReason": {
+          "label": "In Fällen angezeigter Aussetzungsgrund",
+          "unspecified": "Ohne angegebenen Grund ausgesetzt",
+          "blobAccessDenied": "Zugriff auf den Blob-Kanal verweigert (403)",
+          "help": "Wählen Sie die Blob-Verweigerung nur, wenn sie beobachtet wurde. Sie benennt weder eine bestimmte Netzwerkregel noch die verantwortliche Komponente. Die Aktivierung löscht diesen Grund."
+        },
+        "security": "Sicherheit: Der Endpunktschlüssel stammt aus einem Key-Vault-gestützten Container-App-Geheimnis. Token, Kontoschlüssel und SAS-Abfrageparameter werden hier abgelehnt und niemals gespeichert.",
+        "fields": {
+          "endpoint": {
+            "label": "URL des verwalteten Foundry-Endpunkts",
+            "placeholder": "https://…inference.ml.azure.com/score",
+            "help": "Verwenden Sie den Scoring-Endpunkt des bereitgestellten Aurora-v1p5-Modells."
+          },
+          "initial_condition_blob_url": {
+            "label": "Blob-URL der NetCDF-Anfangsbedingungen",
+            "placeholder": "https://…blob.core.windows.net/aurora-input/initial.nc",
+            "help": "Eine private Blob-URL ohne SAS-Abfrageparameter."
+          },
+          "channel_container_url": {
+            "label": "Container-URL des Aufgabenkanals",
+            "placeholder": "https://…blob.core.windows.net/aurora-tasks",
+            "help": "Container für den begrenzten Ein- und Ausgabeaustausch mit dem Endpunkt."
+          },
+          "deterministic_model": {
+            "label": "Kennung des deterministischen Modells",
+            "placeholder": "aurora-0.25-v1.5",
+            "help": "Empfohlen für den interaktiven Schadenprozess."
+          },
+          "ensemble_model": {
+            "label": "Kennung des Ensemble-Modells",
+            "placeholder": "aurora-0.25-v1.5-ensemble",
+            "help": "Für Unsicherheitsanalysen und künftige Portfolioläufe vorgesehen."
+          },
+          "default_horizon_hours": {
+            "label": "Interaktiver Standardhorizont"
+          },
+          "endpoint_expires_at": {
+            "label": "Ablauf des temporären Endpunkts",
+            "help": "Absolutes lokales Datum und Uhrzeit dieser Zuweisung. Bei Verlängerung oder Ersatz aktualisieren."
+          }
+        }
+      },
+      "checklist": {
+        "title": "Bereitschaftscheckliste",
+        "testPassed": "Live-Test bestanden",
+        "testFailed": "Live-Test erfordert Aufmerksamkeit",
+        "items": {
+          "enabled": "Aurora-Funktion aktiviert",
+          "endpoint_authentication": "Verwaltete Identität oder das Key-Vault-Endpunktgeheimnis kann sich authentifizieren",
+          "endpoint": "Verwalteter Endpunkt ist erreichbar",
+          "initial_conditions": "Anfangsbedingungen erfüllen den Aurora-Vertrag",
+          "blob_channel": "Aufgabenkanal unterstützt delegierten Blob-Zugriff",
+          "demo_scenario": "Bekanntes synthetisches Szenario",
+          "demo_contract": "6/12-Stunden-Ausgabevertrag geprüft",
+          "demo_audit": "Admin-Validierung gespeichert"
+        }
+      },
+      "inputContract": {
+        "title": "Erforderlicher Vertrag für Anfangsbedingungen",
+        "history": "Historische Schritte",
+        "surface": "Oberflächeneingaben",
+        "atmospheric": "Atmosphärische Eingaben",
+        "format": "Format"
+      },
+      "agentContext": {
+        "title": "Vom Agenten nutzbarer Evidenzvertrag",
+        "lead": "Die Prognose wird auf begrenzte Fakten, Aktionen und Herkunft reduziert, bevor ein Agent sie im Kundengespräch verwenden kann.",
+        "guardrail": "Der Agent erhält Evidenz und empfohlene nächste Schritte, niemals eine autonome Entscheidung über Deckung, Haftung oder Zahlung."
+      },
+      "roi": {
+        "title": "Wertbeitrag für Versicherungen",
+        "lead": "Zeigen Sie operative Ergebnisse in der Demo und messen Sie sie am aktuellen Prozess, bevor Sie finanzielle Auswirkungen ausweisen.",
+        "items": {
+          "triage": {
+            "title": "Wettergestützte Triage",
+            "body": "Priorisieren Sie exponierte Schäden anhand des vorhergesagten Gefahrenfensters und Schweregrads."
+          },
+          "outreach": {
+            "title": "Proaktiver Kundenkontakt",
+            "body": "Geben Sie Sachbearbeitern zeitnahe, belegte Gesprächspunkte und Sicherheitshinweise."
+          },
+          "evidence": {
+            "title": "Abgleich der Evidenz",
+            "body": "Vergleichen Sie gemeldeten Ereigniszeitpunkt und Schaden mit nachvollziehbarer Modellevidenz."
+          },
+          "portfolio": {
+            "title": "Portfoliobereitschaft",
+            "body": "Erweitern Sie erst nach Nachweis des interaktiven Endpunkts auf Batch-Expositionsanalysen."
+          }
+        },
+        "measurement": "Demo-Kennzahlen: Vergleichen Sie Triagezeit, vermeidbare Informationsanfragen, Vorbereitungszeit und Eskalationsgenauigkeit. Stellen Sie prognostizierte Einsparungen nicht als erzielten ROI dar."
+      },
+      "demo": {
+        "activated": "Synthetische Demo aktiviert und validiert. Es wurde keine Aurora-Inferenz oder Azure-Verbindung bestätigt.",
+        "testPassed": "Simulationsvertrag geprüft — kein Aufruf des Modells oder Wetter-Blobs.",
+        "lead": "Von einem Admin genehmigte synthetische Wetterszenarien halten die Demo ohne Aurora-Modell nutzbar. Echte Konfiguration und Belege bleiben separat erhalten.",
+        "readiness": "Simulationsbereitschaft",
+        "save": "Simulation speichern und validieren",
+        "test": "Simulation testen",
+        "testLive": "Echte Azure-Verbindung testen",
+        "checklist": "Nur lokale Demo-Prüfung",
+        "inputTitle": "Vertrag des synthetischen Szenarios",
+        "noNetcdf": "6 oder 12 Stundenpunkte, deterministische Demo-Kennzahlen und explizite synthetische Herkunft. Keine ERA5-Eingabe, NetCDF-Ausgabe oder Azure-Aufgabe wird erstellt."
+      }
+    },
     "accessRequests": {
       "lead": "Anfragen, die bei Microsoft Entra ID-Anmeldung erstellt wurden. Die genehmigung öffnet nur die benutzerdemo; die verwaltung bleibt admin-konten vorbehalten.",
       "authorizeLabel": "Autorisieren einer E-Mail-Adresse",
@@ -891,6 +1131,9 @@
       "viewSource": "{source} anzeigen"
     },
     "evidence": {
+      "policy": "Police",
+      "cgSwissBusiness": "AVB KMU-Geschäftsversicherung",
+      "cgSwissBusinessDesc": "Schweizer Geschäftsbedingungen — Fahrhabe, Betriebsunterbruch, Ausschlüsse und Selbstbehalte",
       "cgHabitation": "Home Versicherung GC",
       "cgHabitationDesc": "Allgemeine Bedingungen — Deckung, Ausschlüsse, Selbstbehalte",
       "cgSante": "Krankenversicherung GC",
@@ -1057,12 +1300,12 @@
     },
     "parsedFields": {
       "fileReference": "Aktenzeichen",
-      "estimatedRepairs": "Geschätzte Reparaturen",
+      "estimatedRepairs": "Geschätzte Reparaturkosten",
       "estimatedAmount": "Geschätzter Betrag",
-      "deductible": "Geltender Selbstbehalt",
-      "recommendedPayout": "Empfohlene Auszahlung",
-      "applicableCoverage": "Anwendbare Abdeckung",
-      "coverage": "Abdeckung",
+      "deductible": "Anwendbarer Selbstbehalt",
+      "recommendedPayout": "Empfohlene Entschädigung",
+      "applicableCoverage": "Anwendbare Deckung",
+      "coverage": "Deckung",
       "exclusions": "Ausschlüsse",
       "liability": "Haftung",
       "observations": "Beobachtungen",
@@ -1070,31 +1313,31 @@
       "conclusion": "Schlussfolgerung",
       "risk": "Risiko",
       "score": "Score",
-      "settlementAnalysis": "Abwicklungsanalyse",
-      "calculationDetails": "Angaben zur Berechnung",
+      "settlementAnalysis": "Regulierungsanalyse",
+      "calculationDetails": "Berechnungsdetails",
       "totalDamage": "Gesamtschaden",
       "coverageLimit": "Deckungsgrenze",
-      "depreciation": "Abschreibungen",
-      "depreciationRate": "Abschreibungssatz",
+      "depreciation": "Altersabzug",
+      "depreciationRate": "Satz des Altersabzugs",
       "contract": "Vertrag",
       "conditions": "Bedingungen",
-      "contractPlan": "Vertragsplan",
+      "contractPlan": "Vertragsvariante",
       "number": "Nummer",
-      "contractNumber": "Vertrag Nr.",
+      "contractNumber": "Vertragsnummer",
       "contractType": "Vertragsart",
-      "contentsLimit": "Gehaltsbegrenzung",
-      "buildingLimit": "Gebäudegrenze",
-      "valuablesLimit": "Wertminderungsgrenzwert",
+      "contentsLimit": "Höchstbetrag Hausrat",
+      "buildingLimit": "Höchstbetrag Gebäude",
+      "valuablesLimit": "Höchstbetrag Wertsachen",
       "summary": "Zusammenfassung",
       "description": "Beschreibung",
       "cause": "Ursache",
       "date": "Datum",
-      "location": "Standort",
+      "location": "Ort",
       "amount": "Betrag",
       "status": "Status",
-      "coverageStatus": "Erfassungsstatus",
+      "coverageStatus": "Deckungsstatus",
       "fraudIndicators": "Betrugsindikatoren",
-      "riskLevel": "Risikograd",
+      "riskLevel": "Risikostufe",
       "severity": "Schweregrad",
       "yes": "Ja",
       "no": "Nein"
@@ -1103,9 +1346,10 @@
       "siuReferral": "SIU-Empfehlung empfohlen",
       "siuReferralDetail": "Spezielle Untersuchung empfohlen durch Betrugsanalyse",
       "highAmount": "Hoher Betrag",
-      "highAmountDetail": "Geschätzter Betrag:{amount}— Expertenbewertung obligatorisch über 5.000 €",
+      "highAmountDetail": "Geschätzter Betrag: {amount} — Gutachten erforderlich über {threshold}",
       "weatherEvent": "Wetterereignis",
       "weatherEventDetail": "Reklamation im Zusammenhang mit einem Wetterereignis - Überprüfen Sie die Naturkatastrophenordnung",
+      "weatherEventDetailCh": "Wetterbedingter Schaden — Ereignisnachweise und anwendbare Schweizer AVB prüfen",
       "weatherConfirmed": "Wetterereignis bestätigt durch öffentliche Quellen",
       "weatherUnconfirmed": "Wetterereignis nicht durch öffentliche Quellen bestätigt – manuelle Überprüfung erforderlich",
       "fire": "Feuer",
@@ -1154,7 +1398,7 @@
     }
   },
   "mortgage": {
-    "title": "Souscription Hypothécaire",
+    "title": "Hypothekenprüfung",
     "compliance": "OSFI B-20 Einhaltung",
     "gds": "GDS (Bruttoschuldendienst)",
     "tds": "TDS (Gesamtschuldendienst)",
@@ -1169,128 +1413,162 @@
     "refer": "Referat"
   },
   "personas": {
-    "underwriting": "Souscription",
-    "lifeHealthClaims": "Sinistres Santé",
-    "automotiveClaims": "Sinistres Auto",
-    "habitationClaims": "Sinistres Habitation",
-    "mortgageUnderwriting": "Souscription Hypothécaire",
+    "underwriting": "Risikoprüfung Leben & Gesundheit",
+    "lifeHealthClaims": "Gesundheitsschäden",
+    "automotiveClaims": "Kfz-Schäden",
+    "habitationClaims": "Sachschäden",
+    "mortgageUnderwriting": "Hypothekenprüfung",
     "customer360": "Client 360",
     "selectPersona": "Wählen Sie Persona"
   },
   "chat": {
-    "modelUnavailable": "Das KI-Modell ist nicht verfügbar. Die Servicekonfiguration muss überprüft werden.",
+    "modelUnavailable": "Das KI-Modell ist nicht verfügbar. Die Dienstkonfiguration muss geprüft werden.",
     "requestTimeout": "Die Analyse dauert zu lange. Bitte versuchen Sie es gleich noch einmal.",
-    "serviceUnavailable": "Der KI-Service ist vorübergehend nicht verfügbar. Bitte versuchen Sie es gleich noch einmal.",
-    "emptyResponse": "Der KI-Service hat keine brauchbare Antwort zurückgegeben. Bitte versuchen Sie es noch einmal.",
-    "communicationError": "Kann nicht mit dem Assistenten kommunizieren.",
-    "errorReference": "Bezug: {id}",
-    "askIQ": "Fragen Sie IQ",
-    "typeMessage": "Geben Sie Ihre Nachricht ein...",
+    "serviceUnavailable": "Der KI-Dienst ist vorübergehend nicht verfügbar. Bitte versuchen Sie es gleich noch einmal.",
+    "emptyResponse": "Der KI-Dienst hat keine verwertbare Antwort geliefert. Bitte versuchen Sie es noch einmal.",
+    "communicationError": "Keine Verbindung zum Assistenten.",
+    "errorReference": "Referenz: {id}",
+    "askIQ": "IQ fragen",
+    "typeMessage": "Nachricht eingeben…",
     "send": "Senden",
-    "thinking": "Denken...",
+    "thinking": "Denkt nach…",
     "sources": "Quellen",
     "noResults": "Keine Ergebnisse gefunden",
     "suggestions": "Vorschläge",
-    "ragStats": "Statistiken der RAG",
-    "viewRagStats": "Siehe RAG-Statistiken",
-    "chunksRetrieved": "Chunks abgerufen:",
-    "tokensUsed": "Verwendete Token:",
+    "ragStats": "RAG-Statistik",
+    "viewRagStats": "RAG-Statistik anzeigen",
+    "chunksRetrieved": "Abgerufene Auszüge:",
+    "tokensUsed": "Verwendete Tokens:",
     "latency": "Latenz:",
     "categories": "Kategorien:",
-    "policiesReferenced": "{count} {count, plural, =1 {referenzierte Police} other {referenzierte Policen}}",
-    "policyId": "Richtlinien-ID:",
-    "chunkType": "Typ des Bruchs:",
-    "criteriaId": "Kriterien ID:",
-    "clickToViewPolicy": "Klicken Sie, um vollständige Richtliniendetails anzuzeigen",
-    "responsePending": "Vorbereitung der Antwort...",
-    "retrievingPolicies": "Politik Agentensuche...",
-    "analyzingData": "Analysis Agent Reviewing...",
-    "formulatingResponse": "Response Agent formuliert...",
+    "policiesReferenced": "{count} {count, plural, =1 {zitierte Bedingung} other {zitierte Bedingungen}}",
+    "policyId": "Bedingungs-ID:",
+    "chunkType": "Auszugstyp:",
+    "catalogReference": "Policenkatalog",
+    "criteriaId": "Kriterien-ID:",
+    "clickToViewPolicy": "Klicken, um die vollständige Bedingung anzuzeigen",
+    "responsePending": "Antwort wird vorbereitet…",
+    "retrievingPolicies": "Bedingungs-Agent sucht…",
+    "analyzingData": "Analyse-Agent prüft…",
+    "formulatingResponse": "Antwort-Agent formuliert…",
     "agentAuto": "Auto",
-    "agentAutoDesc": "Agent wählt das beste Werkzeug",
+    "agentAutoDesc": "Der Agent wählt das passende Werkzeug",
     "agentData": "Daten",
-    "agentDataDesc": "Schadensstatistiken, Beträge, Volumen",
-    "agentPolicy": "Strategien",
-    "agentPolicyDesc": "Deckung, Ausschlüsse und Richtlinienartikel",
+    "agentDataDesc": "Schadenstatistiken, Beträge, Volumen",
+    "agentPolicy": "Bedingungen",
+    "agentPolicyDesc": "Deckung, Ausschlüsse und Bedingungsartikel",
     "agentAnalysis": "Analyse",
-    "agentAnalysisDesc": "Detaillierte Fallanalyse",
-    "agentDashboard": "KPI",
-    "agentDashboardDesc": "Wichtige Kennzahlen und Trends",
-    "agentWorkflow": "Arbeitsabläufe",
-    "agentWorkflowDesc": "Multiagenten-Workflows - Express-Verarbeitung, vollständige Analyse oder Betrugsuntersuchung",
-    "workflowsTitle": "Verfügbare Multiagenten-Workflows",
-    "workflowsRequireData": "Workflows erfordern ein extrahiertes oder analysiertes Dossier.",
+    "agentAnalysisDesc": "Vertiefte Fallanalyse",
+    "agentDashboard": "Fallkennzahlen",
+    "agentDashboardDesc": "Kennzahlen aus gespeicherten Falldaten. Portfolioabfragen erfordern eine verbundene Fabric-Datenquelle.",
+    "agentWorkflow": "Workflows",
+    "agentWorkflowDesc": "Multi-Agent-Workflows – Express-Bearbeitung, vollständige Analyse oder Betrugsermittlung",
+    "workflowsTitle": "Verfügbare Multi-Agent-Workflows",
+    "workflowsRequireData": "Workflows setzen einen extrahierten oder analysierten Fall voraus.",
     "newChat": "Neuer Chat",
-    "conversation": "Gespräch",
-    "errorMessage": "Sorry, ich habe einen Fehler festgestellt. Bitte versuchen Sie es noch einmal.",
+    "conversation": "Unterhaltung",
+    "errorMessage": "Leider ist ein Fehler aufgetreten. Bitte versuchen Sie es noch einmal.",
     "poweredByFabric": "Mit Microsoft Fabric Data Agent",
-    "correctionsLabel": "Korrekturen des Handlers",
+    "correctionsLabel": "Korrekturen der Sachbearbeitung",
     "messagesCount": "{count} Nachrichten",
-    "startNewConversation": "Starten Sie ein neues Gespräch",
+    "startNewConversation": "Neue Unterhaltung beginnen",
     "workflowRunning": "Workflow läuft",
-    "workflowAgentsWorking": "Agenten, die in diesem Fall zusammenarbeiten ...",
-    "workflowLabel": "Arbeitsablauf",
-    "workflowStarting": "Starten des Workflows {name} in diesem Fall...",
+    "workflowAgentsWorking": "Agenten arbeiten an diesem Fall…",
+    "workflowLabel": "Workflow",
+    "workflowStarting": "Workflow {name} wird für diesen Fall gestartet…",
     "workflowSummary": "Zusammenfassung:",
     "workflowStatus": "Status",
     "workflowCompletedStatus": "abgeschlossen",
     "workflowNeedsReviewStatus": "manuelle Prüfung erforderlich",
-    "workflowErrorTitle": "Workflowfehler",
+    "workflowErrorTitle": "Workflow-Fehler",
     "unknownError": "Unbekannter Fehler",
     "recommended": "Empfohlen",
-    "suggestedAgents": "Vorgeschlagene spezialisierte Agenten:",
+    "suggestedAgents": "Empfohlene Fachagenten:",
     "workflowExpressName": "Express",
-    "workflowExpressPattern": "[Extraktion ∥ Politik] → Entscheidung",
-    "workflowExpressDuration": "~1 min",
-    "workflowCompleteName": "vollständig",
-    "workflowCompletePattern": "[Extraktion ∥ Analyse ∥ Betrug ∥ Politik] → Risiko",
-    "workflowCompleteDuration": "~2 min",
+    "workflowExpressPattern": "[Extraktion ∥ Bedingungen] → Entscheidung",
+    "workflowExpressDuration": "~1 Min.",
+    "workflowCompleteName": "Vollständig",
+    "workflowCompletePattern": "[Extraktion ∥ Analyse ∥ Betrug ∥ Bedingungen] → Risiko",
+    "workflowCompleteDuration": "~2 Min.",
     "workflowFraudName": "Betrugsermittlung",
-    "workflowFraudPattern": "[Betrug ∥ Web-Intel] → Cross-Check → SIU",
-    "workflowFraudDuration": "~2 min",
-    "workflowPhaseExtract": "🔍 Extrahieren + Politiksuche...",
-    "workflowPhaseAnalysis": "📊 Parallelanalyse (Haftung + Betrug + Politik)...",
-    "workflowPhaseDecision": "⚖️ Entscheidung im Gange...",
-    "workflowPhaseRisk": "⚖️ Risikobewertung...",
-    "workflowPhaseFraud": "🔎 Bild Authentizitätsanalyse...",
-    "workflowPhaseWebIntel": "Web Intelligence Search ...",
-    "workflowPhaseCrossCheck": "✅ Cross-Check und SIU Empfehlung...",
-    "recSIU": "SIU-Empfehlung empfohlen - eingehende Untersuchung erforderlich",
-    "recFraud": "Betrugsindikatoren festgestellt — Überprüfung erforderlich",
-    "recComplet": "Vollständige Analyse empfohlen",
-    "recMissing": "Fehlende Unterlagen — Extraktionskontrolle empfohlen",
-    "recRecourse": "Rechtsmittel Dritter — ZG-Konsultation für das Verfahren",
-    "suggestionDataStats": "Wie viele Wohnungsansprüche in diesem Jahr?",
-    "suggestionDataAmount": "Durchschnittliche DDE-Entschädigung im Jahr 2025?",
-    "suggestionDataFrequency": "Cat-Nat Anspruch Häufigkeit nach Abteilung?",
-    "suggestionDataTrend": "Auto Schaden Kosten Trend über 12 Monate?",
-    "suggestionPolicyCoverage": "Ist diese Forderung durch die DDE-Garantie abgedeckt?",
-    "suggestionPolicyExclusion": "Gibt es anwendbare Ausnahmen?",
-    "suggestionPolicyFranchise": "Was ist der Franchise-Betrag?",
-    "suggestionPolicyIRSI": "Gilt das IRSI-Übereinkommen?",
+    "workflowFraudPattern": "[Betrug ∥ Webrecherche] → Abgleich → SIU",
+    "workflowFraudDuration": "~2 Min.",
+    "workflowPhaseExtract": "Extraktion und Bedingungssuche…",
+    "workflowPhaseAnalysis": "Parallele Analyse: Haftung, Betrug und Bedingungen…",
+    "workflowPhaseDecision": "Entscheidung wird vorbereitet…",
+    "workflowPhaseRisk": "Risikobewertung…",
+    "workflowPhaseFraud": "Echtheitsprüfung der Bilder…",
+    "workflowPhaseWebIntel": "Suche in öffentlichen Quellen (Web IQ)…",
+    "workflowPhaseCrossCheck": "Abgleich und SIU-Empfehlung…",
+    "recSIU": "SIU-Meldung empfohlen – vertiefte Ermittlung erforderlich",
+    "recFraud": "Betrugsindikatoren erkannt – Prüfung erforderlich",
+    "recComplet": "vollständige Analyse empfohlen",
+    "recMissing": "Fehlende Unterlagen – Prüfung der Extraktion empfohlen",
+    "recRecourse": "Regress gegen Dritte – Bedingungen zum Verfahren prüfen",
+    "suggestionDataStats": "Wie viele Sachschäden in diesem Jahr?",
+    "suggestionDataAmount": "Durchschnittliche Entschädigung bei Wasserschäden 2025?",
+    "suggestionDataFrequency": "Häufigkeit von Cat-Nat-Schäden nach Departement?",
+    "suggestionDataTrend": "Kostenentwicklung der Kfz-Schäden über 12 Monate?",
+    "suggestionPolicyCoverage": "Ist dieser Schaden durch die Wasserschadendeckung gedeckt?",
+    "suggestionPolicyExclusion": "Gibt es anwendbare Ausschlüsse?",
+    "suggestionPolicyFranchise": "Wie hoch ist der Selbstbehalt?",
+    "suggestionPolicyIRSI": "Gilt das IRSI-Abkommen?",
     "suggestionAnalysisRisk": "Wie hoch ist das Risiko dieses Falls?",
-    "suggestionAnalysisLiability": "Haftungsanalyse für diesen Anspruch?",
-    "suggestionAnalysisConsistency": "Gibt es Unstimmigkeiten in der Erklärung?",
-    "suggestionKPIOverview": "KPI Zusammenfassung für diesen Fall?",
-    "suggestionKPITimeline": "Was sind die Bearbeitungszeitlinien?",
-    "suggestionKPIHistory": "Kunde behauptet Geschichte?",
-    "placeholderAuto": "Stellen Sie eine Frage zu diesem Fall...",
-    "placeholderData": "Query Fabric Daten (z. B. Beträge, Statistiken)",
-    "placeholderPolicy": "Durchsuchen Sie die Allgemeinen Bedingungen...",
-    "placeholderAnalysis": "Fordern Sie eine Risiko- oder Haftungsanalyse an ...",
-    "placeholderDashboard": "Fordern Sie KPIs oder Schlüsselmetriken an ...",
-    "placeholderWorkflow": "Wählen Sie einen Workflow oben",
+    "suggestionAnalysisLiability": "Haftungsanalyse für diesen Schaden?",
+    "suggestionAnalysisConsistency": "Gibt es Widersprüche in der Schadenmeldung?",
+    "suggestionKPIOverview": "KPI-Übersicht für diesen Fall?",
+    "suggestionKPITimeline": "Wie sind die Bearbeitungsfristen?",
+    "suggestionKPIHistory": "Schadenhistorie des Kunden?",
+    "placeholderAuto": "Stellen Sie eine Frage zu diesem Fall…",
+    "placeholderData": "Fabric-Daten abfragen (z. B. Beträge, Statistiken)…",
+    "placeholderPolicy": "In den Versicherungsbedingungen suchen…",
+    "placeholderAnalysis": "Risiko- oder Haftungsanalyse anfordern…",
+    "placeholderDashboard": "KPIs oder Kennzahlen anfordern…",
+    "placeholderWorkflow": "Starten Sie oben einen Workflow oder stellen Sie eine Frage…",
     "goodAnswer": "Gute Antwort",
     "badAnswer": "Schlechte Antwort",
     "closeChat": "Chat schließen",
-    "sendMessage": "Sendenachricht",
-    "tryForExample": "Versuchen Sie es zum Beispiel:",
-    "emptyStateAsk": "Stellen Sie mir eine Frage zu diesem Fall oder den Versicherungspolicen.",
-    "enterToSendHint": "Geben Sie an senden, Shift+ Geben Sie für einen Zeilenumbruch ein",
-    "correctionsToggle": "Umschalten von Fallmanagerkorrekturen",
-    "correctionsTitle": "Fallmanagerkorrekturen",
-    "correctionsOn": "ON — 200 vektorisierte Korrekturen werden in die Eingabeaufforderung eingespeist (Ähnlichkeit ≥ 80%)",
-    "correctionsOff": "OFF - Der Agent antwortet ohne Korrekturen. Nützlich, um das Vorher/Nachher zu zeigen.",
+    "sendMessage": "Nachricht senden",
+    "tryForExample": "Zum Beispiel:",
+    "emptyStateAsk": "Stellen Sie mir eine Frage zu diesem Fall oder zu den Versicherungsbedingungen.",
+    "enterToSendHint": "Eingabetaste zum Senden, Umschalt+Eingabe für einen Zeilenumbruch",
+    "correctionsToggle": "Korrekturen der Sachbearbeitung ein- oder ausschalten",
+    "correctionsTitle": "Korrekturen der Sachbearbeitung",
+    "correctionsOn": "AN — 200 vektorisierte Korrekturen werden in den Prompt eingefügt (Ähnlichkeit ≥ 80 %)",
+    "correctionsOff": "AUS — Der Agent antwortet ohne Korrekturen. Nützlich, um den Vorher-Nachher-Vergleich zu zeigen.",
+    "chatModes": "Chat-Modi",
+    "recommendedWorkflow": "Empfohlener Workflow",
+    "runWorkflow": "Starten",
+    "workflowRequest": "Workflow {name} starten",
+    "workflowMeta": "{agents} Agenten · {seconds} s",
+    "workflowConnecting": "Verbindung zum Workflow wird hergestellt…",
+    "workflowPlanTitle": "Ausführungsplan",
+    "workflowPlanHelp": "Zuerst den Fall lesen, unabhängige Prüfungen parallel ausführen und dann die Ergebnisse zusammenführen. Die Statusmeldungen kommen von den Agenten, nicht von einem Timer. Die Entscheidung bleibt beim Menschen.",
+    "workflowContributions": "Agentenergebnisse — Details öffnen",
+    "workflowStreamError": "Der Workflow konnte nicht abgeschlossen werden oder die Live-Verbindung wurde unterbrochen. Starten Sie ihn erneut; es liegt kein fertiges Ergebnis vor.",
+    "workflowTimeout": "Der Workflow hat sein Zeitbudget überschritten. Starten Sie ihn erneut oder prüfen Sie den Fall manuell.",
+    "workflowStages": {
+      "context": "Fall lesen",
+      "parallel": "Unabhängige Prüfungen — parallel",
+      "synthesis": "Ergebnisse zusammenführen und nächste Schritte empfehlen"
+    },
+    "workflowRoles": {
+      "extraction": "Dokumentenextraktion",
+      "policy": "Versicherungsdeckung",
+      "analysis": "Haftung und Schäden",
+      "fraud": "Betrugsindikatoren",
+      "web": "Öffentliche Quellen · Web IQ",
+      "decision": "Empfehlung",
+      "risk": "Risikobewertung",
+      "crossCheck": "Belegabgleich"
+    },
+    "workflowStepStatus": {
+      "waiting": "Wartet",
+      "running": "Läuft",
+      "completed": "Abgeschlossen",
+      "needs_review": "Prüfung erforderlich",
+      "failed": "Nicht verfügbar"
+    },
     "toolBadges": {
       "policies": "RAG-Politik",
       "data": "Daten",
@@ -1329,6 +1607,10 @@
       "humanReview": "Menschliche Überprüfung erforderlich",
       "confidence": "Vertrauen",
       "riskLevel": "Risikograd",
+      "riskScore": "Risikowert",
+      "siuRecommendation": "SIU-Empfehlung",
+      "confidenceScore": "Konfidenzwert",
+      "evidenceSummary": "Belegübersicht",
       "citations": "Zitate",
       "sources": "Quellen"
     },
@@ -1385,15 +1667,18 @@
     "conversationLoadError": "Unterhaltung konnte nicht geladen werden"
   },
   "policyDetail": {
-    "title": "Politische Details",
-    "unableToLoad": "Politik kann nicht geladen werden",
+    "requestError": "Police konnte nicht geladen werden (HTTP {status})",
+    "invalidResponse": "Der Server hat unvollständige Policendetails oder eine andere Referenz zurückgegeben.",
+    "retry": "Erneut versuchen",
+    "title": "Policendetails",
+    "unableToLoad": "Police konnte nicht geladen werden",
     "evaluationCriteria": "Bewertungskriterien",
     "modifyingFactors": "Änderungsfaktoren",
     "references": "Referenzen",
     "action": "Aktion",
     "rationale": "Begründung",
     "close": "Schließen",
-    "loadError": "Police konnte nicht geladen werden"
+    "loadError": "Der Policendienst ist nicht erreichbar. Prüfen Sie Ihre Verbindung und versuchen Sie es erneut."
   },
   "decisions": {
     "yourDecision": "Ihre Entscheidung:",
@@ -1518,7 +1803,6 @@
     "runExtractionHint": "Führen Sie die Extraktion aus dem Admin-Panel aus, um Dokumenttext zu extrahieren.",
     "backend": "Backend",
     "analyzer": "Analysegerät",
-    "sourcePage": "Quelle Seite",
     "summary": "Zusammenfassung",
     "documentInsights": "Dokumenterkenntnisse nach Abschnitt",
     "batchCount": "{count, plural, one {# Stapel} other {# Stapel}}",
@@ -1527,7 +1811,6 @@
     "pageRange": "Seiten {start}–{end}",
     "notableFindings": "Bemerkenswerte Ergebnisse",
     "pagesAnalyzed": "{count, plural, one {# Seite analysiert} other {# Seiten analysiert}}",
-    "pageNumber": "Seite {page}",
     "aiBatchSummary": "KI-Zusammenfassung — Stapel {batch}",
     "pendingInvestigations": "Ausstehende Untersuchungen",
     "urgency": {
@@ -1543,6 +1826,8 @@
       "procedure": "Verfahren"
     },
     "contentLanguage": {
+      "originalView": "Originaltextansicht",
+      "showTranslatedView": "Übersetzte Ansicht verwenden",
       "translating": "Wird übersetzt (Original: {language})…",
       "translatedFrom": "Maschinelle Übersetzung (Original: {language})",
       "failed": "Übersetzung nicht verfügbar (Original: {language})",
@@ -1577,11 +1862,11 @@
     "activeClaims": "Aktive Forderungen",
     "customerJourney": "Kundenverlauf",
     "noJourneyEvents": "Noch keine Reise-Events.",
-    "personaUnderwriting": "Souscription",
-    "personaHealthClaims": "Sinistres Santé",
-    "personaAutoClaims": "Sinistres Auto",
-    "personaMortgage": "Souscription Hypothécaire",
-    "personaHabitation": "Lebensraumangaben",
+    "personaUnderwriting": "Risikoprüfung Leben & Gesundheit",
+    "personaHealthClaims": "Gesundheitsschäden",
+    "personaAutoClaims": "Kfz-Schäden",
+    "personaMortgage": "Hypothekenprüfung",
+    "personaHabitation": "Sachschäden",
     "personaSouscria": "Erwerb von Souscr'IA",
     "statusApproved": "Zugelassen",
     "statusCompleted": "Abgeschlossen",
@@ -1685,6 +1970,12 @@
     "fraudAnalysisTitle": "Analyse auf Fotobetrug"
   },
   "chatHistory": {
+    "unavailable": "Nicht verfügbar",
+    "retry": "Erneut versuchen",
+    "httpStatus": "HTTP {status}",
+    "connectionError": "Verbindung zum Verlaufsdienst prüfen",
+    "invalidResponse": "Ungültige Verlaufsantwort",
+    "deleteError": "Gespräch konnte nicht gelöscht werden",
     "history": "Geschichte",
     "expandHistory": "Geschichte erweitern",
     "newConversation": "Neues Gespräch",
@@ -1889,7 +2180,28 @@
     "urgencyLevel": "⚠ Dringlichkeitsstufe:{level}",
     "priorityFile": "Prioritätsdatei — beschleunigte Verarbeitung erforderlich",
     "urgencyDetails": "Klassifizierte Dringlichkeitsstufe:{level}",
-    "aiAnalysis": "KI-Analyse: {section}"
+    "aiAnalysis": "KI-Analyse: {section}",
+    "sections": {
+      "application_summary": "Antragsübersicht",
+      "medical_summary": "Medizinische Zusammenfassung",
+      "requirements": "Erforderliche Unterlagen",
+      "clinical_case_notes": "Klinische Fallnotizen",
+      "clinical_timeline": "Klinischer Verlauf",
+      "benefits_policy": "Leistungen und Vertrag",
+      "claim_line_evaluation": "Prüfung der Rechnungspositionen",
+      "tasks_decisions": "Aufgaben und Entscheidungen",
+      "damage_assessment": "Schadenbewertung",
+      "liability_assessment": "Haftungsprüfung",
+      "fraud_detection": "Betrugserkennung",
+      "payout_recommendation": "Entschädigungsempfehlung",
+      "liability_case_notes": "Haftungsnotizen",
+      "incident_timeline": "Ereignisverlauf",
+      "injury_treatment": "Verletzungen und Behandlung",
+      "evidence_matrix": "Beweismatrix",
+      "damages_negotiation": "Schadenersatz und Verhandlung",
+      "tasks_next_steps": "Aufgaben und nächste Schritte",
+      "decision": "Entscheidung"
+    }
   },
   "pdfViewer": {
     "zoomIn": "Zoom",
@@ -1911,6 +2223,30 @@
     "pageOf": "Seite {page} / {total}",
     "next": "Weiter",
     "pageNumber": "Seite {page}"
+  },
+  "documentViewer": {
+    "photoAnalysisHeading": "Fotoanalyse: {filename}",
+    "documents": "Dokumente ({count})",
+    "photos": "Fotos ({count})",
+    "pageCount": "{count, plural, one {# Seite} other {# Seiten}}",
+    "pageOf": "Seite {page} / {total}",
+    "pageChip": "Seite {page}",
+    "email": "E-Mail",
+    "originalLanguage": "Originalsprache: {language}",
+    "download": "Herunterladen",
+    "noPreview": "Keine Vorschau für diesen Dateityp",
+    "noPreviewHint": "Der extrahierte Text erscheint rechts.",
+    "loadingEmail": "E-Mail wird geladen…",
+    "emailUnavailable": "Diese E-Mail kann nicht angezeigt werden. Sie können sie herunterladen.",
+    "noSubject": "(kein Betreff)",
+    "from": "Von",
+    "to": "An",
+    "cc": "Cc",
+    "date": "Datum",
+    "attachments": "Anhänge ({count})",
+    "openAttachment": "{file} im Viewer öffnen",
+    "attachmentNotInCase": "Nicht mit diesem Fall hochgeladen",
+    "showInViewer": "Seite {page} im Viewer anzeigen"
   },
   "searchBar": {
     "placeholder": "Suchseiten und Zusammenfassungen... (Strg+F)",
@@ -1936,7 +2272,8 @@
     "resultsCount": "{count} Ergebnisse",
     "termsStartingWith": "{count} Begriffe, die mit \"{letter}\" beginnen",
     "showingTerms": "Zeigen {shown} von {total} Bedingungen",
-    "loadError": "Glossar konnte nicht geladen werden"
+    "loadError": "Glossar konnte nicht geladen werden",
+    "originalLanguage": "In der Originalsprache angezeigt: Die Übersetzung ist derzeit nicht verfügbar."
   },
   "claimsModals": {
     "proposeFinalDecision": "Vorschlag für eine endgültige Entscheidung",
@@ -2678,9 +3015,7 @@
     "next": "Weiter"
   },
   "pageNavigator": {
-    "pages": "Seiten",
     "summaries": "Zusammenfassungen",
-    "pageLabel": "Seite {num}",
     "batchLabel": "Charge {num} ({start}-{end})"
   },
   "sourcePages": {
@@ -2729,9 +3064,9 @@
       "request_expertise": "Betrugsrisiko {percent} % — Gutachten vor der Entscheidung erforderlich",
       "approve_partial": "Vorschuss auf die unbestrittenen Schäden zahlen",
       "escalate_manager": "Komplexer Fall, der eine Freigabe durch Vorgesetzte erfordert",
-      "approve_with_expertise": "Betrag {amount} € > 5.000 € — Gutachten verpflichtend",
+      "approve_with_expertise": "Betrag {amount} > {threshold} — Gutachten verpflichtend",
       "approve_direct": "Zulässig, wenn das Gutachten bereits erstellt und geprüft wurde",
-      "stp_approve": "Konformer Fall — Betrag {amount} € innerhalb der Schwellenwerte, keine Betrugsindikatoren",
+      "stp_approve": "Konformer Fall — Betrag {amount} innerhalb der Schwellenwerte, keine Betrugsindikatoren",
       "manual_review": "Zusätzliche Prüfung vor der Freigabe",
       "approve_standard": "Fall entspricht den Allgemeinen Bedingungen — Regulierung empfohlen",
       "request_info": "Zusätzliche Informationen würden eine sicherere Entscheidung ermöglichen"
@@ -2784,6 +3119,13 @@
     }
   },
   "demoGuide": {
+    "photoTextHelp": "Im extrahierten Fototext folgen erkannte generierte Analyseüberschriften der UI-Sprache, auch wenn der Text bereits in dieser Sprache ist. Dateiname und Text bleiben unverändert. Die Originalansicht behält die gespeicherte Überschrift; Überschriften originaler Dokumente/PDFs sind keine UI-Bezeichnungen.",
+    "displayHelpTitle": "Sprache, Währung und Antwortanzeige",
+    "displayHelp": "Bekannte Schadenart- und Dringlichkeitsbezeichnungen folgen in Übersicht und Zeitachse der UI-Sprache; Namen und zitierte Belege bleiben unverändert. Das Währungsmenü der Administration ändert nur die Referenzwährung, niemals explizite CHF/EUR/USD-Fallwerte. Kompakte Ask-IQ-Vorschläge füllen die Eingabe ohne Scrollleiste. Antworten unterstützen Fett- und Kursivschrift; unterstrichene, durch Zitate belegte Policen-IDs öffnen die Police. Nach erfolgreicher Wetteraktualisierung verschwindet der frühere Ladefehler.",
+    "chatHistoryHelp": "Der Ask-IQ-Verlauf kann bei einem Fall ohne gespeicherte Chats leer sein. Bei Ladefehlern im Verlauf Erneut versuchen wählen; der HTTP-Status unterscheidet Dienst- oder Zugriffsfehler von einem leeren Verlauf. Keine Schadendokumente ersetzen oder Gespräche erfinden, um einen Fehler zu beseitigen.",
+    "claimsKpiColors": "Die Karten unter Übersicht für Sachschäden sind rosa bei vorrangigem Prüfbedarf, gelb bei erforderlichen Prüfungen, grün bei niedrigem Risiko oder ruhigen Kundenindikatoren, blau für Kontext, violett während der Analyse und grau ohne verfügbare Bewertung. Die Farbe bestätigt weder Deckung noch Betrug; lesen Sie die Bezeichnungen und Belege.",
+    "claimsWorkflow": "Unter Kunde folgen die Tonbezeichnungen und der gesamte E-Mail-, SMS- oder Schreiben-Entwurf der gewählten Sprache; Namen und Quellenverweise bleiben unverändert. Starten Sie in Ask IQ einen Workflow, um den Live-Ausführungsplan zu sehen: Fall lesen, parallele Agentenprüfungen, dann Zusammenfassung. Symbole kennzeichnen die Rollen; nicht verfügbare Prüfungen erfordern eine Überprüfung. Die abschließende Empfehlung erscheint zuerst, darunter der Plan und aufklappbare Agentenergebnisse. Nichts wird automatisch versendet oder entschieden.",
+    "claimsNavigation": "Übersicht bietet direkte Aktionen, Belege die Dateien und Police, Analyse und Fakten Deckung, Betrugsanalyse und Web IQ, Kunde bearbeitbare Entwürfe und Wetter und Karte Standort und Aurora-Verfügbarkeit. Die Zeitachse hat nur einen Hauptreiter. Mehr enthält technische Daten.\n\nUnter Wetter und Karte wählen Sie Aurora-Daten, Schadenort oder Web-IQ-Quellen; nur das aktive Feld wird angezeigt. In Aurora wählen Sie Stundendiagramm, Schadenzeitpunkt, Herkunft oder Fallmaßnahmen. Die Wiedergabe startet manuell. Übersicht und Ask IQ lesen gespeicherte Daten nur für das angezeigte Zeitfenster, auch wenn neue Berechnungen nicht verfügbar sind. Ein Reiterwechsel startet weder Aurora noch Web IQ.\n\nIn Übersicht mit Wetter prüfen die Ansicht Wetter und Karte öffnen. Die kompakte Karte zeigt oben eine einzige Aktion Wetter prüfen oder Aktualisieren. Zuerst maximale Böe in km/h, Gesamtniederschlag und Schadendatum vergleichen; danach Kurve, Zeitachse und Quellen öffnen aufklappen, um Stundenkurve, Schadenzeit, Herkunft oder Fallaktionen aufzurufen. Gleicher Tag bestätigt nicht die Ereignisstunde. Eine Warnung Ausserhalb des Fensters schliesst die Verwendung dieser Daten für dieses Datum aus. Technische Moduseinstellungen bleiben in der Administration.",
     "openTitle": "Demoleitfaden",
     "openBadge": "Demo",
     "title": "Demoleitfaden",
@@ -2794,13 +3136,13 @@
     "close": "Schließen",
     "scenarios": {
       "habitation": {
-        "label": "Sinistres Habitation",
+        "label": "Sachschäden",
         "summary": "Olivier MERTENS LAFFITE (mlo@wine.com) — Storm Gérard 27.03.2026 — Überfluteter Keller, zerstörte Weinsammlung — 10.825 €\nDatei E0FF1B47 — 4 Fotos + 1 PDF (Versicherungsanspruchsformular)",
         "emptyDemo": "Vorinstallierter Kunde 360",
         "steps": [
           {
-            "title": "1. „Sinistres Habitation“ auswählen",
-            "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Sinistres Habitation“ (Wolken-/Regensymbol).",
+            "title": "1. „Sachschäden“ auswählen",
+            "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Sachschäden“ (Wolken-/Regensymbol).",
             "tip": "Akzeptiert PDF + Bilder. RAG durchsucht die indizierten Besiedlungsrichtlinien."
           },
           {
@@ -2813,9 +3155,9 @@
             "detail": "① Extraktion → Content Understanding / MarkItDown strukturiert Felder und Anhänge\n② Multimodale Analyse → bewertet die Schadenfotos\n③ LLM-Analyse + RAG → bewertet den Schaden und zitiert die anwendbaren Bedingungen\n\nDie Anzeige „KI-Pipeline“ neben dem Falltitel zeigt, wie der Fall gelesen wurde: grün OK, orange Prüfung nötig, rot Problem. Ein Klick zeigt Engines, Modell und Budget."
           },
           {
-            "title": "4. Betrugs- und Cat-Nat-Analyse",
-            "detail": "Klicken Sie in der Fallbewertung auf die Kachel „Betrugsrisiko“, dann auf „Betrugsanalyse starten“ (oder „Vollständigen Bericht öffnen“). Sie nutzt die dedizierte Microsoft-Web-IQ-MCP-Verbindung:\n• Prüft das Cat-Nat-Dekret für Gemeinde + Datum\n• Gleicht die Schadenmeldung mit öffentlichen Quellen ab\n• Kachel Deckung: „Cat-Nat bestätigt“ oder „nicht bestätigt“\n\n„Zu beachten“ listet danach jedes Signal einmal auf, das kritischste zuerst; „Belege“ öffnet den Nachweis.",
-            "tip": "Die Web-Analyse dauert 30–60 s. Die Quellen sind anklickbar."
+            "title": "4. Wetter-, Betrugs- und Cat-Nat-Analyse",
+            "detail": "In Übersicht mit Wetter prüfen die Ansicht Wetter und Karte öffnen. Maximale Böe, Gesamtniederschlag und Überschneidung des Schadendatums mit dem Zeitfenster prüfen. Die einzige obere Aktion erstellt oder aktualisiert die Aussichten. Bei gleichem Tag muss die Ereignisstunde bestätigt werden; Daten ausserhalb des Fensters nicht für dieses Datum verwenden. Stundenkurve, Zeitachse, Herkunft oder Fallaktionen bieten Details. Quellenprüfung und fachliche Prüfung bleiben vom indikativen Wetterkontext getrennt.\n\nBetrugsanalyse starten in Übersicht beginnt die Prüfung direkt. Vorhandene Berichte stehen unter Analyse und Fakten; eine Wiederholung ist eine eigene Aktion. Web IQ läuft mit der Betrugsanalyse und prüft öffentliche Quellen und gegebenenfalls französische Cat-Nat-Informationen. Jeder Hinweis erscheint nur einmal.",
+            "tip": "Aurora-Belege sind prognostisch und beratend; Web-IQ-Quellen bleiben anklickbare historische Belege."
           },
           {
             "title": "5. Fragen Sie IQ (RAG Chat)",
@@ -2824,37 +3166,37 @@
           },
           {
             "title": "6. Entscheidung der Sachbearbeitung",
-            "detail": "Die Fallbewertung zeigt die KI-Empfehlung und ihre Begründung. „Bestätigen“ öffnet die daraus vorausgefüllte Entscheidung; „Andere Entscheidung“ bietet Genehmigen / Unter Auflagen genehmigen / Zurückstellen / Ablehnen, mit Notizen.\nBeispiel: „Gedeckt nach Art. 3.2, 250 € Selbstbehalt angewendet.“"
+            "detail": "Die Fallbewertung zeigt KI-Empfehlung und Begründung. Entscheidung erfassen öffnet einen vorausgefüllten Entwurf; Andere Entscheidung bietet Genehmigen (grün), unter Auflagen genehmigen (gelb), Zurückstellen (grau) oder Ablehnen (rot). Prüfen Sie Belege, Bedingungen und Notizen vor der Bestätigung. Der Mensch entscheidet."
           }
         ]
       },
       "habitation-ch": {
-        "label": "Sinistres Habitation (CH)",
+        "label": "Sachschäden (CH)",
         "summary": "Schoggimanufaktur Eulachblick GmbH (fiktiv) — Hagelunwetter in Winterthur am 28.08.2026 — Laden, Atelier und Kühlraum beschädigt — CHF 1'697'400 geltend gemacht\nSchadenmeldung auf Deutsch + E-Mails auf Deutsch und Englisch + 6 KI-Fotos (MAI-Image-2.6) — 3 Prüfpunkte: Gebäude bei der GVZ, Kühlgut, Foto vor dem Unwetter",
         "emptyDemo": "Schweizer Demodateien",
         "steps": [
           {
-            "title": "1. „Sinistres Habitation“ auswählen",
+            "title": "1. „Sachschäden“ auswählen",
             "detail": "Dieselbe Persona wie für französische Hausratschäden: Die Rechtsordnung (Schweiz, CHF, deutschsprachige Quellen) wird aus den Dokumenten erkannt.",
-            "tip": "Beträge erscheinen in CHF und Web IQ durchsucht Schweizer Quellen (Region CH)."
+            "tip": "Realer Demo-Kartenanker: Steinberggasse 23, 8400 Winterthur. Firma, Betriebsräume und Schaden sind erfunden; die KI-Fotos zeigen weder das reale Gebäude noch dessen Nutzer. Street View zeigt den realen Ort, nicht den Schaden."
           },
           {
             "title": "2. Den Schweizer Schadenfall hochladen",
-            "detail": "• schadenmeldung-geschaeftsversicherung.pdf (Schadenmeldung auf Deutsch)\n• email-01-schadenmeldung-de.eml oder .pdf (Erstmeldung, Deutsch)\n• email-02-loss-estimate-en.eml oder .pdf (konsolidierte Schätzung, Englisch)\n• 6 Fotos IMG_2026…jpg",
+            "detail": "Empfohlen: schadenmeldung-geschaeftsversicherung.pdf, email-01-schadenmeldung-de.pdf, email-02-loss-estimate-en.pdf und die 6 Fotos IMG_2026…jpg (9 Dateien). Die .eml-Dateien sind alternative Originalpakete mit Anhängen; nicht zusätzlich zu denselben PDFs und Fotos hochladen.",
             "tip": "Die Dateien liegen in assets/demo-prevaiq/property-claims/swiss-chocolate-storm/; manifest.json dokumentiert die synthetischen Daten."
           },
           {
             "title": "3. KI-Verarbeitung verfolgen (2–3 Min.)",
-            "detail": "Deutsche und englische Dokumente werden unverändert gelesen; die Analyse erscheint in der Sprache der Oberfläche und wendet die Schweizer Bedingungen an (AVB KMU-Geschäftsversicherung 2026)."
+            "detail": "Deutsche und englische Dokumente werden unverändert gelesen; die Analyse erscheint in der Sprache der Oberfläche und wendet die Schweizer Bedingungen an (AVB KMU-Geschäftsversicherung 2026). Unter Belege die AVB KMU-Geschäftsversicherung als PDF öffnen; französische Hausrat- und Krankenbedingungen werden nicht angeboten. Beträge und Gutachtenschwelle bleiben in CHF."
           },
           {
             "title": "4. Betrugsanalyse, Web IQ und Herkunft",
-            "detail": "Betrugsanalyse starten:\n• Web IQ sucht auf Deutsch, Region CH („Unwetter Winterthur 28. August 2026 Hagel Sturm“), ohne Cat-Nat-Abfrage\n• Erwartete Punkte: Gebäude auch der GVZ gemeldet, Kühlgut ohne Zusatzdeckung, Foto vom 26.08. (vor dem Unwetter)\n• Jedes Foto zeigt sein Content-Credentials-Badge (C2PA), nur zur Information",
-            "tip": "Die Fotos sind KI-generierte Demobilder; ihre JPEG-Kopien enthalten keine C2PA-Daten."
+            "detail": "In Übersicht mit Wetter prüfen die Ansicht Wetter und Karte öffnen. Maximale Böe, Gesamtniederschlag und Überschneidung des Schadendatums mit dem Zeitfenster prüfen. Die einzige obere Aktion erstellt oder aktualisiert die Aussichten. Bei gleichem Tag muss die Ereignisstunde bestätigt werden; Daten ausserhalb des Fensters nicht für dieses Datum verwenden. Stundenkurve, Zeitachse, Herkunft oder Fallaktionen bieten Details. Quellenprüfung und fachliche Prüfung bleiben vom indikativen Wetterkontext getrennt.\n\nBetrugsanalyse starten:\n• Web IQ sucht auf Deutsch, Region CH („Unwetter Winterthur 28. August 2026 Hagel Sturm“), ohne Cat-Nat-Abfrage\n• Erwartete Punkte: Gebäude auch der GVZ gemeldet, Kühlgut ohne Zusatzdeckung, Foto vom 26.08. (vor dem Unwetter)\n• Jedes Foto zeigt sein Content-Credentials-Badge (C2PA), nur zur Information",
+            "tip": "Synthetische Bilder; JPEG-Kopien ohne C2PA-Daten. Markise vor dem Unwetter eingefahren; schräger windgetriebener Hagel, gebundene Risse im Sicherheitsglas, keine ausgestanzten Löcher. Hagel auf den exponierten Strassenflächen verteilt, nicht nur an einer Stelle. Lokale Wasserspuren an Rahmenanschlüssen, nicht durch geschlossene Scheiben. Schokolade in geschlossenen Vitrinen, Verpackungen und Küchengeräten mit Deckel geschützt. Der trockene Kühlraum zeigt 23,8 °C nach Stromrückkehr, keinen Verderbnachweis oder Gesamtverlust. Beträge vorläufig; technische Berichte, Inventar- und Temperaturprotokolle nicht beigefügt."
           },
           {
-            "title": "5. Ask IQ auf Deutsch",
-            "detail": "Auf DE umschalten und fragen:\n→ „Ist das Kühlgut versichert?“\n→ „Welcher Selbstbehalt gilt für Elementarschäden?“\n→ „Wer deckt den Gebäudeschaden im Kanton Zürich?“",
+            "title": "5. DE-CH auswählen und Ask IQ befragen",
+            "detail": "Das Untermenü DE öffnen und DE-CH (Deutsch, Schweiz) auswählen. Ask IQ antwortet auf Schweizer Hochdeutsch, nicht im Dialekt; Quellenzitate und Fallbeträge in CHF bleiben unabhängig von der Referenzwährung unverändert. Fragen:\n→ „Ist das Kühlgut versichert?“\n→ „Welcher Selbstbehalt gilt für Elementarschäden?“\n→ „Wer deckt den Gebäudeschaden im Kanton Zürich?“",
             "tip": "Die Antworten zitieren die Artikel der Schweizer AVB (CH-AVB-…)."
           },
           {
@@ -2863,28 +3205,64 @@
           }
         ]
       },
+      "habitation-ch-watch": {
+        "label": "Sachschäden (CH · Uhren)",
+        "summary": "Rheinkaliber Uhrenmanufaktur AG (fiktiv) — Sturm in Schaffhausen am 28.08.2026 — Haute-Horlogerie-Atelier, Reinraum und Maschinen beschädigt — CHF 14'968'600 geltend gemacht\nSchadenmeldung und Kostenvoranschlag auf Deutsch, E-Mails auf Deutsch und Englisch, 10 KI-Fotos (MAI-Image-2.6). Ein konsistenter Grossschaden ohne eingebaute Betrugs- oder Deckungsanomalie.",
+        "emptyDemo": "Schweizer Uhrenschaden",
+        "steps": [
+          {
+            "title": "1. „Sachschäden“ auswählen",
+            "detail": "Die Persona für Sachschäden verwenden. Die Dokumente nennen die Schweiz, Schaffhausen und CHF; es geht um Geschäftsinventar und Betriebsunterbruch, nicht um einen französischen Cat-Nat-Fall.",
+            "tip": "Realer Demo-Kartenanker: Mühlentalstrasse 185, 8200 Schaffhausen. Firma, Betriebsräume und Schaden sind erfunden; die KI-Fotos zeigen weder das reale Gebäude noch dessen Nutzer. Street View zeigt den realen Ort, nicht den Schaden. Keine echte Uhrenmarke wird verwendet."
+          },
+          {
+            "title": "2. Den Schadenfall der Manufaktur hochladen",
+            "detail": "Empfohlene Auswahl: schadenmeldung-geschaeftsversicherung.pdf, kostenvoranschlag-schadenbehebung.pdf, email-01-schadenmeldung-de.pdf, email-02-loss-estimate-en.pdf und die 10 Fotos IMG_2026…jpg (14 Dateien). Die beiden .eml-Dateien sind alternative Original-E-Mail-Pakete mit eingebetteten Anhängen, keine zusätzlichen Dateien für diese Auswahl.",
+            "tip": "Dateien: assets/demo-prevaiq/property-claims/swiss-watch-storm/. manifest.json enthält Fotos, Beträge und das erwartete Ergebnis. Ein Werbekonzept einer Uhr am Handgelenk bleibt separat und darf nicht als Schadenbeleg hochgeladen werden."
+          },
+          {
+            "title": "3. Extraktion und Deckungsanalyse verfolgen",
+            "detail": "Die deutschen und englischen Dokumente anhand der Schweizer AVB KMU-Geschäftsversicherung 2026 prüfen. Uhrwerke und fertige Uhren werden zu Herstellungs-, nicht zu Verkaufskosten geltend gemacht. Die Versicherungssumme übersteigt den angegebenen Versicherungswert. Unter Belege die AVB KMU-Geschäftsversicherung statt französischer Bedingungen öffnen; Empfehlungsbeträge und Gutachtenschwelle verwenden CHF.",
+            "tip": "Die passende Police ist assets/pdf/prevaiq/prevaiq-ch-avb-kmu-geschaeftsversicherung-2026.pdf; vor dem Testen belegter Deckungsantworten indexieren."
+          },
+          {
+            "title": "4. Konsistenz, Web IQ und Herkunft prüfen",
+            "detail": "In Übersicht mit Wetter prüfen die Ansicht Wetter und Karte öffnen. Maximale Böe, Gesamtniederschlag und Überschneidung des Schadendatums mit dem Zeitfenster prüfen. Die einzige obere Aktion erstellt oder aktualisiert die Aussichten. Bei gleichem Tag muss die Ereignisstunde bestätigt werden; Daten ausserhalb des Fensters nicht für dieses Datum verwenden. Stundenkurve, Zeitachse, Herkunft oder Fallaktionen bieten Details. Quellenprüfung und fachliche Prüfung bleiben vom indikativen Wetterkontext getrennt.\n\nBetrugsanalyse starten und den Sturm anhand öffentlicher Schweizer Quellen für Schaffhausen am 28. August 2026 prüfen. Alle zehn Szenariozeiten liegen nach dem Sturm; spätere Fotos zeigen Schadenminderung, Inventur und Besichtigung. Gebäudeschäden und Notdach werden von der GVSH bearbeitet und sind nicht Teil dieser Forderung.",
+            "tip": "Erwartet: keine eingebaute Unstimmigkeit. Fotos zeigen Ausschnitte, nicht das vollständige Inventar oder innere Uhrenschäden. Inventurlisten, technische Berichte und Bewertungsbelege anfordern; sie sind nicht beigefügt. Die Bilder sind synthetisch; JPEG-Kopien enthalten keine C2PA-Nachweise. Der Nettobetrag bleibt eine sachverständig zu prüfende Schätzung."
+          },
+          {
+            "title": "5. Ask IQ zum Grossschaden befragen",
+            "detail": "Fragen:\n→ „Warum werden die Uhren zu Herstellungskosten bewertet?“\n→ „Liegt eine Unterversicherung vor?“\n→ „Wer deckt den Gebäudeschaden in Schaffhausen?“\n→ „Wie hoch ist der Nettoschaden nach dem Elementar-Selbstbehalt?“",
+            "tip": "Erwartete Rechnung: CHF 14'968'600 minus CHF 50'000 = CHF 14'918'600. Die zugehörigen AVB-Artikel zitieren lassen."
+          },
+          {
+            "title": "6. Entscheidung der Sachbearbeitung festhalten",
+            "detail": "Erwartete Demoentscheidung, vorbehaltlich der Prüfung durch den Sachverständigen: Inventar, Einrichtungen, Aufräumkosten und Betriebsunterbruch nach Schweizer AVB gedeckt; Gebäude nicht Bestandteil der Forderung und an GVSH verwiesen; Elementar-Selbstbehalt auf CHF 50'000 begrenzt; netto CHF 14'918'600. Ein hoher Betrag allein ist kein Betrugsindikator."
+          }
+        ]
+      },
       "auto": {
-        "label": "Sinistres Auto",
-        "summary": "Parkunfall — eingebeulte Tür — Gegenseitiges Klageformular + Schadensfoto\nDatei-Thread2 — 2 PDFs + 1 Foto",
+        "label": "Kfz-Schäden",
+        "summary": "Gemeldete Kollision — eingebeulte Tür — Kunden-E-Mail, Versichererantwort und Schadensfoto\nDemo parking-impact — 2 PDFs + 1 Foto; unterschriebener Unfallbericht und Fahrzeugdaten fehlen",
         "emptyDemo": "Vorinstallierter Kunde 360",
         "steps": [
           {
-            "title": "1. „Sinistres Auto“ auswählen",
-            "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Sinistres Auto“ (Autosymbol).",
+            "title": "1. „Kfz-Schäden“ auswählen",
+            "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Kfz-Schäden“ (Autosymbol).",
             "tip": "RAG durchsucht die indexierten Auto- und Fleet Auto-Policy-Begriffe."
           },
           {
             "title": "2. Dokumente hochladen",
-            "detail": "• thread2-01-client-accident-auto.pdf (Kundenerklärung)\n• thread2-02-prevaiq-reponse-auto.pdf (Antwort des Versicherers)\n• crash portière enfoncée.png (Schadensfoto)\n\nVerwenden Sie \"Neue Anwendung\" oder Drag & Drop der Dateien. Diese Persona akzeptiert auch Videos.",
+            "detail": "• thread2-01-client-accident-auto.pdf (Kundenerklärung)\n• thread2-02-prevaiq-reponse-auto.pdf (Antwort des Versicherers)\n• crash_portière_enfoncée.png (Schadensfoto)\n\nVerwenden Sie \"Neue Anwendung\" oder Drag & Drop der Dateien. Diese Persona akzeptiert auch Videos.",
             "tip": "Dateien in assets/demo-prevaiq/automotive-claims/parking-impact/."
           },
           {
             "title": "3. Multimodale KI-Verarbeitung",
-            "detail": "1 Extraktionsmaschine → extrahiert die Clientnachricht und Anhänge\n2 Multimodale Analyse → analysiert den Fahrzeugschaden Foto\n3 Dedizierte Autoansicht → Dokumente, Schätzung, Haftung und Betrugsindikatoren auf demselben Bildschirm"
+            "detail": "① Extraktion → liest die beiden E-Mail-PDFs\n② Multimodale Analyse → prüft das separat hochgeladene Schadensfoto\n③ Kfz-Ansicht → Dokumente, vorläufige Schätzung, Haftung und Betrugsindikatoren\n\nDie in den E-Mails erwähnten Anhänge sind nicht in den PDFs eingebettet. Die Anfrage zur Schulversicherung ist vom Kfz-Schaden getrennt."
           },
           {
             "title": "4. Ergebnisse und Haftung",
-            "detail": "• Haftungsanalyse → Fehlerverteilung\n• Reparaturschätzung → Beträge pro Artikel\n• IRSA-Konvention → Automatische Anwendung\n• Betrugsindikatoren → Erklärung vs. Fotokonsistenz"
+            "detail": "• Haftung → anhand des unterschriebenen Unfallberichts und der Umstände zu klären\n• Reparaturen → vorläufige fotospezifische Schätzung, sachverständig zu prüfen\n• IRSA → Anwendbarkeit prüfen; keine automatische Haftungsaufteilung ohne belegte Gegenpartei\n• Betrugsindikatoren → Meldung und Foto vergleichen; fehlende Belege beweisen keinen Betrug"
           },
           {
             "title": "5. Stellen Sie IQ - Auto-Fragen",
@@ -2892,23 +3270,23 @@
           },
           {
             "title": "6. Autoforderungsentscheidung",
-            "detail": "Genehmigen / Anpassen / Ablehnen.\nBeispiel: \"Gedeckt nach Auto-Bedingungen Art. 5.1, 150 € Selbstbehalt, Rückzahlung durch Dritte eingeleitet.\""
+            "detail": "Entscheidung offenlassen, bis unterschriebener Unfallbericht, Fahrzeugdaten, Police und Kostenvoranschlag geprüft sind. Aus dem Foto allein keinen Selbstbehalt, Policenartikel, Reparaturwürdigkeitsentscheid oder Regress erfinden."
           }
         ]
       },
       "sante": {
-        "label": "Souscription",
+        "label": "Risikoprüfung Leben & Gesundheit",
         "summary": "Antoine LEFEVRE, 48 yo, Chef — Complementary Health Equilibre Plus — Kontrollierte Hypertonie, Ex-Raucher, Vater Diabetiker — €127/mo",
         "emptyDemo": "Vorinstallierter Kunde 360",
         "steps": [
           {
-            "title": "1. Wählen Sie \"Life & Health Underwriting\"",
-            "detail": "Top-Persona-Selektor → \"Underwriting\" -Gruppe → \"Life & Health Underwriting\" (Zwischenablage / Listenzeilensymbol).",
+            "title": "1. „Risikoprüfung Leben & Gesundheit“ auswählen",
+            "detail": "Oberer Persona-Selektor → Gruppe „Risikoprüfung“ → „Risikoprüfung Leben & Gesundheit“ (Klemmbrettsymbol).",
             "tip": "RAG sucht Underwriting-Policen + die indexierten Gesundheitsbedingungen."
           },
           {
             "title": "2. Zeichnungsdatei hochladen",
-            "detail": "• souscription-sante-lefevre.pdf (Client-E-Mail + Gesundheitsfragebogen)\n• Medizinische Anhänge im PDF aufgeführt: Bluthochdruck Rezept, Laborergebnisse, Krankenversicherungsbescheinigung, Bankdaten\n\nVerwenden Sie \"Neue Anwendung\" oder Drag & Drop PDF. Aktivieren Sie \"Großes Dokument\" nur für sehr lange Dateien.",
+            "detail": "Nur souscription-sante-lefevre.pdf hochladen: 3 Seiten mit Kundenanfrage, Gesundheitsfragebogen und Blutwerten (Seite 3).\n\nRezept, Ausweisdokument, Krankenversicherungsbescheinigung und Bankdaten werden erwähnt, sind aber nicht als separate Dateien beigefügt. Nicht als geprüfte Belege behandeln.\n\nVerwenden Sie \"Neue Anwendung\" oder Drag & Drop PDF. Aktivieren Sie \"Großes Dokument\" nur für sehr lange Dateien.",
             "tip": "PDF ist in assets/demo-prevaiq/health-underwriting/."
           },
           {
@@ -2931,13 +3309,13 @@
         ]
       },
       "sante-sinistre": {
-        "label": "Sinistres Santé",
+        "label": "Gesundheitsschäden",
         "summary": "Dringende zahnärztliche Anfrage - Beratung, Röntgen, Extraktion + Implantat - 2.800 € Schätzung / 1.900 € geschätzt aus der Tasche",
         "emptyDemo": "Vorinstallierter Kunde 360",
         "steps": [
           {
-            "title": "1. „Sinistres Santé“ auswählen",
-            "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Sinistres Santé“ (Stethoskopsymbol).",
+            "title": "1. „Gesundheitsschäden“ auswählen",
+            "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Gesundheitsschäden“ (Stethoskopsymbol).",
             "tip": "RAG durchsucht die indexierte ergänzende Gesundheitspolitik."
           },
           {
@@ -2964,13 +3342,13 @@
         ]
       },
       "hypothecaire": {
-        "label": "Souscription Hypothécaire",
+        "label": "Hypothekenprüfung",
         "summary": "Erstkäuferdatei — Kreditantrag + Kaufvertrag + Steuerbescheid\nDatei app-mtg-004",
         "emptyDemo": "Vorinstallierter Kunde 360",
         "steps": [
           {
-            "title": "1. „Souscription Hypothécaire“ auswählen",
-            "detail": "Oberer Persona-Selektor → Gruppe „Souscription“ → „Souscription Hypothécaire“ (Haussymbol).",
+            "title": "1. „Hypothekenprüfung“ auswählen",
+            "detail": "Oberer Persona-Selektor → Gruppe „Risikoprüfung“ → „Hypothekenprüfung“ (Haussymbol).",
             "tip": "Dedizierte Schnittstelle mit integriertem Hypotheken-Chat."
           },
           {
@@ -3064,6 +3442,9 @@
     "genericError": "Fehler"
   },
   "communicationGenerator": {
+    "draftBody": "Bearbeitbarer Nachrichtenentwurf",
+    "templateFallback": "Die KI-Erstellung ist fehlgeschlagen. Stattdessen wird eine Standardvorlage angeboten. Prüfen und bearbeiten Sie diese vor der Verwendung.",
+    "copyError": "Der Entwurf konnte nicht kopiert werden. Markieren und kopieren Sie den Text manuell.",
     "defaultClient": "Kunde",
     "types": {
       "email": "E-Mail",
@@ -3073,23 +3454,23 @@
     "toneLabel": "Ton",
     "tones": {
       "empathetic": {
-        "label": "Empathie",
+        "label": "Einfühlsam",
         "description": "Warm, aufmerksam und beruhigend"
       },
       "standard": {
         "label": "Standard",
-        "description": "Professionelle und Pflege"
+        "description": "Professionell und zugewandt"
       },
       "formal": {
         "label": "Formell",
-        "description": "Amtliche und rechtlich genaue"
+        "description": "Offiziell und rechtlich präzise"
       }
     },
-    "generating": "Generieren mit AI...",
-    "generate": "{type}erzeugen",
-    "generated": "{type}erzeugt",
-    "subject": "Thema",
-    "regenerate": "Regenerat",
+    "generating": "Entwurf wird mit KI erstellt…",
+    "generate": "{type} vorbereiten",
+    "generated": "{type}-Entwurf",
+    "subject": "Betreff",
+    "regenerate": "Neu erstellen",
     "templates": {
       "approved": {
         "email": {
@@ -3194,6 +3575,13 @@
     "reviewServiceWithStatus": "Prüfen: {service} ({status})"
   },
   "caseCockpit": {
+    "workspace": {
+      "analysisSections": "Zu einem Analyseabschnitt wechseln",
+      "refreshError": "Der aktualisierte Vorgang konnte nicht geladen werden. Aktualisieren Sie vor einer Entscheidung.",
+      "viewSources": "Quellen anzeigen",
+      "aiEstimate": "KI-Einschätzung — mit dem Kunden bestätigen",
+      "prepareReply": "Antwort vorbereiten"
+    },
     "dismiss": "Schließen",
     "severity": {
       "critical": "Kritisch",
@@ -3251,7 +3639,7 @@
       "label": "Fallbewertung",
       "recommendation": "KI-Empfehlung",
       "why": "Warum?",
-      "validate": "Bestätigen",
+      "validate": "Entscheidung erfassen",
       "otherDecision": "Andere Entscheidung",
       "pending": "Noch keine Empfehlung: Starten Sie zuerst die KI-Analyse.",
       "analysisRunning": "KI-Analyse läuft…",
@@ -3278,10 +3666,10 @@
       "customer": "Kunde",
       "customerUnknown": "Noch nicht bewertet",
       "customerLevels": {
-        "calm": "Ruhig",
-        "moderate": "Mäßig",
-        "stressed": "Angespannt",
-        "critical": "Kritisch"
+        "calm": "Standardbetreuung",
+        "moderate": "Aufmerksame Betreuung",
+        "stressed": "Verstärkte Betreuung",
+        "critical": "Vorrangige Betreuung"
       },
       "score": "Wert {score}"
     },
@@ -3349,6 +3737,213 @@
       "notLinked": "Nicht verknüpft",
       "link": "Verknüpfen"
     },
+    "location": {
+      "title": "Schadenort",
+      "loading": "Adresse wird lokalisiert…",
+      "basemap": "Kartenhintergrund",
+      "satellite": "Satellit",
+      "plan": "Karte",
+      "openMap": "Ort in Google Maps öffnen",
+      "insured": "Adresse der versicherten Person: Die Meldung nennt keinen Schadenort.",
+      "approximateStreet": "Hausnummer nicht gefunden: Die Karte zeigt die Straße, {place}.",
+      "approximateTown": "Straße nicht gefunden: Die Karte zeigt den Ort, {place}.",
+      "notFound": "Diese Adresse wurde auf der Karte nicht gefunden.",
+      "unavailable": "Die Karte ist derzeit nicht verfügbar. Bitte später erneut versuchen.",
+      "noAddress": "Keine Adresse in diesem Fall.",
+      "googleMaps": "Google Maps",
+      "streetView": "Street View",
+      "directions": "Route",
+      "geocoding": "Position aus OpenStreetMap (Nominatim)."
+    },
+    "aurora": {
+      "title": "Wetterrisiko-Ausblick",
+      "summary": {
+        "title": "Gespeicherte Aurora-Wetterdaten",
+        "open": "Wetter öffnen",
+        "none": "Keine gespeicherten Wetterdaten. Es wurde keine Berechnung gestartet.",
+        "saved": "Gespeicherte Modelldaten",
+        "historical_simulation": "Historische Simulation · kein aktuelles Wetter",
+        "model_forecast": "Modellprognose · nur im angegebenen Zeitfenster gültig",
+        "window": "{count} zurückgegebene Modellpunkte · {start} bis {end}",
+        "boundary": "Diese Kennzahlen gelten nur für das zurückgegebene Zeitfenster. Sie belegen weder beobachtetes Wetter noch sagen sie ein fernes Datum voraus.",
+        "risk": "Wetterhinweis des Modells: {severity}",
+        "review": "Prüfung vorbereiten",
+        "reviewScope": "Gemeldeten Schadenzeitpunkt mit diesem Fenster vergleichen. Relevante Belege sammeln und Abweichungen menschlich prüfen lassen.",
+        "customer": "Kundenkontakt vorbereiten",
+        "customerScope": "Schadenzeit bestätigen und datierte Fotos sichern. Präventionshinweise erfordern aktuelles, geprüftes Wetter und amtliche Warnungen.",
+        "inferenceUnavailable": "Neue Berechnungen sind nicht verfügbar; gespeicherte Ergebnisse bleiben lesbar.",
+        "demo_simulation": "Gespeicherte Wetteraussichten"
+      },
+      "workspace": {
+        "title": "Wetter, Schadenort und öffentliche Quellen",
+        "aurora": "Aurora-Daten",
+        "location": "Schadenort",
+        "web": "Web-IQ-Quellen"
+      },
+      "details": {
+        "title": "Aurora-Datenansichten",
+        "chart": "Stundendiagramm",
+        "timeline": "Schadenzeitpunkt",
+        "trace": "Herkunft",
+        "actions": "Fallmaßnahmen"
+      },
+      "unavailable": "Vorhersage nicht verfügbar",
+      "blobAccessDenied": "Ein Zugriff auf den Blob-Kanal wurde verweigert (403). Die Diagnose läuft: Die verantwortliche Komponente und Regel sind noch nicht ermittelt. Die Berechnung bleibt deaktiviert.",
+      "loadingStatus": "Aurora-Verfügbarkeit wird geprüft…",
+      "disabled": "Aurora ist nicht verfügbar. Es kann keine neue Vorhersage berechnet werden. Vorhandene Ergebnisse bleiben historische Hinweise.",
+      "locationRequired": "Für eine Vorhersage ist ein bestätigter Schadenort erforderlich.",
+      "description": "Aurora 1.5 liefert unverbindliche Modelldaten für die angezeigten Zeitpunkte. Vergangene Anfangsbedingungen ergeben eine historische Simulation, kein Live-Wetter und keinen beobachteten Nachweis. Fachliche Prüfung bleibt erforderlich; die Ergebnisse entscheiden nicht über Deckung oder Zahlung.",
+      "run": "Aurora-Prognose starten",
+      "running": "Prognose läuft…",
+      "refresh": "Aktualisieren",
+      "reviewRequired": "Prognose empfangen · menschliche Prüfung erforderlich",
+      "result": "{model}-Simulation über einen Modellhorizont von {hours} Stunden.",
+      "notConfigured": "Aurora ist aktiviert, aber Endpunkt, Anfangsbedingungen oder Blob-Kanal müssen noch durch einen Administrator konfiguriert werden.",
+      "statusError": "Die Verfügbarkeit von Aurora konnte nicht geprüft werden.",
+      "loadError": "Die gespeicherte Aurora-Prognose konnte nicht geladen werden.",
+      "maxGust": "Modellierte maximale Böe",
+      "precipitation": "Modellierter Gesamtniederschlag",
+      "hazardWindow": "Mögliches Gefahrenfenster: {start} bis {end}.",
+      "resolving": {
+        "title": "Wetterbelege werden aufgelöst",
+        "lead": "Aurora verarbeitet einen begrenzten Horizont von {hours} Stunden. Angezeigt werden nur tatsächlich zurückgegebene Modellpunkte.",
+        "steps": {
+          "location": "Schadenort wird aufgelöst",
+          "conditions": "Anfangsbedingungen werden validiert",
+          "forecast": "Deterministische Prognose wird ausgeführt",
+          "alignment": "Schaden und Gefahrenfenster werden abgeglichen"
+        },
+        "bounded": "Die Anfrage endet beim konfigurierten Zeitlimit; bei einem Fehler werden keine synthetischen Wetterdaten angezeigt."
+      },
+      "timeline": {
+        "title": "Schadenzeitpunkt und Modellfenster",
+        "lead": "Erkunden Sie die zurückgegebenen Modellpunkte im möglichen Gefahrenfenster manuell; dies bestätigt keinen Sturm.",
+        "playing": "Wiedergabe",
+        "replay": "Erneut abspielen",
+        "pointCount": "{count, plural, one {# Modellpunkt} other {# Modellpunkte}}",
+        "phases": {
+          "before": {
+            "title": "Vor der modellierten Gefahr",
+            "empty": "Kein früherer Punkt zurückgegeben"
+          },
+          "during": {
+            "title": "Modelliertes Gefahrenfenster",
+            "empty": "Kein Gefahrenpunkt zurückgegeben"
+          },
+          "after": {
+            "title": "Nachfolgender Horizont",
+            "empty": "Kein späterer Punkt zurückgegeben"
+          }
+        },
+        "claimMarker": "Gemeldetes Schadendatum",
+        "claimAligned": "Das gemeldete Schadendatum {date} liegt innerhalb dieses Modellfensters.",
+        "claimDayOverlap": "Der gemeldete Tag {date} überschneidet sich mit dem Modellfenster. Ohne Schadenzeit sind Zeitpunkt und Wetter nicht bestätigt.",
+        "claimInvalid": "Das gemeldete Datum lässt sich nicht zuverlässig mit dem Modellfenster vergleichen.",
+        "claimOutside": "Das gemeldete Schadendatum {date} liegt außerhalb dieses Prognosefensters; historische Beobachtungen oder eine Rückschauanalyse sind weiterhin erforderlich.",
+        "gust": "Böe {value, number} m/s",
+        "rain": "Regen {value, number} mm",
+        "temperature": "{value, number} °C",
+        "advisory": "Prognosebeleg, kein beobachtetes Wetterzertifikat. Die Sachbearbeitung muss den Vorfall anhand datierter Unterlagen und freigegebener historischer Quellen prüfen."
+      },
+      "recommendedActions": "Empfohlene Fallmaßnahmen",
+      "customerCall": "Leitfaden für das Kundengespräch",
+      "chart": {
+        "title": "Stündliche Modellevidenz",
+        "hourly": "Punkt überfahren, um Zeitpunkt und Wert anzuzeigen",
+        "ariaLabel": "Stündliches Aurora-Prognosediagramm für Windböen, Niederschlag und Temperatur",
+        "gust": "Böe",
+        "rain": "Regen",
+        "temperature": "Temp.",
+        "metersPerSecondShort": "m/s",
+        "millimetersShort": "mm",
+        "celsiusShort": "°C",
+        "empty": "Keine stündliche Modellevidenz verfügbar."
+      },
+      "evidence": {
+        "title": "Evidenznachweis",
+        "location": "Prognosepunkt",
+        "generated": "Angefordert",
+        "initialConditions": "Anfangsbedingungen",
+        "source": "Eingabequelle"
+      },
+      "severity": {
+        "low": "Geringes Wettersignal",
+        "moderate": "Moderates Wettersignal",
+        "high": "Hohes Wettersignal · vorrangige Prüfung",
+        "critical": "Kritisches Wettersignal · dringende Prüfung"
+      },
+      "actions": {
+        "contact_customer": "Kunden proaktiv kontaktieren.",
+        "confirm_safety": "Vor der Schadenbesprechung die Sicherheit der Personen bestätigen.",
+        "preserve_evidence": "Datierte Fotos und wetterbezogene Nachweise sichern.",
+        "expedite_adjuster": "Triage und Vor-Ort-Begutachtung priorisieren.",
+        "review_policy_terms": "Sturm-, Wasser-, Schadenminderungs- und Ausschlussklauseln prüfen.",
+        "monitor_conditions": "Bedingungen beobachten und den Fall bei Prognoseänderungen aktualisieren.",
+        "verify_claim_evidence": "Zeitpunkt des gemeldeten Schadens anhand der Fallbelege prüfen."
+      },
+      "talkingPoints": {
+        "safety_first": "Personensicherheit hat Vorrang; exponierte oder instabile Bereiche meiden.",
+        "confirm_damage_timing": "Beginn und Entwicklung des Schadens bestätigen.",
+        "emergency_mitigation": "Sichere Sofortmaßnahmen gegen weitere Schäden ergreifen.",
+        "photos_before_repairs": "Vor nicht dringenden Reparaturen datierte Fotos aufnehmen.",
+        "keep_receipts": "Belege für Not- und Schadenminderungsmaßnahmen aufbewahren."
+      },
+      "metersPerSecond": "{value, number} m/s",
+      "millimeters": "{value, number} mm",
+      "notAvailable": "Nicht verfügbar",
+      "provenance": "Quelle: {provider} · erstellt am {time}.",
+      "error": "Aurora ist in dieser Umgebung nicht verfügbar oder konfiguriert.",
+      "claimMetrics": {
+        "details": "Kurve, Zeitachse und Quellen öffnen",
+        "generate": "Wetter prüfen",
+        "refresh": "Aktualisieren",
+        "running": "In Arbeit…",
+        "open": "Wetter prüfen",
+        "kilometersPerHour": "{value} km/h",
+        "gustHelp": "Dach- und Fassadenbelege prüfen",
+        "rainHelp": "Wassereintritt und Zeitpunkt prüfen",
+        "dateLabel": "Gemeldetes Schadendatum",
+        "boundary": "Nur indikativer Kontext · kein Nachweis für Ursache, Deckung oder beobachtetes Wetter.",
+        "scope": {
+          "missing_date": "Datum erforderlich",
+          "invalid_date": "Datum prüfen",
+          "unavailable": "Zeitfenster nicht verfügbar",
+          "same_day": "Gleicher Tag · Uhrzeit prüfen",
+          "within_window": "Zeit im Fenster",
+          "outside_window": "Ausserhalb des Fensters"
+        },
+        "scopeHelp": {
+          "missing_date": "Schadendatum vor dem Vergleich ergänzen.",
+          "invalid_date": "Gültiges Datum oder Uhrzeit mit Zeitzone verwenden.",
+          "unavailable": "Kein validiertes Stundenfenster zum Vergleich.",
+          "same_day": "Eine Tagesüberschneidung bestätigt nicht die Schadenzeit.",
+          "within_window": "Datierte Fotos und Schadenmeldung vergleichen.",
+          "outside_window": "Diese Daten nicht für dieses Schadendatum verwenden."
+        }
+      },
+      "scenario": {
+        "run": "Wetteraussichten erstellen",
+        "running": "Wetteraussichten werden vorbereitet…",
+        "refresh": "Wetteraussichten aktualisieren",
+        "location": "Referenzort",
+        "description": "Wetteraussichten für die angezeigten Daten und den Ort. Nur indikativer Kontext, kein beobachteter Wetterbeleg; fachliche Prüfung bleibt erforderlich.",
+        "result": "Wetteraussichten über {hours} Stunden.",
+        "maxGust": "Maximale Böe",
+        "precipitation": "Gesamtniederschlag",
+        "window": "{count} Stundenpunkte · {start} bis {end}",
+        "reviewRequired": "Gespeicherte Aussichten · fachliche Prüfung erforderlich",
+        "chartTitle": "Stündliche Wetteraussichten",
+        "chartLabel": "Stündliche Wetteraussichten für Böen, Niederschlag und Temperatur",
+        "timelineTitle": "Wetterzeitachse",
+        "timelineLead": "Nur zeitlicher Kontext; bestätigt weder Schadenzeit noch beobachteten Sturm.",
+        "pointCount": "{count} Stundenpunkte",
+        "timelineBoundary": "Indikativer Kontext für das angezeigte Zeitfenster, keine Wetterbeobachtung oder Kausalitätsnachweis.",
+        "startsAt": "Referenzzeit",
+        "source": "Gespeichertes Wetterszenario",
+        "risk": "Wetterhinweis: {severity}",
+        "provider": "Wetterszenario"
+      }
+    },
     "drawer": {
       "label": "Falldetails",
       "close": "Details schließen",
@@ -3367,11 +3962,13 @@
     "decision": {
       "title": "Entscheidung erfassen",
       "prefilled": "Aus der KI-Empfehlung vorausgefüllt. Prüfen Sie sie vor dem Bestätigen.",
+      "confirm": "Bestätigen: {decision}",
       "conditions": "Bedingungen",
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert…"
     },
     "fraudTab": {
+      "rerun": "Analyse erneut starten",
       "none": "Noch keine Betrugsanalyse.",
       "run": "Betrugsanalyse starten",
       "openReport": "Vollständigen Bericht öffnen",
@@ -3382,6 +3979,10 @@
       "mismatch": "Nicht übereinstimmend"
     },
     "webTab": {
+      "integratedCheck": "Web IQ wird derzeit mit der Betrugsanalyse ausgeführt. Diese Aktion startet beide Prüfungen.",
+      "runWithFraud": "Mit Betrugsanalyse prüfen",
+      "running": "Prüfung läuft…",
+      "error": "Die Web-IQ-Prüfung ist fehlgeschlagen. Eine Bestätigung des Ereignisses ist nicht möglich.",
       "none": "Noch keine Web-IQ-Prüfung. Sie läuft mit der Betrugsanalyse.",
       "verdict": {
         "confirmed": "Ereignis durch öffentliche Quellen bestätigt",
@@ -3395,18 +3996,89 @@
       "sources": "{count, plural, one {# Quelle} other {# Quellen}}"
     },
     "coverTab": {
+      "verdictLabel": "KI-Deckungsentscheid",
+      "tone": {
+        "covered": "Gedeckt",
+        "partial": "Teilweise gedeckt",
+        "review": "Zu prüfen",
+        "excluded": "Ausgeschlossen",
+        "notConcerned": "Nicht betroffen",
+        "unknown": "Nicht bestimmt"
+      },
+      "headline": "{recommended} empfohlen · {claimed} geltend gemacht",
+      "headlineNoClaim": "{recommended} empfohlen",
+      "coveredHighlight": "Gedeckt: {text}",
+      "notCoveredHighlight": "Nicht gedeckt: {text}",
+      "event": "Ereignis: {cause}",
+      "eventCovered": "Gedecktes Ereignis: {cause}",
+      "eventNotCovered": "Nicht gedecktes Ereignis: {cause}",
       "amounts": "Beträge",
+      "breakdownLabel": "Aufteilung des geltend gemachten Betrags",
+      "share": "({percent} %)",
       "claimed": "Gefordert",
-      "aiEstimate": "KI-Schätzung",
-      "delta": "+{percent} %",
+      "eligible": "Anerkannter Schaden",
+      "notRetained": "Nicht anerkannt",
       "deductible": "Selbstbehalt",
-      "checks": "Deckungsprüfungen",
+      "recommended": "Empfohlene Entschädigung",
+      "deductibleMismatch": "Deckungsprüfung ({coverage}) und Regulierung ({settlement}) wenden unterschiedliche Selbstbehalte an. Prüfen Sie die Police vor dem Entscheid.",
+      "items": "Schadenpositionen ({count})",
       "guarantees": "Betroffene Deckungen",
+      "notInvolved": "Nicht betroffen: {perils}",
+      "exclusions": "Ausschlüsse und Prüfpunkte",
+      "rules": "Angewandte Regeln",
+      "rule": {
+        "deductible": "Selbstbehalt",
+        "catNat": "Cat-Nat-Regime",
+        "irsi": "IRSI-Konvention",
+        "expertise": "Expertise",
+        "recourse": "Regress"
+      },
+      "ruleValue": {
+        "applies": "Anwendbar",
+        "notApplicable": "Nicht anwendbar",
+        "required": "Erforderlich",
+        "notRequired": "Nicht erforderlich",
+        "possible": "Möglich",
+        "notPossible": "Nicht möglich",
+        "unknown": "Nicht angegeben"
+      },
+      "recourseAgainst": "Gegen: {targets}",
+      "checks": "Deckungsprüfungen",
+      "basis": "Berechnungsgrundlage",
+      "conditions": "Bedingungen und Vorbehalte",
+      "articles": "Policenartikel ({count})",
+      "citation": {
+        "wording": "Wortlaut der Police",
+        "condition": "Erfüllte Bedingung:",
+        "effect": "Wirkung:"
+      },
+      "fullAnalysis": "Vollständige KI-Analyse",
       "aiCoverage": "KI-Deckungsbewertung",
-      "noCoverage": "Noch keine Deckungsbewertung."
+      "noCoverage": "Noch keine Deckungsbewertung.",
+      "perils": {
+        "water": "Wasserschaden",
+        "storm": "Sturm",
+        "hail": "Hagel",
+        "natural": "Elementarschäden",
+        "catNat": "Naturkatastrophe (Cat-Nat)",
+        "fire": "Feuer",
+        "liability": "Haftpflicht",
+        "theft": "Diebstahl und Vandalismus",
+        "glass": "Glasbruch",
+        "electrical": "Elektroschäden"
+      }
     },
     "customerTab": {
-      "sentiment": "Kundenstimmung",
+      "sentiment": "Kundenbetreuung",
+      "estimateNotice": "KI- oder kontextbasierte Einschätzung, keine bestätigte Aussage zur Stimmung. Klären Sie den Bedarf direkt; die Schadenhöhe allein belegt keine Belastung.",
+      "reviewDraft": "Erstellen und bearbeiten Sie einen Entwurf. Es wird nichts automatisch gesendet. Prüfen Sie Fakten und die erfasste Entscheidung.",
+      "callGuide": "Gesprächsleitfaden öffnen",
+      "linkProfile": "Kundenprofil zuordnen",
+      "call": {
+        "acknowledge": "Fragen Sie nach den Auswirkungen und gehen Sie auf geäußerte Sorgen ein, ohne Gefühle vorauszusetzen.",
+        "confirm": "Bestätigen Sie bekannte Fakten, dringenden Bedarf und fehlende Belege. Trennen Sie bestätigte Deckung von offenen Prüfpunkten.",
+        "nextStep": "Erklären Sie den nächsten Schritt und vereinbaren Sie eine Rückmeldung. Versprechen Sie keine unbestätigte Zahlung oder Frist."
+      },
       "client360": "Client 360",
       "openProfile": "Client-360-Profil öffnen",
       "message": "Nachricht an den Kunden"
@@ -3431,5 +4103,27 @@
       "overclaim": "Geforderter Betrag über der KI-Schätzung",
       "overclaimDetail": "{claimed} gefordert ggü. {recommended} geschätzt (+{percent} %)"
     }
+  },
+  "auroraDemo": {
+    "scenarioScopeHelp": "Das gewählte Szenario gilt für neue Aussichten aller Fälle. Vor dem Aktualisieren das passende Fallszenario wählen; gespeicherte Ergebnisse behalten ihre ursprüngliche Herkunft.",
+    "shortNotice": "Synthetische Ergebnisse ohne Modell; Admin-Validierung erforderlich.",
+    "saveMode": "Modus speichern und validieren",
+    "title": "Demo-Simulation",
+    "notice": "Synthetisches Wetterszenario, keine Aurora-Inferenz oder Wetterbeobachtung. Diese Werte belegen weder Schaden, Deckung noch Betrug. Die menschliche Prüfung bleibt erforderlich.",
+    "confirm": "Ich genehmige die Nutzung synthetischer Demo-Ergebnisse",
+    "scenario": "Synthetisches Wetterszenario",
+    "saveHelp": "Szenario wählen, dann Modus speichern und validieren. Der Server prüft den lokalen Demo-Vertrag, nicht die Azure-Verbindung. Zum echten Modell zurückkehren: Option deaktivieren und speichern.",
+    "validated": "Demo von {admin} am {at} validiert",
+    "liveConfigured": "Die Konfiguration des echten Modells ist bereit; dies belegt keine erfolgreiche Inferenz.",
+    "liveNotConfigured": "Das echte Modell ist deaktiviert, abgelaufen oder nicht konfiguriert. Die Demo-Prüfung ist unabhängig.",
+    "billing": "Die Simulation stoppt oder löscht keine bereitgestellte GPU. Die Abrechnung läuft bis zum Stoppen oder Löschen weiter.",
+    "scenarios": {
+      "swiss-chocolate-storm": "Schokoladenwerkstatt — Sturm in Winterthur, 28/08/2026",
+      "swiss-watch-storm": "Uhrenmanufaktur — Sturm in Schaffhausen, 28/08/2026",
+      "wine-cellar": "Weinkeller — Wassereintritt nach Sturm, 27/03/2026"
+    },
+    "presentation": "Demo- und Simulationshinweise erscheinen nur in der Administration. Kundenseiten verwenden neutrale Bezeichnungen für Wetteraussichten. Die synthetische Herkunft bleibt in gespeicherten Daten und im Agentenkontext erhalten.",
+    "guideTitle": "Administratoranleitung",
+    "guide": "Synthetische Ergebnisse genehmigen, das passende Szenario für Schokoladenwerkstatt, Uhrenmanufaktur oder Weinkeller wählen und die Simulation speichern und validieren. Unter Wetter und Karte kann der Kunde Wetteraussichten erstellen und Stundenkurve, Zeitachse, Herkunft und Prüfungsvorschläge erkunden. Modusdetails erscheinen nur hier in der Administration; gespeicherte Daten und Agentenkontext behalten die synthetische Herkunft. Echte Belege bleiben separat. Simulation deaktivieren und speichern, um zum echten Modell zurückzukehren. Echte Azure-Verbindung testen prüft die tatsächlichen Abhängigkeiten."
   }
 }

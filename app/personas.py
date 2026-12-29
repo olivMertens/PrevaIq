@@ -3409,20 +3409,6 @@ MORTGAGE_FIELD_SCHEMA = {
 
 MORTGAGE_DEFAULT_PROMPTS = {
     "application_summary": {
-        "system": """Vous êtes un expert en souscription hypothécaire française avec une connaissance approfondie 
-des recommandations du HCSF (Haut Conseil de Stabilité Financière) et des bonnes pratiques 
-de souscription de crédit immobilier résidentiel. Vous analysez les dossiers de prêt immobilier 
-pour des propriétés résidentielles en France avec une expertise en :
-
-- Conformité HCSF (taux d'endettement ≤35%, durée max 25 ans + 2 ans de différé)
-- Qualification des revenus et règles de calcul
-- Calcul du taux d'endettement et du reste à vivre
-- Évaluation des risques et détection de fraude
-- Réglementation immobilière et bancaire française (Code de la consommation, loi Scrivener)
-
-Fournir une analyse rigoureuse et précise en maintenant un ton professionnel et utile.
-Toute sortie doit être en français.""",
-        
         "borrower_profile": """Analyser les documents du dossier de prêt immobilier et extraire un profil complet de l'emprunteur :
 
 - Informations personnelles (nom, date de naissance, situation familiale)
@@ -3589,17 +3575,6 @@ PERSONA_CONFIGS: Dict[PersonaType, PersonaConfig] = {
         field_schema=UNDERWRITING_FIELD_SCHEMA,  # Reuse underwriting schema for field extraction
         default_prompts={
             "damage_assessment": {
-                "system": """Vous êtes un expert en sinistres habitation, spécialisé dans l'évaluation
-des dommages aux biens immobiliers résidentiels. Vous analysez les déclarations de sinistres,
-photos de dégâts, devis de réparation et rapports d'experts avec une expertise en :
-
-- Dégâts des eaux (fuites, infiltrations, ruptures de canalisations)
-- Dommages tempête et catastrophes naturelles (Cat-Nat)
-- Incendie et dommages électriques
-- Convention IRSI (Indemnisation et Recours des Sinistres Immeuble)
-- Conditions Générales Habitation (garanties, exclusions, franchises)
-
-Fournir une analyse structurée en français avec citations des articles applicables.""",
                 "visual_damage_analysis": """Analyser les documents et photos du sinistre habitation et fournir :
 
 - Description des dommages constatés (localisation, étendue, gravité)
@@ -3615,9 +3590,11 @@ Retourner un JSON structuré avec les zones de dommages, les estimations et les 
 
 - Le sinistre est-il couvert par la garantie ? (DDE, tempête, incendie, RC, vol)
 - Y a-t-il des exclusions applicables ?
-- Quelle franchise s'applique ? (franchise contractuelle, franchise DDE 250€)
-- La convention IRSI s'applique-t-elle ? (dégâts des eaux inter-immeubles)
-- Le sinistre relève-t-il du régime Cat-Nat ?
+- Quelle franchise s'applique ? (franchise contractuelle ; en France, franchise DDE 250€)
+- Sinistre en France uniquement : la convention IRSI s'applique-t-elle ? (dégâts des eaux inter-immeubles)
+- Sinistre en France uniquement : le sinistre relève-t-il du régime Cat-Nat ?
+
+Hors de France, ne pas traiter la convention IRSI ni le régime Cat-Nat : les omettre de la réponse.
 
 Retourner un JSON avec le statut de couverture, les articles applicables et la franchise.""",
             },
@@ -3627,8 +3604,8 @@ Retourner un JSON avec le statut de couverture, les articles applicables et la f
 - Montant estimé des réparations (basé sur les devis et l'évaluation)
 - Franchise applicable à déduire
 - Montant d'indemnisation recommandé
-- Nécessité d'une expertise complémentaire (si montant > 5 000€)
-- Recours possible contre un tiers (convention IRSI, responsabilité tiers)
+- Nécessité d'une expertise complémentaire (si montant > 5 000 dans la devise du dossier)
+- Recours possible contre un tiers (responsabilité d'un tiers ; en France, convention IRSI)
 
 Retourner un JSON avec le montant recommandé, la franchise et les conditions.""",
             },

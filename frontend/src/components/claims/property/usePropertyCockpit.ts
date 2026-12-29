@@ -3,7 +3,8 @@
 import { useMemo } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ApplicationDecision, FraudAnalysisResponse } from '@/lib/api';
-import { applicationCurrency, formatAmount } from '@/lib/currency';
+import { formatAmount } from '@/lib/currency';
+import { localizeClaimSubject } from '@/lib/applicationDisplay';
 import type { ApplicationMetadata } from '@/lib/types';
 import { mergeSignals } from '@/components/case/caseSignals';
 import { collectCaseUpdates, type CaseUpdateSource } from '@/components/case/caseUpdates';
@@ -52,14 +53,14 @@ export function usePropertyCockpit({ application, data, fraud, fraudStatus, anal
   const t = useTranslations('claims');
   const tc = useTranslations('caseCockpit');
   const tNext = useTranslations('nextAction');
+  const tSubject = useTranslations('claimSubjects');
   const locale = useLocale();
-  const { ef, llmOutputs, files, aiSummary, amountComparison, galleryItems, steps } = data;
+  const { currency, ef, llmOutputs, files, aiSummary, amountComparison, galleryItems, steps } = data;
 
   return useMemo(() => {
     const field = (...keys: string[]) => getFieldValue(ef, keys, '');
     const amountRaw = field('MontantEstime', 'TotalIncurred', 'MontantTotal');
     const amount = parseAmount(amountRaw);
-    const currency = applicationCurrency(application);
     const money = (value: number) => formatAmount(value, currency, locale, { maximumFractionDigits: 0 });
     const hasAmount = Number.isFinite(amount) && amount > 0;
     const overclaimPercent = amountComparison?.hasOverclaim ? Math.round(amountComparison.pctDelta) : undefined;
@@ -69,6 +70,8 @@ export function usePropertyCockpit({ application, data, fraud, fraudStatus, anal
         fraud,
         amount: hasAmount ? amount : 0,
         amountLabel: hasAmount ? money(amount) : amountRaw,
+        thresholdLabel: money(EXPERT_THRESHOLD),
+        country: application?.jurisdiction?.country,
         overclaim: amountComparison?.hasOverclaim
           ? { claimed: money(amountComparison.claimed), recommended: money(amountComparison.recommended), percent: Math.round(amountComparison.pctDelta) }
           : null,
@@ -94,7 +97,8 @@ export function usePropertyCockpit({ application, data, fraud, fraudStatus, anal
         siuRecommended: !!assessment?.siu_referral_recommended,
         inconsistentStatement: fraud?.declaration_verification?.overall_consistent === false,
         amount: hasAmount ? amount : 0,
-        amountLabel: hasAmount ? amount.toLocaleString(locale) : '0',
+        amountLabel: money(hasAmount ? amount : 0),
+        thresholdLabel: money(EXPERT_THRESHOLD),
       },
       tNext,
     );
@@ -145,7 +149,7 @@ export function usePropertyCockpit({ application, data, fraud, fraudStatus, anal
     const lossDate = field('DateSinistre');
     const contract = field('NumeroContrat', 'NumeroPolice');
     const identity = [
-      field('NatureSinistre', 'CauseOfLoss'),
+      localizeClaimSubject(field('NatureSinistre', 'CauseOfLoss'), tSubject),
       place ? municipality(place) : '',
       lossDate ? tc('verdict.lossDate', { date: lossDate }) : '',
       contract ? tc('verdict.contract', { number: contract }) : '',
@@ -197,5 +201,5 @@ export function usePropertyCockpit({ application, data, fraud, fraudStatus, anal
       settlement,
       amount: hasAmount ? amount : 0,
     };
-  }, [application, aiSummary, amountComparison, analyzing, checkedCount, ef, files, fraud, fraudStatus, galleryItems, llmOutputs, locale, steps, t, tc, tNext]);
+  }, [currency, application, aiSummary, amountComparison, analyzing, checkedCount, ef, files, fraud, fraudStatus, galleryItems, llmOutputs, locale, steps, t, tc, tNext, tSubject]);
 }

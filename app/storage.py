@@ -244,6 +244,44 @@ def load_file(root: str, app_id: str, filename: str) -> Optional[bytes]:
         return brand_file_path.read_bytes()
 
 
+def list_application_files(
+    root: str, app_id: Optional[str], prefix: str
+) -> List[Tuple[str, str, float]]:
+    """(app_id, filename, modified timestamp) of application files starting with prefix.
+
+    ``app_id=None`` scans every application of the current brand.
+    """
+    provider = _get_provider()
+    if provider:
+        return provider.list_files(app_id, prefix)
+
+    from app.storage_providers.local import list_local_files
+
+    applications_dir = get_storage_root(root) / "brands" / current_brand_key() / "applications"
+    return list_local_files(applications_dir, app_id, prefix)
+
+
+def delete_application_file(root: str, app_id: str, filename: str) -> bool:
+    """Delete one internal application file; False when it does not exist."""
+    provider = _get_provider()
+    if provider:
+        return provider.delete_file(app_id, filename)
+
+    file_path = (
+        get_storage_root(root)
+        / "brands"
+        / current_brand_key()
+        / "applications"
+        / app_id
+        / "files"
+        / filename
+    )
+    if not file_path.is_file():
+        return False
+    file_path.unlink()
+    return True
+
+
 # =============================================================================
 # Legacy Local Storage Helpers
 # =============================================================================
@@ -452,8 +490,8 @@ def canonical_analysis_payload(metadata: ApplicationMetadata) -> Dict[str, Any]:
 
 
 # Bump to rebuild every cached translation when the localization contract changes
-# (per-part source languages, translation prompt).
-_LOCALIZATION_CONTRACT_VERSION = 3
+# (per-part source languages, stray-language prose, translation prompt, analysis labels).
+_LOCALIZATION_CONTRACT_VERSION = 6
 
 
 def analysis_source_revision(metadata: ApplicationMetadata) -> str:
@@ -841,6 +879,22 @@ def load_application(root: str, app_id: str) -> Optional[ApplicationMetadata]:
         return None
     if metadata.id != resolved_id:
         metadata.id = resolved_id or metadata.id
+    # Repair legacy derived context in memory before localization, including direct Ask IQ reads.
+    if metadata.persona in {"automotive_claims", "life_health_claims", "underwriting"} and (
+        any(
+            isinstance(t, dict) and "CG Habitation" in str(t.get("task"))
+            for t in metadata.context_tasks or []
+        )
+        or any(
+            isinstance(label, dict)
+            and label.get("key") in {"rc_habitation", "sinistre_habitation", "convention_irsi"}
+            for label in metadata.context_labels or []
+        )
+    ):
+        from .processing import generate_context_labels, generate_context_tasks
+
+        metadata.context_labels = generate_context_labels(metadata)
+        metadata.context_tasks = generate_context_tasks(metadata)
     return metadata
 
 

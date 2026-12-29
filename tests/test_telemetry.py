@@ -12,6 +12,10 @@ import types
 from types import SimpleNamespace
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from opentelemetry import trace as trace_api
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -119,6 +123,28 @@ def test_configure_telemetry_logs_a_failed_configuration_and_stays_disabled(monk
     assert telemetry._initialized is False
 
 
+def test_requests_of_an_app_built_before_configuration_are_recorded(monkeypatch):
+    """api_server builds its app from the FastAPI class imported before configure_telemetry()."""
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(trace_api, "_TRACER_PROVIDER", provider)
+    monkeypatch.setattr(telemetry, "_initialized", True)
+    app = FastAPI()
+    app.get("/claims/{claim_id}")(lambda claim_id: {"id": claim_id})
+    telemetry.install_claim_correlation_middleware(app)
+
+    telemetry.instrument_fastapi_app(app)
+    try:
+        assert TestClient(app).get("/claims/CLM-42").status_code == 200
+    finally:
+        FastAPIInstrumentor.uninstrument_app(app)
+
+    requests = [span for span in exporter.get_finished_spans() if span.kind == SpanKind.SERVER]
+    assert [span.name for span in requests] == ["GET /claims/{claim_id}"]
+    assert requests[0].attributes["claim.id"] == "CLM-42"
+
+
 def test_setup_logging_honours_log_level(monkeypatch):
     logger = logging.getLogger("underwriting_assistant")
     saved_handlers, saved_level = list(logger.handlers), logger.level
@@ -157,6 +183,64 @@ def test_record_span_error_flags_a_handled_failure(spans):
     assert finished.kind is SpanKind.CLIENT
     assert finished.status.status_code is StatusCode.ERROR
     assert finished.attributes["error.type"] == "timeout"
+
+
+def test_aurora_failure_logs_and_spans_do_not_capture_sdk_credentials(monkeypatch, caplog, spans):
+    from app import aurora
+
+    def fail(*args, **kwargs):
+        raise aurora.AuroraServiceError("https://blob.example/input?sig=PRIVATE_TEST_TOKEN")
+
+    monkeypatch.setattr(aurora, "_submit_forecast", fail)
+    with caplog.at_level(logging.INFO, logger="underwriting_assistant"):
+        with pytest.raises(aurora.AuroraServiceError):
+            asyncio.run(
+                aurora.submit_forecast(
+                    latitude=46.2,
+                    longitude=6.1,
+                    horizon_hours=6,
+                    ensemble=False,
+                    application_id="weather-case",
+                    settings=aurora.AuroraSettings(),
+                )
+            )
+
+    [finished] = spans.get_finished_spans()
+    assert finished.name == "aurora.forecast"
+    assert finished.status.status_code is StatusCode.ERROR
+    assert finished.attributes["claim.id"] == "weather-case"
+    assert finished.attributes["aurora.horizon_hours"] == 6
+    assert finished.attributes["error.type"] == "AuroraServiceError"
+    assert not finished.events
+    assert "PRIVATE_TEST_TOKEN" not in str(finished.status)
+    assert "PRIVATE_TEST_TOKEN" not in caplog.text
+    assert "aurora.stage.failed stage=forecast" in caplog.text
+
+
+def test_aurora_stage_spans_follow_the_forecast_across_the_worker_thread(monkeypatch, spans):
+    from app import aurora
+
+    def complete(*args, **kwargs):
+        with aurora._aurora_stage("submission"):
+            return {"task_id": "task-test", "request_id": "request-test"}
+
+    monkeypatch.setattr(aurora, "_submit_forecast", complete)
+    asyncio.run(
+        aurora.submit_forecast(
+            latitude=46.2,
+            longitude=6.1,
+            horizon_hours=6,
+            ensemble=False,
+            application_id="weather-case",
+            settings=aurora.AuroraSettings(),
+        )
+    )
+    by_name = _by_name(spans)
+    root, child = by_name["aurora.forecast"], by_name["aurora.submission"]
+    assert child.parent.span_id == root.context.span_id
+    assert root.attributes["aurora.task_id"] == "task-test"
+    assert root.attributes["aurora.request_id"] == "request-test"
+    assert root.attributes["aurora.ensemble"] is False
 
 
 def test_spans_degrade_to_a_noop_without_a_tracer(monkeypatch):
@@ -288,7 +372,7 @@ def test_agent_chat_logs_completion_with_token_usage(monkeypatch, spans, caplog)
             usage = {"input_token_count": 10, "output_token_count": 5}
             return SimpleNamespace(text="Réponse", messages=[], usage_details=usage)
 
-    async def fake_analysis_agent(settings):
+    async def fake_analysis_agent(settings, **kwargs):
         return FakeAgent()
 
     monkeypatch.setattr(agents, "create_analysis_agent", fake_analysis_agent)
@@ -324,7 +408,7 @@ def test_agent_chat_failure_sets_the_error_code_on_the_span(monkeypatch, spans):
         async def run(self, message):
             raise RuntimeError("provider down")
 
-    async def fake_analysis_agent(settings):
+    async def fake_analysis_agent(settings, **kwargs):
         return BrokenAgent()
 
     monkeypatch.setattr(agents, "create_analysis_agent", fake_analysis_agent)

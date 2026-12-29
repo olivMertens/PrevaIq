@@ -4,8 +4,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import type { ApplicationMetadata, ContextTask } from '@/lib/types';
 import { getMediaUrl } from '@/lib/api';
+import { getCustomer360 } from '@/lib/customer360-api';
 import { brand, isWorkbenchSystem } from '@/lib/brand';
-import { applicationCurrency, formatAmount } from '@/lib/currency';
+import { formatAmount } from '@/lib/currency';
+import { useApplicationCurrency } from '@/lib/CurrencyProvider';
 import type { GalleryItem } from '../../GalleryLightbox';
 import type { StepItem } from '@/components/case/NextSteps';
 import {
@@ -16,13 +18,17 @@ import {
   getFieldValue,
   getFileTypeInfo,
   parseAmount,
+  propertyPolicyReferences,
+  type PropertyPolicyId,
 } from './propertyClaimHelpers';
+import { ANALYSIS_SEPARATOR } from './analysisMarkdown';
 
 /** Everything the property cockpit derives from the application (moved from the former overview). */
 export function usePropertyClaimData(application: ApplicationMetadata | null) {
   const t = useTranslations('claims');
   const locale = useLocale();
-  const currency = applicationCurrency(application);
+  const currency = useApplicationCurrency(application);
+  const country = application?.jurisdiction?.country;
   // Stable references: the Client 360 lookup effect and every derived memo depend on them.
   const ef = useMemo(() => application?.extracted_fields || {}, [application?.extracted_fields]);
   const llmOutputs = useMemo(
@@ -30,42 +36,28 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
     [application?.llm_outputs],
   );
   const files = useMemo(() => application?.files || [], [application?.files]);
+  const analysisLabels = application?.analysis_labels;
   const docMarkdown = String((application as unknown as Record<string, unknown>)?.document_markdown || '');
 
-  // Customer 360 cross-reference — by external_reference or auto-match by name
+  // Only the backend can establish an affiliation; a shared first name is not a link.
   const externalReference = application?.external_reference ?? null;
-  const [customerData, setCustomerData] = useState<Record<string, unknown> | null>(null);
-  const [autoMatchedId, setAutoMatchedId] = useState<string | null>(null);
-  const matchedCustomerId = externalReference || autoMatchedId;
+  const [customer, setCustomer] = useState<{reference: string; data: Record<string, unknown>} | null>(null);
+  const customerData = customer?.reference === externalReference ? customer.data : null;
   useEffect(() => {
-    if (externalReference) {
-      fetch(`/api/customers/${encodeURIComponent(externalReference)}`)
-        .then(r => r.ok ? r.json() : null)
-        .then(data => { if (data) setCustomerData(data); })
-        .catch(() => {});
-      return;
-    }
-    // Auto-match by insured name from extracted fields
-    const insuredName = getFieldValue(ef, ['NomAssure', 'AssuréNom', 'NomSouscripteur'], '');
-    if (!insuredName) return;
-    fetch('/api/customers')
-      .then(r => r.ok ? r.json() : [])
-      .then((customers: Array<{ id: string; name: string }>) => {
-        const nameParts = insuredName.toLowerCase().split(/\s+/);
-        const match = customers.find((c: { id: string; name: string }) => {
-          const cName = c.name?.toLowerCase() || '';
-          return nameParts.some(p => p.length > 2 && cName.includes(p));
-        });
-        if (match) {
-          setAutoMatchedId(match.id);
-          fetch(`/api/customers/${encodeURIComponent(match.id)}`)
-            .then(r => r.ok ? r.json() : null)
-            .then(data => { if (data) setCustomerData(data); })
-            .catch(() => {});
-        }
+    if (!externalReference) return;
+    let active = true;
+    getCustomer360(externalReference)
+      .then(data => {
+        if (active) setCustomer({reference: externalReference, data: {...data}});
       })
-      .catch(() => {});
-  }, [externalReference, ef]);
+      .catch(() => {
+        if (active) {
+          setCustomer(null);
+          console.warn('Customer 360 profile unavailable');
+        }
+      });
+    return () => { active = false; };
+  }, [externalReference]);
 
   // Derive key info from document_markdown when structured fields are missing or unusable.
   const markdownDerivedFields = useMemo(() => {
@@ -236,7 +228,7 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
             }
             // Fallback: format parsed JSON into readable text
             else {
-              const lines = formatParsedFields(sub.parsed, '', t, locale, currency);
+              const lines = formatParsedFields(sub.parsed, t, locale, currency, analysisLabels);
               if (lines.length > 0) {
                 parts.push(lines.join('\n'));
               }
@@ -250,8 +242,8 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
       const sectionCount = Object.keys(llmOutputs).length;
       parts.push(t('analysisDialog.analysisComplete', { count: sectionCount }));
     }
-    return parts.join('\n\n');
-  }, [currency, llmOutputs, locale, t]);
+    return parts.join(ANALYSIS_SEPARATOR);
+  }, [analysisLabels, currency, llmOutputs, locale, t]);
 
   // Amount comparison: customer claimed vs AI-assessed
   const amountComparison = useMemo(() => {
@@ -295,32 +287,24 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
         challenges: false,
         fileType,
         isPolicyRef: false,
-        policyId: undefined as 'habitation' | 'sante' | undefined,
+        policyId: undefined as PropertyPolicyId | undefined,
       };
     });
-    // Add policy PDFs as reference docs
-    items.push({
-      source: t('evidence.cgHabitation'),
-      type: 'Police',
-      summary: t('evidence.cgHabitationDesc'),
-      supports: true,
-      challenges: false,
-      fileType: { label: 'PDF', icon: 'pdf' as const },
-      isPolicyRef: true,
-      policyId: 'habitation',
-    });
-    items.push({
-      source: t('evidence.cgSante'),
-      type: 'Police',
-      summary: t('evidence.cgSanteDesc'),
-      supports: true,
-      challenges: false,
-      fileType: { label: 'PDF', icon: 'pdf' as const },
-      isPolicyRef: true,
-      policyId: 'sante',
-    });
+    if (application?.persona === 'automotive_claims') return items;
+    for (const policy of propertyPolicyReferences(country)) {
+      items.push({
+        source: t(`evidence.${policy.labelKey}`),
+        type: t('evidence.policy'),
+        summary: t(`evidence.${policy.descriptionKey}`),
+        supports: true,
+        challenges: false,
+        fileType: { label: 'PDF', icon: 'pdf' as const },
+        isPolicyRef: true,
+        policyId: policy.id,
+      });
+    }
     return items;
-  }, [files, t]);
+  }, [files, country, application?.persona, t]);
 
   // Build coherent narrative timeline from extracted fields (correlates with ChronologicalOverview)
   const liabilityEvents = useMemo(() => {
@@ -525,12 +509,13 @@ export function usePropertyClaimData(application: ApplicationMetadata | null) {
   }, [application?.context_tasks, t]);
 
   return {
+    currency,
     ef,
     llmOutputs,
+    analysisLabels,
     files,
     docMarkdown,
     customerData,
-    matchedCustomerId,
     markdownDerivedFields,
     markdownDerivedDamages,
     aiSummary,

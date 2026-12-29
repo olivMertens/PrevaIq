@@ -20,7 +20,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 
-import httpx
+import httpx2 as httpx
 import pytest
 from openai import AsyncOpenAI
 from agent_framework import MCPStreamableHTTPTool
@@ -96,6 +96,7 @@ def test_sanitize_refusal_passthrough_when_clean():
         ("en", "manual review"),
         ("fr", "revue manuelle"),
         ("de", "manuelle Prüfung"),
+        ("de-CH", "manuelle Prüfung"),
     ],
 )
 def test_sanitize_refusal_localizes_review_marker(language, expected):
@@ -115,6 +116,102 @@ def test_contains_refusal_detects_en_and_fr():
 def _base_openai_env(monkeypatch):
     monkeypatch.setenv("AZURE_OPENAI_ENDPOINT", "https://example.openai.azure.com")
     monkeypatch.setenv("AZURE_OPENAI_API_KEY", "x" * 40)
+
+
+@pytest.mark.parametrize("entra", [True, False])
+def test_decisions_v1_wire_request(monkeypatch, entra):
+    from app.agents.decisions import decide_route
+
+    _base_openai_env(monkeypatch)
+    monkeypatch.setenv("AGENTS_OPENAI_TRANSPORT", "v1")
+    monkeypatch.setenv("AZURE_OPENAI_USE_AZURE_AD", str(entra))
+    monkeypatch.setenv("AZURE_OPENAI_DECISIONS_DEPLOYMENT", "router")
+    monkeypatch.setattr("azure.identity.get_bearer_token_provider", lambda *args: lambda: "fresh")
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "model": "router",
+                "answers": [
+                    {"type": "choice", "name": "route", "choice": "policy", "confidence": 0.96}
+                ],
+            },
+        )
+
+    monkeypatch.setattr(
+        "openai.DefaultAsyncHttpxClient",
+        lambda **kwargs: httpx.AsyncClient(transport=httpx.MockTransport(respond), **kwargs),
+    )
+
+    async def run():
+        settings = load_settings()
+        async with _build_chat_client(settings).client as client:
+            return await decide_route(client, settings.foundry.decisions_deployment, "Exclusions ?")
+
+    assert asyncio.run(run()) == "policy"
+    (request,) = requests
+    assert str(request.url) == "https://example.openai.azure.com/openai/v1/decisions"
+    assert request.headers["authorization"] == "Bearer " + ("fresh" if entra else "x" * 40)
+    payload = json.loads(request.content)
+    assert payload["model"] == "router" and payload["input"] == "Exclusions ?"
+    assert {c["value"] for c in payload["questions"][0]["choices"]} == {
+        "auto",
+        "analysis",
+        "policy",
+    }
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"type": "refusal"},
+        {"type": "choice", "choice": "analysis", "confidence": 0.35},
+    ],
+)
+def test_decisions_abstain(answer):
+    from unittest.mock import AsyncMock, MagicMock
+    from app.agents.decisions import decide_route
+
+    client = MagicMock()
+    client.with_options.return_value.decisions.create = AsyncMock(
+        return_value=SimpleNamespace(answers=[SimpleNamespace(name="route", **answer)])
+    )
+    assert asyncio.run(decide_route(client, "router", "Bonjour")) == "auto"
+    client.with_options.assert_called_once_with(max_retries=0)
+
+
+def test_auto_routing_timeout_and_explicit_mode_precedence(monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.agents import agents, decisions
+    from app.agents.api_integration import agent_chat
+
+    _base_openai_env(monkeypatch)
+    monkeypatch.setenv("AGENTS_OPENAI_TRANSPORT", "v1")
+    monkeypatch.setenv("AZURE_OPENAI_DECISIONS_DEPLOYMENT", "router")
+    settings = load_settings()
+    router = AsyncMock(side_effect=TimeoutError)
+    agent = SimpleNamespace(run=AsyncMock(return_value="Response"))
+    monkeypatch.setattr(decisions, "decide_route", router)
+    monkeypatch.setattr(agents, "_get_chat_client", lambda *_: SimpleNamespace(client="client"))
+    monkeypatch.setattr(agents, "_create_agent", lambda *args, **kwargs: agent)
+    monkeypatch.setattr(agents, "create_chat_agent", AsyncMock(return_value=agent))
+    monkeypatch.setattr(agent_tools, "get_application_summary", lambda **kwargs: "Not for routing")
+    monkeypatch.setattr(agent_tools, "analyze_image_fraud", lambda **kwargs: "{}")
+
+    async def exercise():
+        explicit = await agent_chat(settings, "case", "Fraude photo ?", agent_type="policy")
+        assert explicit["agent"]["name"] == "PolicyAgent"
+        fraud = await agent_chat(settings, "case", "Fraude photo ?")
+        assert fraud["agent"]["name"] == "FraudDetectionAgent"
+        router.assert_not_awaited()
+        fallback = await agent_chat(settings, "case", "Que faire ?")
+        assert fallback["agent"]["name"] == "ChatAgent"
+        router.assert_awaited_once_with("client", "router", "Que faire ?")
+
+    asyncio.run(exercise())
 
 
 def test_build_chat_client_api_key_path(monkeypatch):
@@ -318,7 +415,8 @@ class _FakeWebIqTool:
         return False
 
 
-def test_webiq_search_localizes_request_and_preserves_source(monkeypatch):
+@pytest.mark.parametrize("language", ["de-DE", "de-CH"])
+def test_webiq_search_localizes_request_and_preserves_source(monkeypatch, language):
     from app.agents.tools import webiq_search
 
     function = _FakeWebIqFunction(
@@ -342,7 +440,7 @@ def test_webiq_search_localizes_request_and_preserves_source(monkeypatch):
         "app.agents.tools.create_webiq_tool", lambda settings: _FakeWebIqTool(function)
     )
 
-    result = asyncio.run(webiq_search("Hochwasser Nîmes", language="de-DE"))
+    result = asyncio.run(webiq_search("Hochwasser Nîmes", language=language))
 
     assert function.arguments["language"] == "de"
     assert function.arguments["region"] == "FR"
@@ -570,8 +668,9 @@ _SWISS_FRENCH = Jurisdiction(country="CH", language="fr", currency="CHF", postal
         ),
     ],
 )
+@pytest.mark.parametrize("output_language", ["en", "de-CH"])
 def test_claim_web_intelligence_searches_swiss_sources_without_catnat(
-    monkeypatch, jurisdiction, place, date, nature, expected
+    monkeypatch, jurisdiction, place, date, nature, expected, output_language
 ):
     searches, prompts = [], []
 
@@ -593,7 +692,7 @@ def test_claim_web_intelligence_searches_swiss_sources_without_catnat(
         claim_nature=nature,
         claim_type="habitation_claims",
         declared_amount="CHF 1'697'400.00",
-        language="en",
+        language=output_language,
         jurisdiction=jurisdiction,
     )
 
@@ -602,6 +701,7 @@ def test_claim_web_intelligence_searches_swiss_sources_without_catnat(
     assert result["search_region"] == "CH"
     assert result["source_urls"] == [f"https://example.test/{i}" for i in (1, 2, 3)]
     assert "Suisse" in prompts[0][1]["content"]
+    assert language_instruction(output_language) in prompts[0][0]["content"]
 
 
 def test_webiq_search_region_is_sent_and_part_of_the_cache_key(monkeypatch):
@@ -706,6 +806,88 @@ def test_complet_runs_four_branches_concurrently_and_degrades(monkeypatch):
     assert result["summary"] == "[RiskAgent] ok"
 
 
+def test_missing_workflow_context_is_not_reported_as_success(monkeypatch):
+    events = []
+
+    async def run(*args, **kwargs):
+        return "Analysis"
+
+    async def empty_context(*args, **kwargs):
+        return ""
+
+    async def emit(event):
+        events.append(event)
+
+    _stub_workflow(monkeypatch, run)
+    monkeypatch.setattr(wf, "_read_context", empty_context)
+    result = asyncio.run(wf.create_express_workflow(object(), "APP-1", on_event=emit))
+    assert result["status"] == "needs_review"
+    assert {"type": "stage", "id": "context", "status": "failed"} in events
+
+
+@pytest.mark.parametrize(
+    ("workflow_id", "factory", "agents"),
+    [
+        ("express", wf.create_express_workflow, ["ExtractAgent", "PolicyAgent", "DecisionAgent"]),
+        (
+            "complet",
+            wf.create_complet_workflow,
+            ["ExtractAgent", "AnalysisAgent", "FraudAgent", "PolicyAgent", "RiskAgent"],
+        ),
+        ("fraude", wf.create_fraud_workflow, ["FraudDetector", "WebIntelligence", "CrossChecker"]),
+    ],
+)
+def test_live_events_report_parallel_agents_before_synthesis(
+    monkeypatch, workflow_id, factory, agents
+):
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    async def run(agent, prompt, *, agent_name, **kwargs):
+        await asyncio.sleep(0.01)
+        if agent_name == "FraudAgent":
+            raise RuntimeError("vision unavailable")
+        return f"{agent_name} analysis"
+
+    _stub_workflow(monkeypatch, run)
+    monkeypatch.delenv("WEBIQ_API_KEY", raising=False)
+    result = asyncio.run(
+        factory(SimpleNamespace(webiq=SimpleNamespace(enabled=False)), "APP-1", on_event=emit)
+    )
+    assert events[0]["type"] == "plan"
+    assert [stage["id"] for stage in events[0]["plan"]] == ["context", "parallel", "synthesis"]
+    assert events[0]["plan"][1]["agents"] == agents[:-1]
+    starts = [
+        event["agent"] for event in events if event.get("status") == "running" and "agent" in event
+    ]
+    assert starts == agents
+    synthesis_index = next(
+        i
+        for i, event in enumerate(events)
+        if event.get("agent") == agents[-1] and event["status"] == "running"
+    )
+    for agent in starts[:-1]:
+        terminal = next(
+            i
+            for i, event in enumerate(events)
+            if event.get("agent") == agent and event["status"] != "running"
+        )
+        assert terminal < synthesis_index
+    if workflow_id == "complet":
+        assert (
+            next(
+                event
+                for event in events
+                if event.get("agent") == "FraudAgent" and event["status"] != "running"
+            )["status"]
+            == "failed"
+        )
+    assert result["status"] == ("needs_review" if workflow_id == "complet" else "completed")
+    assert result["plan"] == events[0]["plan"]
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -730,6 +912,7 @@ def test_human_review_flag_is_detected_in_json_and_text(text, expected):
         ("en", "timed out"),
         ("fr", "délai dépassé"),
         ("de", "Zeitüberschreitung"),
+        ("de-CH", "Zeitüberschreitung"),
     ],
 )
 def test_workflow_step_timeout_is_localized(monkeypatch, language, expected):

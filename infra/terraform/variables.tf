@@ -33,6 +33,18 @@ variable "search_location" {
   default     = "francecentral"
 }
 
+variable "agents_openai_use_v1" {
+  description = "Opt in to Azure OpenAI v1 for Agent Framework clients."
+  type        = bool
+  default     = false
+}
+
+variable "decisions_deployment" {
+  description = "Existing gpt-6-luna deployment alias for optional Auto routing. Enables v1. No model is provisioned."
+  type        = string
+  default     = ""
+}
+
 variable "postgres_database_name" {
   description = "PostgreSQL database name. Kept as workbenchiq: the application schema and existing data live in it."
   type        = string
@@ -92,6 +104,66 @@ variable "fabric_workspace_id" {
 
 variable "fabric_data_agent_id" {
   description = "Fabric Data Agent item ID."
+  type        = string
+  default     = ""
+}
+
+variable "aurora_enabled" {
+  description = "Enable the managed Foundry Aurora 1.5 forecast adapter after tenant deployment and contract validation."
+  type        = bool
+  default     = false
+}
+
+variable "aurora_foundry_endpoint" {
+  description = "Tenant-specific managed Foundry Aurora forecast endpoint."
+  type        = string
+  default     = ""
+}
+
+variable "aurora_deployment_name" {
+  description = "Aurora 1.5 model name in Microsoft Foundry."
+  type        = string
+  default     = "aurora-0.25-v1.5"
+}
+
+variable "aurora_ensemble_deployment_name" {
+  description = "Aurora 1.5 stochastic ensemble model name in Microsoft Foundry."
+  type        = string
+  default     = "aurora-0.25-v1.5-ensemble"
+}
+
+variable "aurora_initial_condition_blob_url" {
+  description = "HTTPS Blob URL of the current validated Aurora NetCDF initial condition."
+  type        = string
+  default     = ""
+}
+
+variable "aurora_endpoint_key_secret_enabled" {
+  description = "Wire the Key-authenticated Aurora endpoint key from Key Vault secret aurora-endpoint-key. Enable only after storing the secret out of band."
+  type        = bool
+  default     = false
+}
+
+variable "aurora_channel_storage_account_name" {
+  description = "Optional existing Aurora channel storage account in this resource group. Empty keeps the application storage channel."
+  type        = string
+  default     = ""
+}
+
+variable "aurora_channel_container_name" {
+  description = "Private task container on the optional existing Aurora channel storage account."
+  type        = string
+  default     = "aurora-tasks"
+}
+
+variable "aurora_workspace_name" {
+  description = "Optional existing system-assigned-identity AML workspace in this resource group. Private networking adds its client Private Endpoint and scoped channel connection approver role; no workspace or GPU is created."
+  type        = string
+  default     = ""
+}
+
+variable "aurora_endpoint_expires_at" {
+  description = "ISO 8601 expiration timestamp for the temporary Aurora endpoint allocation."
   type        = string
   default     = ""
 }

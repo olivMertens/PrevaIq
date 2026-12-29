@@ -41,6 +41,97 @@ def _claim(fields, files=(), fraud=None):
     )
 
 
+def test_auto_collision_does_not_use_property_rules_and_surfaces_initial_flags():
+    case = _claim(
+        {
+            "NatureSinistre": {"value": "Collision / dégâts avec tiers"},
+            "TiersImplique": {"value": "oui"},
+        }
+    )
+    case.persona = "automotive_claims"
+    case.llm_outputs = {
+        "fraud_detection": {
+            "red_flag_analysis": {
+                "parsed": {
+                    "red_flags": [{"indicator": "Déclaration manquante"}],
+                }
+            }
+        }
+    }
+    labels = {item["key"]: item for item in generate_context_labels(case)}
+    assert "sinistre_auto" in labels and "rc_habitation" not in labels
+    assert labels["indicateurs_fraude"]["tooltip"] == "Déclaration manquante"
+    assert "siu_referral" not in labels
+    tasks = {item["key"]: item["task"] for item in generate_context_tasks(case)}
+    assert tasks["verify_coverage"].endswith("CG Auto")
+    assert tasks["third_party_recourse"] == "Engager recours tiers"
+
+
+def test_health_claim_does_not_request_vehicle_repairs_or_damage_photos():
+    case = _claim({"Description": {"value": "tiers payant"}})
+    case.persona = "life_health_claims"
+    assert generate_context_labels(case)[0]["key"] == "sinistre_sante"
+    text = " ".join(item["task"] for item in generate_context_tasks(case))
+    assert "CG Santé" in text and "réparation" not in text and "Photos" not in text
+
+
+def test_legacy_auto_suggestions_refresh_context_without_writing_to_storage(monkeypatch, tmp_path):
+    import asyncio
+    import api_server
+    from app import openai_client, storage
+
+    original = {
+        "id": "legacy",
+        "status": "completed",
+        "persona": "automotive_claims",
+        "context_tasks": [{"task": "Vérifier couverture CG Habitation"}],
+        "context_labels": [{"key": "rc_habitation", "label": "RC Habitation"}],
+    }
+    monkeypatch.setattr(storage, "_resolve_application_metadata", lambda *_: ("legacy", original))
+    settings = SimpleNamespace(
+        app=SimpleNamespace(storage_root=str(tmp_path)), openai=object(), brand_name="PrevaIQ"
+    )
+    monkeypatch.setattr(api_server, "load_settings", lambda: settings)
+
+    def respond(_, messages, **kwargs):
+        assert "CG Auto" in messages[1]["content"]
+        assert "Habitation" not in messages[1]["content"]
+        return {"content": '{"suggestions":["CG Habitation ?", "CG Auto ?"]}'}
+
+    monkeypatch.setattr(openai_client, "chat_completion", respond)
+    result = asyncio.run(api_server.generate_chat_suggestions("legacy", {"language": "fr"}))
+    assert result["suggestions"] == ["CG Auto ?"]
+    assert original["context_labels"][0]["key"] == "rc_habitation"
+    assert not list(tmp_path.iterdir())
+
+
+def test_automotive_affiliation_needs_a_unique_insured_not_a_driver(monkeypatch, tmp_path):
+    import api_server
+    from app import customer360, storage
+
+    case = storage.ApplicationMetadata(
+        "collision", "2026-01-01", None, "completed", [], "automotive_claims"
+    )
+    case.extracted_fields = {"Conducteur": {"value": "Paul Martin"}}
+    customers = [
+        {"id": "driver", "name": "Paul Martin"},
+        {"id": "insured", "name": "Camille Durand"},
+    ]
+    monkeypatch.setattr(customer360, "list_customers", lambda *_: customers)
+    monkeypatch.setattr(customer360, "load_customer_journey", lambda *_: [])
+    monkeypatch.setattr(customer360, "save_customer_journey", lambda *_: None)
+    monkeypatch.setattr(api_server, "save_application_metadata", lambda *_: None)
+    api_server._try_auto_affiliate_customer(case, str(tmp_path))
+    assert not case.external_reference
+    case.extracted_fields["cu:InsuredName"] = {"value": "DURAND Camille"}
+    customers.append({"id": "duplicate", "name": "Camille Durand"})
+    api_server._try_auto_affiliate_customer(case, str(tmp_path))
+    assert not case.external_reference
+    customers.pop()
+    api_server._try_auto_affiliate_customer(case, str(tmp_path))
+    assert case.external_reference == "insured"
+
+
 def test_swiss_labels_use_chf_and_the_elementar_regime():
     labels = {
         label["key"]: label

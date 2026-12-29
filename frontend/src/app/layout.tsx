@@ -6,6 +6,11 @@ import { ToastProvider } from '@/lib/ToastProvider';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getLocale } from 'next-intl/server';
 import { brand } from '@/lib/brand';
+import { cookies } from 'next/headers';
+import { ThemeProvider } from '@/lib/ThemeProvider';
+import { resolveAppTheme, APP_THEME_COOKIE } from '@/lib/theme';
+import { CurrencyProvider } from '@/lib/CurrencyProvider';
+import { CURRENCY_COOKIE, resolveReferenceCurrency } from '@/lib/currency';
 
 const inter = Inter({ subsets: ['latin'] });
 
@@ -26,16 +31,23 @@ export default async function RootLayout({
 }>) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const cookieStore = await cookies();
+  const theme = resolveAppTheme(cookieStore.get(APP_THEME_COOKIE)?.value);
+  const currency = resolveReferenceCurrency(cookieStore.get(CURRENCY_COOKIE)?.value);
 
   return (
-    <html lang={locale}>
+    <html lang={locale} data-app-theme={theme} style={{ colorScheme: theme }}>
       <body className={inter.className}>
         <NextIntlClientProvider messages={messages} locale={locale}>
-          <PersonaProvider>
-            <ToastProvider>
-              {children}
-            </ToastProvider>
-          </PersonaProvider>
+          <ThemeProvider initialTheme={theme}>
+            <CurrencyProvider initialCurrency={currency}>
+              <PersonaProvider>
+                <ToastProvider>
+                  {children}
+                </ToastProvider>
+              </PersonaProvider>
+            </CurrencyProvider>
+          </ThemeProvider>
         </NextIntlClientProvider>
       </body>
     </html>

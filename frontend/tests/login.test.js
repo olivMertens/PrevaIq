@@ -7,9 +7,15 @@ const vm = require('node:vm');
 const React = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
 const ts = require('typescript');
+const { load, srcDir } = require('./loadTs');
 
 const frontend = path.resolve(__dirname, '..');
 const messages = Object.fromEntries(['en', 'fr', 'de'].map(locale => [locale, require(`../messages/${locale}.json`).auth]));
+const { swissGermanMessages } = load('locales.ts', path.join(srcDir, 'i18n'));
+messages['de-CH'] = swissGermanMessages(messages.de);
+const catalogs = Object.fromEntries(['en', 'fr', 'de'].map(locale => [locale, require(`../messages/${locale}.json`)]));
+catalogs['de-CH'] = swissGermanMessages(catalogs.de);
+const currencyHelpers = load('currency.ts', path.join(srcDir, 'lib'));
 const css = new Proxy({}, { get: (_, name) => name });
 
 // Same TS/VM strategy as the existing branding/auth suites; no added dependency.
@@ -23,10 +29,14 @@ function loadUI({ locale = 'en', providers = {}, react = React, globals = {}, ov
     const requireSource = name => {
       if (Object.hasOwn(overrides, name)) return overrides[name];
       if (name === 'react') return react;
-      if (name === 'next-intl') return { useLocale: () => locale, useTranslations: () => key => {
-        assert.equal(typeof messages[locale][key], 'string', `${locale}: ${key}`);
-        return messages[locale][key];
+      if (name === 'next-intl') return { useLocale: () => locale, useTranslations: (namespace = 'auth') => key => {
+        const label = catalogs[locale][namespace][key];
+        assert.equal(typeof label, 'string', `${locale}.${namespace}: ${key}`);
+        return label;
       } };
+      if (name === '@/lib/CurrencyProvider') return {
+        useReferenceCurrency: () => ({ currency: 'EUR', setCurrency: () => {} }),
+      };
       if (name === '@/components/auth/useAuthProviders') return {
         useAuthProviders: () => ({ loaded: true, entraEnabled: false, localAuthEnabled: false, requestEmail: 'demo@example.test', ...providers }),
         mailtoHref: (email, subject, body) => `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
@@ -64,18 +74,73 @@ function hooks(initial = []) {
   let index = 0;
   return {
     state, effects,
+    render: fn => { index = 0; return fn(); },
     react: { ...React, useContext: () => 'light', useTransition: () => [false, fn => fn()],
+      useRef: () => ({ current: null }), useId: () => 'test-menu',
       useEffect: fn => effects.push(fn),
       useState: fallback => {
         const i = index++;
-        state[i] = i < initial.length ? initial[i] : fallback;
+        if (!(i in state)) state[i] = i < initial.length ? initial[i] : typeof fallback === 'function' ? fallback() : fallback;
         return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; }];
       },
     },
   };
 }
 
-for (const locale of ['en', 'fr', 'de']) {
+for (const locale of ['en', 'fr', 'de', 'de-CH']) {
+  test(`login currency selector ${locale} keeps native values and compact labels with localized descriptions`, () => {
+    let selected = 'EUR';
+    const h = hooks();
+    const load = loadUI({ locale, react: h.react, overrides: {
+      '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({
+        currency: selected, setCurrency: value => { selected = value; },
+      }) },
+    } });
+    const tree = load('components/CurrencySwitcher.tsx').default({ variant: 'login' });
+    assert.equal(tree.type, 'select');
+    assert.equal(tree.props.value, 'EUR');
+    assert.equal(tree.props['data-currency'], true);
+    assert.equal(tree.props['aria-label'], catalogs[locale].currency.title);
+    const options = React.Children.toArray(tree.props.children);
+    assert.deepEqual(options.map(option => option.props.value), currencyHelpers.CURRENCIES);
+    for (const option of options) {
+      const code = option.props.value;
+      assert.equal(option.props.children, code);
+      assert.equal(option.props['data-description'], catalogs[locale].currency[code]);
+      assert.equal(option.props['aria-label'], `${code} - ${catalogs[locale].currency[code]}`);
+      tree.props.onChange({ target: { value: code } });
+      assert.equal(selected, code);
+    }
+    assert.throws(() => tree.props.onChange({ target: { value: 'invalid' } }), /Unsupported reference currency/);
+    assert.equal(selected, 'CHF');
+  });
+}
+
+test('native select enhancement compiles with a system-picker fallback, bounded menus and scoped theme tokens', async () => {
+  const postcss = require('postcss');
+  const tailwind = require('tailwindcss');
+  const source = readFileSync(path.join(frontend, 'src/app/globals.css'), 'utf8');
+  const { css: compiled } = await postcss([tailwind({
+    content: [{ raw: '<select class="bg-white px-3 py-2">', extension: 'html' }],
+  })]).process(source, { from: undefined });
+  assert.match(compiled, /@supports \(appearance: base-select\)/);
+  assert.match(compiled, /::picker\(select\)/);
+  assert.match(compiled, /option::checkmark/);
+  assert.match(compiled, /option::after\s*\{[^}]*content: attr\(data-description\)/);
+  assert.match(compiled, /max-inline-size: calc\(100vw - 24px\)/);
+  assert.match(compiled, /max-block-size: min\(320px, 60dvh\)/);
+  assert.match(compiled, /option\s*\{[^}]*min-height: 40px/);
+  assert.match(compiled, /select:not\(\[multiple\], \[size\]\)/);
+  assert.match(compiled, /:disabled\s*\{[^}]*cursor: not-allowed/);
+  assert.match(compiled, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(compiled, /@media \(forced-colors: active\)[\s\S]*appearance: auto/);
+  const login = readFileSync(path.join(frontend, 'src/components/auth/login.module.css'), 'utf8');
+  assert.match(login, /--app-select-surface: var\(--pq-surface\)/);
+  assert.match(login, /--app-select-muted: var\(--pq-muted\)/);
+  assert.match(login, /--app-select-selected: #203e4b/);
+});
+
+for (const locale of ['en', 'fr', 'de', 'de-CH']) {
   for (const theme of ['light', 'dark']) {
     for (const [entraEnabled, localAuthEnabled] of [[true, false], [true, true], [false, true], [false, false]]) {
       test(`login ${locale}/${theme}, Entra=${entraEnabled}, local=${localAuthEnabled}: composition, branding, links and provider gates`, () => {
@@ -83,7 +148,7 @@ for (const locale of ['en', 'fr', 'de']) {
         const Shell = load('components/auth/LoginShell.tsx').default;
         const Page = load('app/login/page.tsx').default;
         const markup = renderToStaticMarkup(React.createElement(Shell, { initialTheme: theme }, React.createElement(Page)));
-        assert.match(markup, new RegExp(`<main class="login" data-theme="${theme}">`));
+        assert.match(markup, new RegExp(`<main class="login" data-theme="${theme}" data-theme-static="true">`));
         assert.equal((markup.match(/<main /g) || []).length, 1);
         assert.ok(markup.indexOf('class="top"') < markup.indexOf('class="layout"'));
         assert.ok(markup.indexOf('class="hero"') < markup.indexOf('class="card"'));
@@ -139,11 +204,11 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-for (const locale of ['en', 'fr']) {
+for (const locale of ['en', 'fr', 'de', 'de-CH']) {
   test(`language segments ${locale} preserve the locale cookie and reload behavior`, () => {
     const h = hooks(); const document = {}; let reloads = 0;
     const load = loadUI({ locale, react: h.react, globals: { document, window: { location: { reload: () => reloads++ } } } });
-    const tree = load('components/LanguageSwitcher.tsx').default({ variant: 'login' });
+    const tree = load('components/LanguageSwitcher.tsx').LanguageOptions({ variant: 'login' });
     const selected = find(tree, node => node.type === 'button' && node.props['aria-pressed']);
     selected.props.onClick(); assert.equal(reloads, 0);
     const other = find(tree, node => node.type === 'button' && !node.props['aria-pressed']);
@@ -151,6 +216,90 @@ for (const locale of ['en', 'fr']) {
     assert.equal(document.cookie, `locale=${locale === 'en' ? 'fr' : 'en'};path=/;max-age=31536000;samesite=lax`);
   });
 }
+
+test('selecting DE-CH persists the complete regional locale and reloads only when it changes', () => {
+  for (const locale of ['en', 'fr', 'de', 'de-CH']) {
+    const h = hooks([true]); const document = {}; let reloads = 0;
+    const load = loadUI({ locale, react: h.react, globals: { document, window: { location: { reload: () => reloads++ } } } });
+    const tree = load('components/LanguageSwitcher.tsx').LanguageOptions({ variant: 'login' });
+    const swiss = find(tree, node => node.type === 'button' && node.props.role === 'menuitemradio' && node.props.title === messages[locale].languageGermanSwiss);
+    assert.ok(swiss);
+    assert.equal(swiss.props['aria-checked'], locale === 'de-CH');
+    swiss.props.onClick();
+    assert.equal(reloads, locale === 'de-CH' ? 0 : 1);
+    assert.equal(document.cookie, locale === 'de-CH' ? undefined : 'locale=de-CH;path=/;max-age=31536000;samesite=lax');
+  }
+});
+
+for (const variant of ['default', 'login']) {
+  test(`${variant}: Swiss German is nested under DE and Escape closes only that submenu`, () => {
+    const h = hooks();
+    const Options = loadUI({ locale: 'de-CH', react: h.react, globals: { document: { activeElement: null } } })('components/LanguageSwitcher.tsx').LanguageOptions;
+    const render = () => h.render(() => Options({ variant }));
+    const tree = render();
+    assert.equal(find(tree, node => node.props.role === 'menu'), undefined);
+    const trigger = find(tree, node => node.props['aria-haspopup'] === 'menu');
+    assert.equal(trigger.props['aria-pressed'], true);
+    assert.equal(trigger.props['aria-expanded'], false);
+    trigger.props.onClick();
+    const opened = render();
+    const submenu = find(opened, node => node.props.role === 'menu');
+    assert.ok(submenu);
+    assert.equal(find(submenu, node => node.props.title === messages['de-CH'].languageGermanSwiss).props['aria-checked'], true);
+    const event = { key: 'Escape', preventDefault() {}, stopPropagation() { this.stopped = true; } };
+    submenu.props.onKeyDown(event);
+    assert.equal(event.stopped, true);
+    assert.equal(find(render(), node => node.props['aria-haspopup'] === 'menu').props['aria-expanded'], false);
+  });
+}
+
+test('reference currency options update only the selected currency and expose all three choices', () => {
+  for (const locale of ['en', 'fr', 'de', 'de-CH']) {
+    let selected = 'EUR';
+    const load = loadUI({ locale, overrides: {
+      react: {...React, useState: initial => [initial, () => {}], useEffect: () => {},
+        useRef: () => ({current: null}), useId: () => 'currency-control'},
+      '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({ currency: selected, setCurrency: next => { selected = next; } }) },
+    } });
+    const Options = load('components/CurrencySwitcher.tsx').CurrencyOptions;
+    const options = Options().props.children[0];
+    assert.deepEqual(Array.from(options, option => option.key), ['USD', 'EUR', 'CHF']);
+    for (const code of currencyHelpers.CURRENCIES) {
+      const button = Options().props.children[0].find(node => node.key === code);
+      button.props.onClick();
+      assert.equal(selected, code);
+      assert.equal(Options().props.children[0].find(node => node.key === code).props['aria-checked'], true);
+      assert.match(renderToStaticMarkup(React.createElement(Options)), new RegExp(catalogs[locale].currency[code]));
+    }
+    const Switcher = load('components/CurrencySwitcher.tsx').default;
+    Switcher({variant: 'login'}).props.onChange({ target: { value: 'USD' } });
+    assert.equal(selected, 'USD');
+    assert.throws(() => Switcher({variant: 'login'}).props.onChange({ target: { value: 'invalid' } }), /Unsupported reference currency/);
+  }
+});
+
+test('a single theme action offers the opposite theme in compact controls and the account menu', () => {
+  for (const locale of ['en', 'fr', 'de', 'de-CH']) {
+    for (const initial of ['light', 'dark']) {
+      let theme = initial;
+      const load = loadUI({ locale, overrides: {
+        '@/lib/ThemeProvider': { useAppTheme: () => ({ theme, setTheme: next => { theme = next; } }) },
+      } });
+      const Toggle = load('components/AppearanceSwitcher.tsx').ThemeToggle;
+      for (const menu of [true, false]) {
+        theme = initial;
+        const button = Toggle({ menu });
+        assert.equal(button.type, 'button');
+        const next = initial === 'dark' ? 'light' : 'dark';
+        assert.equal(button.props['aria-label'], messages[locale][next === 'light' ? 'useLightTheme' : 'useDarkTheme']);
+        assert.equal(button.props.role, menu ? 'menuitem' : undefined);
+        assert.equal(button.props['aria-checked'], undefined);
+        button.props.onClick();
+        assert.equal(theme, next);
+      }
+    }
+  }
+});
 
 for (const [status, flag] of [[200, 'success'], [409, 'alreadyConnected'], [429, 'capacityFull'], [401, 'error'], [500, 'fallback'], ['network', 'fallback']]) {
   test(`local login status ${status} preserves request payload, feedback and redirect`, async () => {
@@ -182,12 +331,12 @@ test('callback errors retain localized state/Entra/capacity feedback', () => {
   }
 });
 
-test('EN/FR/DE locales are exposed and all new auth strings exist in each', () => {
-  for (const key of ['splashEyebrow', 'languageLabel', 'languageEnglish', 'languageFrench', 'useLightTheme', 'useDarkTheme']) {
-    for (const locale of ['en', 'fr', 'de']) assert.equal(typeof messages[locale][key], 'string');
+test('EN/FR/DE/DE-CH locales are exposed and all new auth strings exist in each', () => {
+  for (const key of ['splashEyebrow', 'languageLabel', 'languageEnglish', 'languageFrench', 'languageGerman', 'languageGermanSwiss', 'useLightTheme', 'useDarkTheme']) {
+    for (const locale of ['en', 'fr', 'de', 'de-CH']) assert.equal(typeof messages[locale][key], 'string');
   }
   const switcher = readFileSync(path.join(frontend, 'src/components/LanguageSwitcher.tsx'), 'utf8');
-  assert.deepEqual([...switcher.matchAll(/code: '([^']+)'/g)].map(match => match[1]), ['en', 'fr', 'de']);
+  assert.deepEqual([...switcher.matchAll(/code: '([^']+)'/g)].map(match => match[1]), ['en', 'fr', 'de', 'de-CH']);
 });
 
 test('Nemo dimensions, control grouping, mobile breakpoints, theme and focus are scoped to login', () => {

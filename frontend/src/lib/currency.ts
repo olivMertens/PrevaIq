@@ -1,10 +1,24 @@
-/** Amount display in the currency of a claim (EUR in France, CHF in Switzerland). */
+/** Amount display without foreign-exchange conversion. */
 
-export type CurrencyCode = 'EUR' | 'CHF';
+export const CURRENCIES = ['USD', 'EUR', 'CHF'] as const;
+export type CurrencyCode = typeof CURRENCIES[number];
+export const CURRENCY_COOKIE = 'reference-currency';
 
-/** Currency of an application, as detected by the backend; EUR when unknown. */
-export function applicationCurrency(application?: { jurisdiction?: { currency?: string } } | null): CurrencyCode {
-  return application?.jurisdiction?.currency === 'CHF' ? 'CHF' : 'EUR';
+export function isCurrencyCode(value: string | undefined): value is CurrencyCode {
+  return CURRENCIES.some(code => code === value);
+}
+
+export function resolveReferenceCurrency(value: string | undefined): CurrencyCode {
+  return isCurrencyCode(value) ? value : 'EUR';
+}
+
+/** An explicit case currency always takes precedence over the user's reference currency. */
+export function applicationCurrency(
+  application?: { jurisdiction?: { currency?: string } } | null,
+  referenceCurrency: CurrencyCode = 'EUR',
+): CurrencyCode {
+  const currency = application?.jurisdiction?.currency;
+  return isCurrencyCode(currency) ? currency : referenceCurrency;
 }
 
 /**
@@ -19,4 +33,17 @@ export function formatAmount(
 ): string {
   const formatLocale = currency === 'CHF' ? `${locale.split('-')[0]}-CH` : locale;
   return new Intl.NumberFormat(formatLocale, { style: 'currency', currency, ...options }).format(value);
+}
+
+/** Parse an amount such as "6560 EUR", "10 825 €", "CHF 1'697'400.00" or "6,560.00" (NaN if absent). */
+export function parseAmount(raw: string): number {
+  const cleaned = String(raw || '').replace(/[^\d.,]/g, '');
+  if (!cleaned) return NaN;
+  const lastSeparator = Math.max(cleaned.lastIndexOf(','), cleaned.lastIndexOf('.'));
+  const decimals = lastSeparator >= 0 ? cleaned.length - lastSeparator - 1 : 0;
+  if (lastSeparator >= 0 && decimals > 0 && decimals <= 2) {
+    const integer = cleaned.slice(0, lastSeparator).replace(/[.,]/g, '');
+    return Number(`${integer}.${cleaned.slice(lastSeparator + 1)}`);
+  }
+  return Number(cleaned.replace(/[.,]/g, ''));
 }
