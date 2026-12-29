@@ -20,6 +20,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, Query, Bac
 from pydantic import BaseModel, Field
 
 from ..config import load_settings
+from ..jurisdiction import parse_amount
 from ..utils import setup_logging
 from ..database.pool import get_pool
 from .policies import ClaimsPolicyLoader
@@ -116,7 +117,8 @@ def _damage_area_from_evidence_file(filename: str, claim_id: str, index: int) ->
         "area_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}-evidence-{index}-{filename}")),
         "location": location,
         "severity": severity,
-        "confidence": 0.72,
+        "from_filename": True,
+        "confidence": None,
         "estimated_cost": 0.0,
         "description": label or f"Dommage visible dans {filename}",
         "bounding_box": None,
@@ -124,19 +126,15 @@ def _damage_area_from_evidence_file(filename: str, claim_id: str, index: int) ->
     }
 
 
-def _parse_amount(value: Any) -> float:
-    if isinstance(value, (int, float)):
-        return float(value)
-    if value is None:
-        return 0.0
-    text = str(value)
-    matches = re.findall(r"\d+(?:[.,]\d+)?", text.replace("\u202f", "").replace(" ", ""))
-    if not matches:
-        return 0.0
+def _damage_confidence(value: Any) -> Optional[float]:
+    text = str(value).strip()
     try:
-        return float(matches[0].replace(",", "."))
+        score = float(text.removesuffix("%").replace(",", "."))
     except ValueError:
-        return 0.0
+        return None
+    if text.endswith("%"):
+        score /= 100
+    return score if 0 <= score <= 1 else None
 
 
 def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict]:
@@ -179,7 +177,10 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
         component_text = ", ".join(str(c) for c in components if c)
     else:
         component_text = str(components or "").strip()
-    damage_type = raw_dict.get("damage_type") or raw_dict.get("type") or raw_dict.get("nature")
+    damage_type = (
+        raw_dict.get("damage_type") or raw_dict.get("damageType")
+        or raw_dict.get("type") or raw_dict.get("nature")
+    )
     repair = raw_dict.get("repair_method") or raw_dict.get("recommended_repair") or raw_dict.get("reparation")
     description = (
         raw_dict.get("description")
@@ -188,17 +189,18 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
         or str(location)
     )
     estimated_cost = (
-        _parse_amount(raw_dict.get("estimated_cost"))
-        or _parse_amount(raw_dict.get("cost"))
-        or _parse_amount(raw_dict.get("estimated_cost_range"))
-        or _parse_amount(raw_dict.get("cout_estime"))
+        parse_amount(raw_dict.get("estimated_cost"))
+        or parse_amount(raw_dict.get("cost"))
+        or parse_amount(raw_dict.get("estimated_cost_range"))
+        or parse_amount(raw_dict.get("cout_estime"))
+        or 0.0
     )
 
     return {
         "area_id": raw_dict.get("area_id") or str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}-damage-{index}-{location}")),
         "location": str(location),
         "severity": severity,
-        "confidence": _parse_amount(raw_dict.get("confidence")) or 0.85,
+        "confidence": _damage_confidence(raw_dict.get("confidence")),
         "estimated_cost": estimated_cost,
         "description": str(description),
         "bounding_box": raw_dict.get("bounding_box"),
@@ -727,7 +729,8 @@ class DamageAreaItem(BaseModel):
     area_id: str
     location: str
     severity: str  # minor, moderate, severe, total_loss
-    confidence: float
+    confidence: Optional[float] = None
+    from_filename: bool = False
     estimated_cost: float = 0.0
     description: str = ""
     bounding_box: Optional[dict] = None
@@ -1125,9 +1128,10 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
                     area_id=area.get("area_id", str(uuid.uuid4())),
                     location=area.get("location", "unknown"),
                     severity=area.get("severity", "moderate"),
-                    confidence=area.get("confidence", 0.8),
+                    confidence=_damage_confidence(area.get("confidence")),
+                    from_filename=area.get("from_filename", False),
                     estimated_cost=area.get("estimated_cost", 0.0),
-                    description=area.get("description"),
+                    description=area.get("description") or "",
                     bounding_box=area.get("bounding_box"),
                     source_media_id=area.get("source_media_id"),
                 ))

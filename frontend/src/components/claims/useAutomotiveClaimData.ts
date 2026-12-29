@@ -47,7 +47,10 @@ export default function useAutomotiveClaimData(applicationId: string) {
         getClaimMedia(applicationId),
         getApplication(applicationId),
       ]);
-      if (assessmentData) setAssessment(assessmentData);
+      setAssessment(assessmentData && {
+        ...assessmentData,
+        damage_areas: assessmentData.damage_areas.filter(area => !area.from_filename),
+      });
       setApplication(appData);
       setMediaItems(mediaData.media_items);
 
@@ -305,16 +308,6 @@ export default function useAutomotiveClaimData(applicationId: string) {
         vehicle ? t('automotive.vehicleSummary', { vehicle }) : '',
         date ? t('automotive.claimDateSummary', { date }) : '',
       ].filter(Boolean).join('. ');
-    }
-
-    const evidence = mediaItems.find((item) => /dommage|crash|accident|choc|enfonc|fissur|rayur|porti[eè]re|pare.?chocs|aile|capot/i.test(item.filename));
-    if (evidence) {
-      const label = evidence.filename
-        .replace(/\.[^.]+$/, '')
-        .replace(/^(crash|accident|sinistre|photo|image)[_-]/i, '')
-        .replace(/[_-]+/g, ' ')
-        .trim();
-      return t('automotive.visibleDamageEvidence', { file: label || evidence.filename });
     }
 
     return '';

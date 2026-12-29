@@ -445,6 +445,8 @@ export interface ApplicationMetadata {
   fraud_analysis?: Record<string, unknown> | null;
   // Country and currency detected by the backend from the extracted fields
   jurisdiction?: { country: 'FR' | 'CH'; currency: CurrencyCode };
+  // External checks that fit the declared event; place = municipality Web IQ would search
+  external_checks?: { aurora: boolean; web: boolean; place: string };
   // Background processing status
   processing_status?: 'extracting' | 'analyzing' | 'error' | null;
   processing_error?: string | null;

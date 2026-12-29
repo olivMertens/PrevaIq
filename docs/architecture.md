@@ -227,8 +227,16 @@ no service, network path or automatic inference loop: new forecasts remain an ex
 bounded POST, separately gated by generation availability. Stored historical results
 cannot predict present weather, distant dates or seasonal climate.
 
-The automotive overview shows weather evidence only when saved, or a retrieval
-error. The weather tab remains available. Initial document flags can recommend
+The automotive overview shows weather evidence only when the declaration names a
+weather event (hail, storm, flood, black ice, rain…) and a saved forecast or
+retrieval error exists. Without such an event, the auto weather view becomes
+**Claim location** with no Aurora tab, and Web IQ is neither offered nor run
+unless the declaration names a weather event, a fire or a theft
+(`app/claim_checks.py`, exposed as `external_checks` by `application_to_dict`).
+Web IQ searches the claim municipality: a postcode, the `Ville` field, or the town
+ending a place written without postcode. Without one, the Web IQ tab asks for a
+document stating it instead of offering a run that would be skipped. Initial
+document flags can recommend
 the fraud workflow; they are not a fraud finding or a referral to investigators.
 Auto coverage and third-party tasks use motor terms, including when reading
 older property-labeled cases. Client 360 links an unlinked auto case only to a

@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Users,
   CloudSun,
+  MapPin,
   ListChecks,
   Activity,
 } from 'lucide-react';
@@ -28,7 +29,7 @@ import CaseTitle from './case/CaseTitle';
 import { getApplicationDisplayTitle } from '@/lib/applicationDisplay';
 import { compactAuthIdentity } from '@/lib/displayText';
 import type { CaseView } from '@/lib/caseUrl';
-import { CLAIM_VIEWS, isClaimsWorkspace } from '@/lib/claimsWorkspace';
+import { CLAIM_VIEWS, claimExternalChecks, isClaimsWorkspace } from '@/lib/claimsWorkspace';
 
 interface TopNavProps {
   applications: ApplicationListItem[];
@@ -94,9 +95,11 @@ export default function TopNav({
 
   const getAppDisplayTitle = (app: ApplicationListItem) => getApplicationDisplayTitle(app, locale);
 
-  const claimsIcons = { overview: LayoutDashboard, documents: FileText, analysis: ListChecks, customer: Users, weather: CloudSun, timeline: Clock };
+  // Without Aurora (an auto claim with no weather event) the weather view is only the place.
+  const showsWeather = claimExternalChecks(selectedApp ?? { persona: personaConfig.id }).aurora;
+  const claimsIcons = { overview: LayoutDashboard, documents: FileText, analysis: ListChecks, customer: Users, weather: showsWeather ? CloudSun : MapPin, timeline: Clock };
   const navItems = claimsWorkspace ? CLAIM_VIEWS.map((id) => ({
-    id, label: t(`claims.${id}`), icon: claimsIcons[id], enabled: true,
+    id, label: t(id === 'weather' && !showsWeather ? 'claims.location' : `claims.${id}`), icon: claimsIcons[id], enabled: true,
     count: id === 'documents' ? selectedApp?.files?.length : undefined,
   })) : [
     { id: 'overview' as const, label: t('overview'), icon: LayoutDashboard, enabled: true },

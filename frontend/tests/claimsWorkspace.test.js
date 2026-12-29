@@ -47,6 +47,80 @@ function elements(node) {
     ...React.Children.toArray(node.props.aside).flatMap(elements)];
 }
 
+test('auto claims show Aurora and Web IQ only for a declared event, and explain a missing place', () => {
+  assert.deepEqual(workspace.claimExternalChecks({ persona: 'automotive_claims' }), { aurora: false, web: false, place: null });
+  assert.deepEqual(workspace.claimExternalChecks({ persona: 'habitation_claims' }), { aurora: true, web: true, place: null });
+  assert.deepEqual(
+    workspace.claimExternalChecks({ persona: 'automotive_claims', external_checks: { aurora: true, web: true, place: '' } }),
+    { aurora: true, web: true, place: '' },
+  );
+
+  const WebCheckTab = component(path.join('claims', 'property', 'WebCheckTab.tsx'), 'fr');
+  const missing = renderToStaticMarkup(React.createElement(WebCheckTab, { web: null, place: '', onRun() {} }));
+  assert.match(missing, /Aucune commune du sinistre dans le dossier/);
+  assert.doesNotMatch(missing, /<button/);
+  const irrelevant = renderToStaticMarkup(React.createElement(WebCheckTab, { web: null, relevant: false, place: 'Issy-les-Moulineaux', onRun() {} }));
+  assert.match(irrelevant, /ni événement climatique/);
+  const ready = renderToStaticMarkup(React.createElement(WebCheckTab, { web: null, place: 'Issy-les-Moulineaux', onRun() {} }));
+  assert.match(ready, /<button/);
+});
+
+test('fields read by the LLM fallback are marked AI-inferred instead of 0 % confidence', () => {
+  const helpers = path.join(srcDir, 'components', 'claims', 'property');
+  const DataTab = component(path.join('claims', 'property', 'DataTab.tsx'), 'fr', {
+    '@/lib/api': { getAnalyzerSchema: async () => null },
+    './propertyClaimHelpers': load('propertyClaimHelpers.ts', helpers),
+  });
+  const html = renderToStaticMarkup(React.createElement(DataTab, {
+    persona: 'automotive_claims',
+    derivedFields: [],
+    extractedFields: {
+      'llm_extracted:ConstatAmiable': { field_name: 'ConstatAmiable', value: 'non', confidence: 0, source: 'llm_markdown_fallback' },
+      'doc.pdf:NumeroContrat': { field_name: 'NumeroContrat', value: 'HZ-2026-004512', confidence: 0.93 },
+    },
+  }));
+  assert.match(html, /Déduit par IA/);
+  assert.match(html, /93%/);
+  assert.doesNotMatch(html, />0%</);
+});
+
+test('auto damage labels cover the vehicle frame, repairs and source prose in all locales', () => {
+  const { damageLocation, damageDescription } = load('damageDisplay.ts', libDir);
+  for (const [locale, rear, refinish, panel] of [
+    ['fr', 'Arrière gauche', 'Remise en peinture', 'Remplacement de l’élément de carrosserie'],
+    ['de', 'Hinten links', 'Neulackierung', 'Karosserieteil ersetzen'],
+    ['en', 'Rear left', 'Refinish', 'Panel replacement'],
+  ]) {
+    const t = createTranslator({ locale, messages: messages(locale), namespace: 'damage' });
+    assert.equal(damageLocation('rear_left', t), rear);
+    assert.equal(damageLocation('Rear Left', t), rear);
+    assert.equal(damageDescription('scratch - rear bumper - Refinish', t),
+      `${t('terms.scratch')} - ${t('vehicleParts.rearBumper')} - ${refinish}`);
+    assert.equal(damageDescription('Panel Replacement', t), panel);
+    assert.equal(damageDescription('Panel Replace', t), panel);
+    assert.equal(damageDescription('Panel Replace + Refinish', t), `${panel} + ${refinish}`);
+    assert.equal(damageDescription('Accident - réparation récente', t), 'Accident - réparation récente');
+  }
+});
+
+test('damage map and cards share labels, and missing confidence is not displayed as a score', () => {
+  const Viewer = component(path.join('claims', 'DamageViewer.tsx'), 'fr', {
+    '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({currency: 'EUR'}) },
+  });
+  const html = renderToStaticMarkup(React.createElement(Viewer, {
+    damageAreas: [
+      {area_id: '1', location: 'rear', severity: 'moderate', estimated_cost: 500, confidence: null},
+      {area_id: '2', location: 'rear_left', severity: 'minor', estimated_cost: 250, confidence: 0},
+    ],
+    totalEstimate: 750, images: [], onOpenImage() {},
+  }));
+  assert.match(html, /title="Arrière: Modéré/);
+  assert.match(html, /title="Arrière gauche: Mineur/);
+  assert.match(html, />Arrière gauche</);
+  assert.doesNotMatch(html, /rear_left/);
+  assert.equal((html.match(/Confiance IA/g) || []).length, 1);
+});
+
 test('claims use six ordered business views and every detail has one primary destination', () => {
   assert.deepEqual(workspace.CLAIM_VIEWS, ['overview', 'documents', 'analysis', 'customer', 'weather', 'timeline']);
   assert.deepEqual(workspace.ANALYSIS_SECTIONS, ['summary', 'cover', 'fraud', 'web']);

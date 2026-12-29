@@ -507,6 +507,9 @@ def test_webiq_search_caches_successful_results_only(monkeypatch):
         ("", "", "33000 BORDEAUX CEDEX", "BORDEAUX"),
         ("Autoroute A7, sortie 15", "", "Saint-Étienne", "Saint-Étienne"),
         ("Autoroute A7, sortie 15", "", "", ""),
+        ("Carrefour rue Ernest Renan, Issy-les-Moulineaux", "", "", "Issy-les-Moulineaux"),
+        ("Parking du centre commercial, devant la boulangerie", "", "", ""),
+        ("Collision au carrefour, Rue Victor Hugo", "", "", ""),
     ],
 )
 def test_search_place_keeps_only_the_municipality(lieu, adresse, ville, expected):

@@ -16,6 +16,7 @@ import re
 import time
 from typing import Any
 
+from ..claim_checks import claim_search_place, extracted_value, search_place, web_check_relevant
 from ..jurisdiction import FRANCE, Jurisdiction, application_jurisdiction
 from ..telemetry import record_span_error, start_span
 from ..utils import setup_logging
@@ -1667,30 +1668,7 @@ def query_fabric_data(
 # ---------------------------------------------------------------------------
 
 
-def _get_ef_value(app_md, keys: list[str], default: str = "") -> str:
-    """Extract a value from application extracted_fields by trying multiple keys.
-
-    Handles both plain keys and prefixed keys (llm_extracted:, cu_extracted:).
-    Mirrors the frontend getFieldValue() logic.
-    """
-    ef = getattr(app_md, "extracted_fields", None) or {}
-    # Build expanded key list: try plain, then prefixed variants
-    prefixes = ["", "llm_extracted:", "cu_extracted:"]
-    expanded_keys = []
-    for key in keys:
-        for prefix in prefixes:
-            expanded_keys.append(f"{prefix}{key}")
-    for key in expanded_keys:
-        entry = ef.get(key)
-        if entry is None:
-            continue
-        if isinstance(entry, dict):
-            val = entry.get("value")
-            if val is not None and str(val).strip():
-                return str(val).strip()
-        elif isinstance(entry, str) and entry.strip():
-            return entry.strip()
-    return default
+_get_ef_value = extracted_value
 
 
 def _parse_json_robust(content: str | None) -> dict:
@@ -1777,47 +1755,8 @@ _GERMAN_MONTHS = (
     "November",
     "Dezember",
 )
-# Municipality after a French postcode, up to a separator ("33000 Bordeaux - cave" -> "Bordeaux").
-_POSTCODE_CITY_RE = re.compile(
-    r"\b\d{5}\s+([A-Za-zÀ-ÖØ-öø-ÿ'’][A-Za-zÀ-ÖØ-öø-ÿ'’\- ]*?)(?=\s*(?:[,;()—–\d]|\s-\s|$))"
-)
-# Swiss postcode ("8400 Winterthur", "CH-9000 St. Gallen"), never the end of a date or amount.
-_SWISS_POSTCODE_CITY_RE = re.compile(
-    r"(?:\bCH-\s?|(?<![\d'’.,]))\b\d{4}\s+"
-    r"([A-Za-zÀ-ÖØ-öø-ÿ'’][A-Za-zÀ-ÖØ-öø-ÿ'’.\-/ ]*?)(?=\s*(?:[,;()—–\d]|\s-\s|$))"
-)
-_SWISS_CANTON_SUFFIX_RE = re.compile(
-    r"\s+(?:AG|AI|AR|BE|BL|BS|FR|GE|GL|GR|JU|LU|NE|NW|OW|SG|SH|SO|SZ|TG|TI|UR|VD|VS|ZG|ZH)$"
-)
-
-
-def _search_place(lieu: str, adresse: str = "", ville: str = "", country: str = "FR") -> str:
-    """Municipality used in public-source searches; never the street address (personal data).
-
-    ``country`` selects the postcode format: 5 digits in France, 4 digits in Switzerland.
-    """
-    swiss = country == "CH"
-    pattern = _SWISS_POSTCODE_CITY_RE if swiss else _POSTCODE_CITY_RE
-    for value in (lieu, adresse, ville):
-        match = pattern.search(value or "")
-        if match:
-            city = re.sub(r"\bcedex\b.*$", "", match.group(1), flags=re.I).strip(" -'’")
-            if swiss:
-                city = _SWISS_CANTON_SUFFIX_RE.sub("", city.rstrip(" ./")).strip()
-            if city:
-                return city
-    ville = (ville or "").strip()
-    return ville if ville and not re.search(r"\d", ville) and len(ville) <= 60 else ""
-
-
-def _claim_search_place(app_md) -> str:
-    """Municipality of the claim from the extracted fields (see ``_search_place``)."""
-    return _search_place(
-        _get_ef_value(app_md, ["LieuSinistre"], ""),
-        _get_ef_value(app_md, ["AdresseAssure", "Adresse"], ""),
-        _get_ef_value(app_md, ["Ville", "Commune"], ""),
-        country=application_jurisdiction(app_md).country,
-    )
+_search_place = search_place
+_claim_search_place = claim_search_place
 
 
 def _claim_date_parts(value: str) -> tuple[int, int, str] | None:
@@ -2223,19 +2162,13 @@ async def _fraud_orchestrator(
         if not _web_intelligence_available(settings):
             return {}
         try:
-            claim_location = _claim_search_place(app_md)
             return await asyncio.to_thread(
-                _run_claim_web_intelligence,
+                _claim_web_intelligence,
                 settings,
+                app_md,
                 claim_date=claim_date,
-                claim_location=claim_location,
-                claim_nature=_get_ef_value(
-                    app_md, ["NatureSinistre", "CauseOfLoss", "DescriptionSinistre"], ""
-                ),
-                claim_type=app_md.persona or "sinistre",
                 declared_amount=declared_amount,
                 language=language,
-                jurisdiction=application_jurisdiction(app_md),
             )
         except Exception as exc:
             logger.warning("Web intelligence branch failed: %s", exc)
@@ -2419,17 +2352,12 @@ def _fraud_orchestrator_sync(
         web_intel_future = None
         if _web_intelligence_available(settings):
             web_intel_future = executor.submit(
-                _run_claim_web_intelligence,
+                _claim_web_intelligence,
                 settings,
+                app_md,
                 claim_date=claim_date,
-                claim_location=_claim_search_place(app_md),
-                claim_nature=_get_ef_value(
-                    app_md, ["NatureSinistre", "CauseOfLoss", "DescriptionSinistre"], ""
-                ),
-                claim_type=app_md.persona or "sinistre",
                 declared_amount=declared_amount,
                 language=language,
-                jurisdiction=application_jurisdiction(app_md),
             )
 
         # Collect vision results
@@ -2587,6 +2515,38 @@ def _web_intelligence_available(settings) -> bool:
 def _run_claim_web_intelligence(settings, **claim) -> dict:
     """Run claim verification through the dedicated Microsoft Web IQ MCP connection."""
     return _run_webiq_intelligence(settings, **claim)
+
+
+def _claim_web_intelligence(
+    settings, app_md, *, claim_date: str, declared_amount: str, language: str
+) -> dict:
+    """Web IQ check of a claim, skipped when public sources cannot prove its declared event."""
+    if not web_check_relevant(app_md):
+        from ..languages import localized_message
+
+        logger.info("Web IQ fraud branch skipped: no weather or local event declared")
+        return {
+            "event_verified": None,
+            "confidence": 0.0,
+            "findings": [],
+            "overall_assessment": localized_message("webiq_not_relevant", language),
+            "source_urls": [],
+            "search_queries": [],
+            "provider": "webiq",
+            "skipped": "not_relevant",
+        }
+    return _run_claim_web_intelligence(
+        settings,
+        claim_date=claim_date,
+        claim_location=_claim_search_place(app_md),
+        claim_nature=_get_ef_value(
+            app_md, ["NatureSinistre", "CauseOfLoss", "DescriptionSinistre"], ""
+        ),
+        claim_type=app_md.persona or "sinistre",
+        declared_amount=declared_amount,
+        language=language,
+        jurisdiction=application_jurisdiction(app_md),
+    )
 
 
 def _webiq_claim_queries(

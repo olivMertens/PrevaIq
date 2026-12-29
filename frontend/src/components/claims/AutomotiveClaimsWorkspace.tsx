@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import type { ApplicationMetadata } from '@/lib/types';
 import type { CaseView } from '@/lib/caseUrl';
 import { getApplication, type FraudAnalysisResponse } from '@/lib/api';
-import { claimCommunicationStatus, claimViewForDetail, savedClaimFraud } from '@/lib/claimsWorkspace';
+import { ANALYSIS_SECTIONS, claimCommunicationStatus, claimExternalChecks, claimViewForDetail, savedClaimFraud } from '@/lib/claimsWorkspace';
 import { useToast } from '@/lib/ToastProvider';
 import type { DeepDiveTab } from '@/components/case/caseSignals';
 import ClaimAnalysisSections from '@/components/case/ClaimAnalysisSections';
@@ -46,6 +46,9 @@ export default function AutomotiveClaimsWorkspace({
   const [launchOpen, setLaunchOpen] = useState(false);
   const [status, setStatus] = useState<{ isLoading: boolean; progress: number; error: string | null }>({ isLoading: false, progress: 0, error: null });
   const saved = savedClaimFraud(application);
+  // Aurora and Web IQ only for a declared weather event (hail, storm…) or, for Web IQ, fire or theft.
+  const checks = claimExternalChecks(application);
+  const sections = ANALYSIS_SECTIONS.filter((section) => section !== 'web' || checks.web);
   const fraud = result ?? saved;
   const applicationId = application.id;
   const refresh = useCallback(() => {
@@ -74,9 +77,11 @@ export default function AutomotiveClaimsWorkspace({
         <ShieldCheck className="h-4 w-4" aria-hidden />
         {status.isLoading ? t('kpi.analyzing', { progress: status.progress }) : fraud ? t('fraudTab.openReport') : t('fraudTab.run')}
       </button>
-      <button type="button" onClick={() => open('web')} className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-900">
-        <Globe className="h-4 w-4" aria-hidden />{t('drawer.tabs.web')}
-      </button>
+      {checks.web && (
+        <button type="button" onClick={() => open('web')} className="inline-flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-sm font-medium text-indigo-900">
+          <Globe className="h-4 w-4" aria-hidden />{t('drawer.tabs.web')}
+        </button>
+      )}
       <button type="button" onClick={() => open('customer')} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-800">
         <HeartHandshake className="h-4 w-4" aria-hidden />{t('workspace.prepareReply')}
       </button>
@@ -85,18 +90,18 @@ export default function AutomotiveClaimsWorkspace({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {status.error && <p role="alert" className="bg-rose-50 p-3 text-sm text-rose-900">{status.error}</p>}
-      <div className={view === 'overview' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
-        {view === 'overview' && <div className="px-4 pt-3 empty:hidden"><AuroraEvidenceSummary key={application.id} savedOnly applicationId={application.id} onOpen={() => onChangeView('weather')} /></div>}
+      <div className={view === 'overview' ? 'min-h-0 flex-1 overflow-y-auto bg-slate-100 pb-24' : 'hidden'}>
+        {view === 'overview' && checks.aurora && <div className="px-4 pt-3 empty:hidden"><AuroraEvidenceSummary key={application.id} savedOnly applicationId={application.id} onOpen={() => onChangeView('weather')} /></div>}
         <AutomotiveClaimsOverview key={`${application.id}-${application.analysis_language ?? ''}`} applicationId={application.id} analysisControls={controls} />
       </div>
       {view !== 'overview' && view !== 'source' && (
         <div className="min-h-0 flex-1 overflow-y-auto bg-slate-100 p-4 pb-24">
           <div className="mx-auto max-w-[1600px] space-y-4">
             {status.isLoading && <p role="status" className="text-sm text-purple-900">{t('kpi.analyzing', { progress: status.progress })}</p>}
-            {view === 'analysis' && <ClaimAnalysisSections focus={focus} facts={<details className="rounded-xl border bg-white p-4"><summary className="cursor-pointer font-semibold">{t('facts.title')}</summary>{details('data')}</details>} renderSection={details} />}
+            {view === 'analysis' && <ClaimAnalysisSections focus={focus} sections={sections} facts={<details className="rounded-xl border bg-white p-4"><summary className="cursor-pointer font-semibold">{t('facts.title')}</summary>{details('data')}</details>} renderSection={details} />}
             {view === 'documents' && <DocumentsPanel files={application.files || []} applicationId={application.id} />}
             {view === 'customer' && <div className="rounded-xl border bg-white p-5">{details('customer')}</div>}
-            {view === 'weather' && <WeatherEvidencePanel applicationId={application.id} claimDate={getFieldValue(data.ef, ['DateSinistre', 'ClaimDate'])} webPanel={details('web')} />}
+            {view === 'weather' && <WeatherEvidencePanel applicationId={application.id} claimDate={getFieldValue(data.ef, ['DateSinistre', 'ClaimDate'])} showAurora={checks.aurora} webPanel={checks.web ? details('web') : undefined} />}
             {view === 'timeline' && <ChronologicalOverview application={application} persona="automotive_claims" fullWidth />}
             {view === 'data' && details('data')}
             {view === 'pipeline' && details('pipeline')}

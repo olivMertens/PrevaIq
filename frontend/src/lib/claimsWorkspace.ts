@@ -27,6 +27,25 @@ export function isClaimsWorkspace(persona: string): boolean {
   return ['habitation_claims', 'property_casualty_claims', 'automotive_claims'].includes(persona);
 }
 
+export interface ClaimExternalChecks {
+  /** Aurora weather evidence fits the claim (property, or an auto claim declaring a weather event). */
+  aurora: boolean;
+  /** Web IQ public sources can confirm the declared event. */
+  web: boolean;
+  /** Municipality Web IQ would search: '' when the dossier has none, null when unknown. */
+  place: string | null;
+}
+
+export function claimExternalChecks(application: Pick<ApplicationMetadata, 'persona' | 'external_checks'> | null | undefined): ClaimExternalChecks {
+  const checks = application?.external_checks;
+  const automotive = application?.persona === 'automotive_claims';
+  return {
+    aurora: checks?.aurora ?? !automotive,
+    web: checks?.web ?? !automotive,
+    place: checks ? checks.place : null,
+  };
+}
+
 export function claimCommunicationStatus(application: ApplicationMetadata | null): 'approved' | 'pending' | 'denied' {
   const recorded: unknown = application?.llm_outputs?.decision;
   if (!recorded || typeof recorded !== 'object' || !('decision' in recorded)) return 'pending';

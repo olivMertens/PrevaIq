@@ -81,7 +81,7 @@ export function buildPropertySignals(input: PropertySignalInput, t: TranslateFn,
   }
 
   const web = fraud?.web_intelligence as (NonNullable<FraudAnalysisResponse['web_intelligence']> & { skipped?: string }) | undefined;
-  if (web && !web.error) {
+  if (web && !web.error && web.skipped !== 'not_relevant') {
     const sources = web.source_urls?.length ?? 0;
     if (web.skipped) {
       raw.push({ theme: 'cover', severity: 'info', title: tc('signals.webSkipped'), detail: web.overall_assessment || '', sources: ['webIq'], tab: 'web' });

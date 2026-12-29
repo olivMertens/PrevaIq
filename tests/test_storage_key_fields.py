@@ -186,6 +186,28 @@ def test_extract_damage_areas_supports_llm_and_extracted_field_variants() -> Non
     assert [area["location"] for area in damage_areas] == ["Pare-chocs avant", "Aile droite"]
     assert damage_areas[0]["severity"] == "severe"
     assert damage_areas[0]["estimated_cost"] == 1250
+    assert damage_areas[0]["confidence"] is None
+
+
+def test_visual_damage_cost_ranges_and_explicit_confidence() -> None:
+    app_md = ApplicationMetadata(
+        id="claim-3",
+        created_at="2026-01-01T00:00:00Z",
+        external_reference=None,
+        status="completed",
+        files=[],
+        llm_outputs={
+            "damage_areas": [
+                {"location": "rear_left", "estimated_cost_range": "€1,500 - €2,000"},
+                {"location": "rear", "estimated_cost": "1.250,50 €", "confidence": 0},
+                {"location": "front", "confidence": "87,5%", "damageType": "dent"},
+            ]
+        },
+    )
+    areas = _extract_damage_areas_from_metadata(app_md, "claim-3")
+    assert [area["estimated_cost"] for area in areas] == [1500, 1250.5, 0]
+    assert [area["confidence"] for area in areas] == [None, 0, 0.875]
+    assert areas[2]["description"] == "dent"
 
 
 def test_extract_damage_areas_falls_back_to_evidence_filename() -> None:
@@ -209,4 +231,6 @@ def test_extract_damage_areas_falls_back_to_evidence_filename() -> None:
 
     assert len(damage_areas) == 1
     assert damage_areas[0]["location"] == "Portière"
+    assert damage_areas[0]["from_filename"] is True
+    assert damage_areas[0]["confidence"] is None
     assert damage_areas[0]["severity"] == "moderate"

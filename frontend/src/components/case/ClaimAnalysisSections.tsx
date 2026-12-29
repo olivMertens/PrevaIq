@@ -6,33 +6,31 @@ import { ANALYSIS_SECTIONS } from '@/lib/claimsWorkspace';
 import type { DeepDiveTab } from './caseSignals';
 import CaseTabs from './CaseTabs';
 
-export default function ClaimAnalysisSections({
-  focus,
-  facts,
-  renderSection,
-}: {
+type AnalysisSection = (typeof ANALYSIS_SECTIONS)[number];
+
+interface AnalysisSectionsProps {
   focus?: DeepDiveTab;
   facts?: React.ReactNode;
-  renderSection: (section: (typeof ANALYSIS_SECTIONS)[number]) => React.ReactNode;
-}) {
-  return <AnalysisTabs key={focus ?? 'summary'} focus={focus} facts={facts} renderSection={renderSection} />;
+  /** Sections shown, in order; every analysis section by default. */
+  sections?: readonly AnalysisSection[];
+  renderSection: (section: AnalysisSection) => React.ReactNode;
 }
 
-function AnalysisTabs({focus, facts, renderSection}: {
-  focus?: DeepDiveTab;
-  facts?: React.ReactNode;
-  renderSection: (section: (typeof ANALYSIS_SECTIONS)[number]) => React.ReactNode;
-}) {
+export default function ClaimAnalysisSections(props: AnalysisSectionsProps) {
+  return <AnalysisTabs key={props.focus ?? 'summary'} {...props} />;
+}
+
+function AnalysisTabs({focus, facts, sections = ANALYSIS_SECTIONS, renderSection}: AnalysisSectionsProps) {
   const t = useTranslations('caseCockpit');
-  const [active, setActive] = useState<(typeof ANALYSIS_SECTIONS)[number]>(
-    focus === 'cover' || focus === 'fraud' || focus === 'web' ? focus : 'summary',
+  const [active, setActive] = useState<AnalysisSection>(
+    sections.find((section) => section === focus) ?? 'summary',
   );
 
   return (
     <div className="space-y-4">
       {facts}
       <CaseTabs idPrefix="claim-analysis" label={t('workspace.analysisSections')}
-        tabs={ANALYSIS_SECTIONS.map(id => ({id, label: t(`drawer.tabs.${id}`)}))}
+        tabs={sections.map(id => ({id, label: t(`drawer.tabs.${id}`)}))}
         active={active} onChange={setActive} />
       <section role="tabpanel" id={`claim-analysis-${active}-panel`}
         aria-labelledby={`claim-analysis-${active}-tab`} tabIndex={0}

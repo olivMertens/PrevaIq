@@ -227,6 +227,7 @@ class TestAssessmentEndpoints:
         assert data["claim_id"] == "test-claim"
         assert data["overall_severity"] == "severe"
         assert [area["location"] for area in data["damage_areas"]] == ["hood", "bumper"]
+        assert [area["confidence"] for area in data["damage_areas"]] == [0.85, None]
 
     @patch("app.claims.api.load_settings")
     @patch("app.claims.api.ClaimsMediaRepository")
