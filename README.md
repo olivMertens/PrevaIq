@@ -74,7 +74,7 @@ observed weather, evidence of the loss, or proof of a successful Azure model cal
 ## What it does
 
 - **Traceable extraction**: Content Understanding GA when a usable analyzer is available, MarkItDown for office formats, and explicit layout/LLM or GPT vision fallbacks. Provenance distinguishes model-inferred fields from analyzer confidence; fallback output requires review.
-- **Bounded orchestration**: time, token and re-extraction budgets; only executable prompt steps run, not persona descriptions or metadata. Express, Complete and Fraud Investigation workflows run independent branches in parallel — no open-ended agent loop.
+- **Bounded orchestration**: time, token and re-extraction budgets; only executable prompt steps run, not persona descriptions or metadata. Up to 4 files are extracted and up to 4 analysis prompts run at once. Express, Complete and Fraud Investigation are Microsoft Agent Framework `WorkflowBuilder` graphs whose independent branches run in parallel, with conditional routing and no open-ended agent loop.
 - **Optional intent routing**: [Azure OpenAI v1 and Decisions](docs/architecture.md) can route an Auto-mode chat question to policy lookup or analysis. This requires a separate GPT-6 Luna deployment and is off by default. It does not determine coverage or payment.
 - **Fraud detection**: image authenticity, declaration-versus-evidence consistency, policy RAG (pgvector) and optional web checks, merged into a risk score and an SIU recommendation.
 - **Assisted decision**: next best action (straight-through, human review, escalation, SIU) with a confidence level and a draft customer message.

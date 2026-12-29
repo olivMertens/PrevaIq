@@ -1522,10 +1522,10 @@
     "workflowExpressDuration": "~1 min",
     "workflowCompleteName": "Complete",
     "workflowCompletePattern": "[Extraction ∥ Analysis ∥ Fraud ∥ Policy] → Risk",
-    "workflowCompleteDuration": "~2 min",
+    "workflowCompleteDuration": "~1 min",
     "workflowFraudName": "Fraud Investigation",
     "workflowFraudPattern": "[Fraud ∥ Web intel] → Cross-check → SIU",
-    "workflowFraudDuration": "~2 min",
+    "workflowFraudDuration": "~1 min",
     "workflowPhaseExtract": "Extraction and policy search…",
     "workflowPhaseAnalysis": "Parallel analysis: liability, fraud and policy…",
     "workflowPhaseDecision": "Preparing the decision…",
@@ -1600,7 +1600,8 @@
       "running": "Running",
       "completed": "Completed",
       "needs_review": "Review required",
-      "failed": "Unavailable"
+      "failed": "Unavailable",
+      "skipped": "Not applicable"
     },
     "toolBadges": {
       "policies": "RAG policies",
@@ -3141,7 +3142,7 @@
     "displayHelp": "Known claim-type and urgency labels follow the UI language in Overview and Timeline; source names and quoted evidence stay unchanged. The Currency menu in administration changes the reference currency, never a case's explicit CHF/EUR/USD values. In Ask IQ, compact suggestion buttons fill the input without a scroll strip. Answers support bold and italic emphasis; underlined policy IDs backed by citations open the policy viewer. After a successful weather refresh, the previous saved-result loading error clears.",
     "chatHistoryHelp": "Ask IQ history can be empty for a case with no saved chats. If loading fails, use Retry in History; the HTTP status helps distinguish a service or access error from an empty history. Do not replace claim documents or invent conversations to clear an error.",
     "claimsKpiColors": "Property Overview cards use rose for high-priority review, amber for required checks, green for low-risk or calm indicators, blue for context, violet for running analysis and grey when no assessment is available. Color does not establish coverage or fraud; read the labels and evidence.",
-    "claimsWorkflow": "In Customer, tone labels and the entire Email, SMS or Letter draft follow the selected language; names and source references stay unchanged. In Ask IQ, run a workflow to see the live execution plan: case reading, parallel agent checks, then synthesis. Role icons identify the agents; unavailable checks require review. The final recommendation appears first, with the execution plan and expandable agent findings below. Nothing is automatically sent or decided.",
+    "claimsWorkflow": "In Customer, tone labels and the entire Email, SMS or Letter draft follow the selected language; names and source references stay unchanged. In Ask IQ, run a workflow to see the live execution plan: case reading, parallel agent checks, then synthesis. Role icons identify the agents; unavailable checks require review; a check that does not fit the claim, such as a web check for a collision, shows Not applicable with the reason. The final recommendation appears first, with the execution plan and expandable agent findings below. Nothing is automatically sent or decided.",
     "claimsNavigation": "Use Overview for direct actions, Evidence for files and the policy, Analysis & facts for cover, fraud and Web IQ, Customer for editable drafts, and Weather & map for location and Aurora availability. The claim Timeline has a single main tab. More contains technical data. For a motor claim this view becomes Claim location, without Aurora, and Web IQ is offered only when the declaration names a weather event (hail, storm, flood…), a fire or a theft.\n\nIn Weather & map, choose Aurora evidence, Loss location or Web IQ sources; only the active panel is shown. In Aurora, choose Hourly chart, Claim timing, Provenance or Case actions. Playback is manual. Overview and Ask IQ read saved evidence only for its displayed window, even while new calculations are unavailable. Selecting a tab does not run Aurora or Web IQ.\n\nUse Review weather in Overview to open Weather & map. The compact card keeps one Check weather or Refresh action at the top. Read the maximum gust in km/h, total precipitation and loss-date comparison first; expand Explore chart, timing and sources for Hourly chart, Claim timing, Provenance or Case actions. Same day does not confirm the event hour, and an outside-window warning means these data cannot support that loss date. Technical mode setup remains in administration.",
     "openTitle": "Demo guide",
     "openBadge": "Demo",

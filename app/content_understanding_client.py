@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -1125,6 +1126,8 @@ def ensure_custom_analyzer_exists(
 # Image analyzers verified or provisioned by this process: id -> (ready, checked_at).
 _IMAGE_ANALYZER_STATE: Dict[str, tuple[bool, float]] = {}
 _IMAGE_ANALYZER_RETRY_SECONDS = 600
+# Photos are extracted in parallel: one check or provisioning at a time per process.
+_IMAGE_ANALYZER_LOCK = threading.Lock()
 
 
 def ensure_image_analyzer(
@@ -1140,6 +1143,19 @@ def ensure_image_analyzer(
     after a failure, waits ``_IMAGE_ANALYZER_RETRY_SECONDS`` before trying again; callers
     fall back to another extraction path meanwhile. Returns whether the analyzer is ready.
     """
+    with _IMAGE_ANALYZER_LOCK:
+        return _ensure_image_analyzer(
+            settings, analyzer_id, field_schema, schema_version, description
+        )
+
+
+def _ensure_image_analyzer(
+    settings: ContentUnderstandingSettings,
+    analyzer_id: str,
+    field_schema: Dict[str, Any],
+    schema_version: str,
+    description: str,
+) -> bool:
     state = _IMAGE_ANALYZER_STATE.get(analyzer_id)
     if state and (state[0] or time.monotonic() - state[1] < _IMAGE_ANALYZER_RETRY_SECONDS):
         return state[0]

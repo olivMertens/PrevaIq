@@ -1,7 +1,7 @@
 'use client';
 
 import clsx from 'clsx';
-import { AlertTriangle, Bot, CheckCircle2, ClipboardCheck, FileSearch, Globe, Loader2, Scale, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ClipboardCheck, FileSearch, Globe, Loader2, MinusCircle, Scale, ShieldAlert } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { WorkflowExecution, WorkflowStepStatus } from './types';
 
@@ -30,12 +30,12 @@ export function WorkflowAgentLabel({ agent }: { agent: string }) {
 function StepStatus({ status }: { status: WorkflowStepStatus }) {
   const t = useTranslations('chat');
   const Icon = status === 'running' ? Loader2 : status === 'completed' ? CheckCircle2
-    : status === 'failed' || status === 'needs_review' ? AlertTriangle : null;
+    : status === 'failed' || status === 'needs_review' ? AlertTriangle : status === 'skipped' ? MinusCircle : null;
   return <span className={clsx('inline-flex items-center gap-1 text-xs', {
     'text-violet-700': status === 'running',
     'text-emerald-700': status === 'completed',
     'text-amber-800': status === 'needs_review' || status === 'failed',
-    'text-slate-500': status === 'waiting',
+    'text-slate-500': status === 'waiting' || status === 'skipped',
   })}>
     {Icon && <Icon className={clsx('h-3.5 w-3.5 flex-none', status === 'running' && 'animate-spin')} aria-hidden />}
     {t(`workflowStepStatus.${status}`)}

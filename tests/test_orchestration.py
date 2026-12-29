@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -143,29 +145,30 @@ def test_full_reanalysis_keeps_the_decision_and_saved_forecasts(tmp_path):
             "aurora_demo": forecast,
         },
     )
-    fresh = {"visual_damage_analysis": {"parsed": {"severity": "moderate"}}}
+    fresh = {"parsed": {"severity": "moderate"}}
 
     with (
-        patch("app.processing._run_section_prompts", return_value=fresh),
+        patch("app.processing._run_single_prompt", return_value=fresh),
         patch("app.processing.save_application_metadata"),
     ):
         run_underwriting_prompts(_settings(tmp_path), app_md, sections_to_run=None)
 
     outputs = app_md.llm_outputs
-    assert outputs["damage_assessment"] == fresh
+    assert outputs["damage_assessment"] == {"visual_damage_analysis": fresh}
     assert outputs["decision"] == decision
     assert outputs["aurora"] == outputs["aurora_demo"] == forecast
 
 
 def test_failed_analysis_steps_are_logged_for_the_alert(tmp_path, caplog):
     app_md = _app(persona="habitation_claims", document_markdown="# Claim")
-    failed = {
-        "visual_damage_analysis": {"parsed": {"_error": "Failed to parse JSON response."}},
-        "coverage": {"parsed": {"covered": True}},
-    }
+
+    def run(**kwargs):
+        if kwargs["subsection"] == "visual_damage_analysis":
+            return {"parsed": {"_error": "Failed to parse JSON response."}}
+        return {"parsed": {"covered": True}}
 
     with (
-        patch("app.processing._run_section_prompts", return_value=failed),
+        patch("app.processing._run_single_prompt", side_effect=run),
         patch("app.processing.save_application_metadata"),
         caplog.at_level(logging.WARNING, logger="underwriting_assistant"),
     ):
@@ -178,7 +181,63 @@ def test_failed_analysis_steps_are_logged_for_the_alert(tmp_path, caplog):
     ]
     assert message.startswith(f"Analysis steps failed for application {app_md.id}: ")
     assert "damage_assessment.visual_damage_analysis" in message
-    assert "damage_assessment.coverage" not in message
+    assert "liability_assessment.coverage_verification" not in message
+
+
+_THREE_SECTIONS = {section: {"a": "Prompt a", "b": "Prompt b"} for section in ("s1", "s2", "s3")}
+
+
+def test_analysis_prompts_of_all_sections_share_one_bounded_pool(tmp_path):
+    lock = threading.Lock()
+    running = peak = 0
+
+    def run(**kwargs):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        time.sleep(0.05)
+        with lock:
+            running -= 1
+        return {"parsed": {"step": f"{kwargs['section']}.{kwargs['subsection']}"}}
+
+    app_md = _app(persona="habitation_claims", document_markdown="# Claim")
+    with (
+        patch("app.processing._run_single_prompt", side_effect=run),
+        patch("app.processing.save_application_metadata"),
+    ):
+        run_underwriting_prompts(
+            _settings(tmp_path), app_md, prompts_override=_THREE_SECTIONS, max_parallel_prompts=4
+        )
+
+    # Sections no longer wait for each other: 6 prompts, 4 at a time.
+    assert peak == 4
+    assert list(app_md.llm_outputs) == ["s1", "s2", "s3"]
+    assert all(list(subs) == ["a", "b"] for subs in app_md.llm_outputs.values())
+    assert app_md.llm_outputs["s2"]["b"]["parsed"] == {"step": "s2.b"}
+
+
+def test_spent_analysis_budget_stops_the_next_prompts(tmp_path):
+    settings = _settings(tmp_path)
+    settings.processing.analysis_token_budget = 10
+    app_md = _app(persona="habitation_claims", document_markdown="# Claim")
+    with (
+        patch(
+            "app.processing._run_single_prompt",
+            return_value={"parsed": {}, "usage": {"total_tokens": 10}},
+        ) as prompt,
+        patch("app.processing.save_application_metadata"),
+    ):
+        run_underwriting_prompts(
+            settings, app_md, prompts_override=_THREE_SECTIONS, max_parallel_prompts=1
+        )
+
+    assert prompt.call_count == 1
+    trace = app_md.orchestration["stages"]["analysis"]
+    assert trace["skipped"] == ["s1.b", "s2", "s3"]
+    assert list(app_md.llm_outputs) == ["s1"]
+    codes = {r["code"] for r in app_md.orchestration["review"]["reasons"]}
+    assert "analysis_budget_exhausted" in codes
 
 
 # Stable API/UI contract: new keys may be added, existing keys must never disappear.

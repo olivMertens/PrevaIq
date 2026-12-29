@@ -1,17 +1,33 @@
-"""WorkbenchIQ claim workflows — multi-agent orchestration on Microsoft Agent Framework.
+"""WorkbenchIQ claim workflows — multi-agent graphs on Microsoft Agent Framework.
 
-Three workflows, all fan-out / fan-in with ``asyncio.gather``:
+Each run builds a ``WorkflowBuilder`` graph (a MAF ``Workflow`` runs one execution at a
+time, so graphs are not shared between requests):
+
+    ReadContext ──fan-out──▶ parallel branches ──fan-in──▶ synthesis ──▶ output
 
 1. Express — [Extract ∥ Policy] → Decision
-2. Complet — [Extract ∥ Analysis ∥ Fraud ∥ Policy] → Risk
-3. Fraude  — [FraudDetector ∥ WebIntelligence] → CrossChecker
+2. Complet — [Extract ∥ Analysis ∥ Fraud evidence ∥ Policy] → Risk
+3. Fraude  — [Fraud evidence ∥ Web check] → CrossChecker
+
+A branch with a condition is a sub-workflow (``WorkflowExecutor``) whose switch-case edges
+pick the path, so every branch stays one superstep deep and the fan-in receives exactly
+one message per branch:
+
+* Fraud evidence: no photos → explained skip; the stored fraud analysis still describes
+  the claim → reused; otherwise → the fraud pipeline runs once and is stored (no agent sits
+  in front of it, see ``fraud_evidence``).
+* Web check (Fraude): an event public sources can confirm and a municipality to search →
+  WebIntelligence agent; otherwise → explained skip.
 
 Latency design:
 * The dossier context is read once, concurrently and without any LLM call, then injected
   into every prompt, so agents no longer spend model round-trips on read-only tools.
-* Every independent agent runs in the same parallel stage; only synthesizers wait.
-* Each agent has its own timeout; a failed branch becomes a flagged step, not a failed run.
+* Every independent branch runs in the same superstep; only the synthesizer waits.
+* Each step has its own timeout; a failed branch becomes a flagged step, not a failed run.
 * Summarization-only agents use the nano tier; synthesizers use the chat tier.
+
+The live UI events (plan, context stage, step running / terminal) are read from the MAF
+event stream: ``executor_invoked`` and ``executor_completed``.
 """
 
 from __future__ import annotations
@@ -20,13 +36,28 @@ import asyncio
 import re
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, replace
 from typing import Any
 
+from agent_framework import (
+    Case,
+    Default,
+    Executor,
+    Workflow,
+    WorkflowBuilder,
+    WorkflowContext,
+    WorkflowExecutor,
+    handler,
+)
+
+from ..claim_checks import claim_search_place, web_check_relevant
 from ..config import Settings
-from ..languages import base_language, language_instruction, require_language
+from ..languages import base_language, language_instruction, localized_message, require_language
 from ..telemetry import add_span_event, record_span_error, start_span
 from ..utils import setup_logging
+from . import fraud_evidence
 from .agents import _agent_options, _create_agent, _get_chat_client
+from .tools import claim_image_files
 
 logger = setup_logging()
 
@@ -160,31 +191,53 @@ async def _run_agent_with_refusal_retry(
     return _sanitize_refusal(text, agent_name=agent_name, language=language)
 
 
+@dataclass(frozen=True)
+class StepResult:
+    """What one branch or synthesizer produced, as the UI and the synthesizer read it."""
+
+    agent: str
+    text: str
+    status: str  # completed | needs_review | failed | skipped
+    duration_ms: int = 0
+
+
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
+def _status(text: str) -> str:
+    return "needs_review" if _requires_human_review(text) else "completed"
+
+
+_STEP_FAILURES = {
+    "timeout": {"en": "timed out", "fr": "délai dépassé", "de": "Zeitüberschreitung"},
+    "error": {
+        "en": "step unavailable",
+        "fr": "étape indisponible",
+        "de": "Schritt nicht verfügbar",
+    },
+}
+
+
+def _failed_step(agent_name: str, language: str, kind: str, started: float) -> StepResult:
+    message = _STEP_FAILURES[kind][base_language(language)]
+    return StepResult(
+        agent_name,
+        f"> ⚠️ {agent_name}: {message} — `requires_human_review: true`.",
+        "failed",
+        _elapsed_ms(started),
+    )
+
+
 async def _run_step(
     agent: Any,
     prompt: str,
     *,
     agent_name: str,
     language: str = "en",
-    on_event: WorkflowEventCallback | None = None,
-) -> str:
+) -> StepResult:
     """Run one agent with a timeout; a failure becomes a flagged step, not a workflow error."""
     started = time.perf_counter()
-    if on_event:
-        await on_event({"type": "step", "agent": agent_name, "status": "running"})
-
-    async def finish(text: str, status: str) -> str:
-        if on_event:
-            await on_event(
-                {
-                    "type": "step",
-                    "agent": agent_name,
-                    "status": status,
-                    "duration_ms": round((time.perf_counter() - started) * 1000),
-                }
-            )
-        return text
-
     logger.debug("Workflow step %s started (prompt_chars=%d)", agent_name, len(prompt))
     with start_span(
         f"workflow.step {agent_name}",
@@ -210,26 +263,12 @@ async def _run_step(
                 span, f"timed out after {AGENT_TIMEOUT_SECONDS}s", error_type="timeout"
             )
             span.set_attribute("workbenchiq.requires_human_review", True)
-            message = {
-                "en": "timed out",
-                "fr": "délai dépassé",
-                "de": "Zeitüberschreitung",
-            }[base_language(language)]
-            return await finish(
-                f"> ⚠️ {agent_name}: {message} — `requires_human_review: true`.", "failed"
-            )
+            return _failed_step(agent_name, language, "timeout", started)
         except Exception as exc:
             logger.exception("Workflow step %s failed", agent_name)
             record_span_error(span, exc)
             span.set_attribute("workbenchiq.requires_human_review", True)
-            message = {
-                "en": "step unavailable",
-                "fr": "étape indisponible",
-                "de": "Schritt nicht verfügbar",
-            }[base_language(language)]
-            return await finish(
-                f"> ⚠️ {agent_name}: {message} — `requires_human_review: true`.", "failed"
-            )
+            return _failed_step(agent_name, language, "error", started)
         span.set_attribute("workbenchiq.response_chars", len(text))
         span.set_attribute(
             "workbenchiq.requires_human_review",
@@ -241,7 +280,7 @@ async def _run_step(
             (time.perf_counter() - started) * 1000,
             len(text),
         )
-        return await finish(text, "needs_review" if _requires_human_review(text) else "completed")
+        return StepResult(agent_name, text, _status(text), _elapsed_ms(started))
 
 
 async def _read_context(app_id: str, *, customer_history: bool = False) -> str:
@@ -288,8 +327,23 @@ async def _read_context(app_id: str, *, customer_history: bool = False) -> str:
     return context
 
 
+async def _load_claim(settings: Settings, app_id: str) -> Any:
+    """The claim metadata routers read, or None when it cannot be loaded."""
+    from ..storage import load_application
+
+    try:
+        return await asyncio.to_thread(load_application, settings.app.storage_root, app_id)
+    except Exception:
+        logger.warning("Workflow routing could not load claim %s", app_id, exc_info=True)
+        return None
+
+
 def _with_context(task: str, context: str) -> str:
     return f"{task}\n\n--- CONTEXTE DU DOSSIER ---\n{context or '(indisponible)'}\n--- FIN ---"
+
+
+def _merged(results: list[StepResult]) -> str:
+    return "\n\n---\n\n".join(f"[{result.agent}]\n{result.text}" for result in results)
 
 
 def workflow_plan(workflow_id: str) -> list[dict[str, Any]]:
@@ -299,30 +353,6 @@ def workflow_plan(workflow_id: str) -> list[dict[str, Any]]:
         {"id": "parallel", "agents": agents[:-1]},
         {"id": "synthesis", "agents": agents[-1:]},
     ]
-
-
-async def _prepare_context(
-    app_id: str,
-    workflow_id: str,
-    on_event: WorkflowEventCallback | None,
-    *,
-    customer_history: bool = False,
-) -> str:
-    if on_event:
-        await on_event({"type": "plan", "plan": workflow_plan(workflow_id)})
-        await on_event({"type": "stage", "id": "context", "status": "running"})
-    context = await _read_context(app_id, customer_history=customer_history)
-    if not context:
-        logger.warning("Workflow %s has no readable context for %s", workflow_id, app_id)
-    if on_event:
-        await on_event(
-            {
-                "type": "stage",
-                "id": "context",
-                "status": "completed" if context else "failed",
-            }
-        )
-    return context
 
 
 # Agents are stateless config holders: cache them on everything that defines them
@@ -403,6 +433,345 @@ def _result(
     }
 
 
+# ── Graph executors ──────────────────────────────────────────────
+
+CONTEXT_STEP = "ReadContext"
+_RUN_STATE = "workbenchiq.run"
+
+
+@dataclass(frozen=True)
+class _Run:
+    """The claim a workflow run works on, with the context read once for every step."""
+
+    app_id: str
+    language: str
+    context: str = ""
+
+
+@dataclass(frozen=True)
+class _Routed:
+    """A run and the path the router of a conditional branch chose for it."""
+
+    run: _Run
+    route: str
+    started: float
+    app_md: Any = None
+    analysis: dict[str, Any] | None = None
+
+
+class _ReadContext(Executor):
+    """Start of every graph: reads the dossier context once, without any LLM call."""
+
+    def __init__(self, *, customer_history: bool) -> None:
+        super().__init__(id=CONTEXT_STEP)
+        self._customer_history = customer_history
+
+    @handler
+    async def read(self, run: _Run, ctx: WorkflowContext[_Run]) -> None:
+        context = await _read_context(run.app_id, customer_history=self._customer_history)
+        if not context:
+            logger.warning("Workflow has no readable context for %s", run.app_id)
+        run = replace(run, context=context)
+        ctx.set_state(_RUN_STATE, run)
+        await ctx.send_message(run)
+
+
+class _AgentStep(Executor):
+    """One agent. Inside a routed sub-workflow its result is the sub-workflow output."""
+
+    def __init__(
+        self,
+        agent: Any,
+        name: str,
+        task: Callable[[_Run], str],
+        *,
+        as_output: bool = False,
+    ) -> None:
+        super().__init__(id=name)
+        self._agent = agent
+        self._task = task
+        self._as_output = as_output
+
+    async def _step(self, run: _Run, started: float, ctx: WorkflowContext) -> None:
+        result = await _run_step(
+            self._agent,
+            _with_context(self._task(run), run.context),
+            agent_name=self.id,
+            language=run.language,
+        )
+        result = replace(result, duration_ms=_elapsed_ms(started))
+        if self._as_output:
+            await ctx.yield_output(result)
+        else:
+            await ctx.send_message(result)
+
+    @handler
+    async def from_run(self, run: _Run, ctx: WorkflowContext[StepResult, StepResult]) -> None:
+        await self._step(run, time.perf_counter(), ctx)
+
+    @handler
+    async def from_route(
+        self, routed: _Routed, ctx: WorkflowContext[StepResult, StepResult]
+    ) -> None:
+        await self._step(routed.run, routed.started, ctx)
+
+
+class _Synthesis(Executor):
+    """Fan-in target: one agent consolidates every branch, then the run's output."""
+
+    def __init__(
+        self, agent: Any, name: str, prompt: Callable[[_Run, list[StepResult]], str]
+    ) -> None:
+        super().__init__(id=name)
+        self._agent = agent
+        self._prompt = prompt
+
+    @handler
+    async def synthesize(
+        self, results: list[StepResult], ctx: WorkflowContext[None, list[StepResult]]
+    ) -> None:
+        run: _Run = ctx.get_state(_RUN_STATE)
+        result = await _run_step(
+            self._agent, self._prompt(run, results), agent_name=self.id, language=run.language
+        )
+        await ctx.yield_output([*results, result])
+
+
+class _Skip(Executor):
+    """A routed branch that does not apply to the claim: a step that says why."""
+
+    def __init__(self, agent_name: str, reason: str) -> None:
+        super().__init__(id=f"{agent_name}.{reason}")
+        self._agent_name = agent_name
+        self._reason = reason
+
+    @handler
+    async def skip(self, routed: _Routed, ctx: WorkflowContext[None, StepResult]) -> None:
+        logger.info(
+            "Workflow step %s skipped for %s: %s",
+            self._agent_name,
+            routed.run.app_id,
+            self._reason,
+        )
+        text = localized_message(self._reason, routed.run.language)
+        await ctx.yield_output(
+            StepResult(self._agent_name, text, "skipped", _elapsed_ms(routed.started))
+        )
+
+
+class _FraudRouter(Executor):
+    """Fraud evidence route: no photos, a stored analysis still current, or the pipeline."""
+
+    def __init__(self, settings: Settings, agent_name: str) -> None:
+        super().__init__(id=f"{agent_name}.route")
+        self._settings = settings
+
+    @handler
+    async def route(self, run: _Run, ctx: WorkflowContext[_Routed]) -> None:
+        started = time.perf_counter()
+        app_md = await _load_claim(self._settings, run.app_id)
+        analysis = None
+        route = fraud_evidence.PIPELINE
+        try:
+            if app_md is not None and not claim_image_files(app_md):
+                route = "fraud_no_photos"
+            elif app_md is not None:
+                analysis = fraud_evidence.current_fraud_analysis(app_md)
+                route = fraud_evidence.STORED if analysis else fraud_evidence.PIPELINE
+        except Exception:
+            logger.warning("Fraud evidence routing failed for %s", run.app_id, exc_info=True)
+        logger.info("Workflow fraud evidence for %s: %s", run.app_id, route)
+        await ctx.send_message(_Routed(run, route, started, app_md, analysis))
+
+
+class _FraudEvidenceStep(Executor):
+    """Fraud evidence from the stored analysis or one fraud pipeline run, without an agent.
+
+    A pipeline that outlives the step timeout still stores its result for the fraud panel.
+    """
+
+    def __init__(self, settings: Settings, agent_name: str, source: str) -> None:
+        super().__init__(id=f"{agent_name}.{source}")
+        self._settings = settings
+        self._agent_name = agent_name
+        self._source = source
+
+    def _evidence(self, routed: _Routed) -> fraud_evidence.FraudEvidence:
+        run = routed.run
+        if self._source == fraud_evidence.STORED:
+            return fraud_evidence.stored_fraud_evidence(
+                self._settings, routed.app_md, routed.analysis, run.language
+            )
+        return fraud_evidence.run_fraud_evidence(self._settings, run.app_id, run.language)
+
+    @handler
+    async def collect(self, routed: _Routed, ctx: WorkflowContext[None, StepResult]) -> None:
+        name, language = self._agent_name, routed.run.language
+        with start_span(
+            f"workflow.step {name}",
+            {"workbenchiq.workflow.step": name, "workbenchiq.workflow.route": self._source},
+        ) as span:
+            try:
+                evidence = await asyncio.wait_for(
+                    asyncio.to_thread(self._evidence, routed), timeout=AGENT_TIMEOUT_SECONDS
+                )
+                text = fraud_evidence.render_fraud_evidence(evidence, language)
+                review = fraud_evidence.needs_review(evidence.analysis)
+                result = StepResult(
+                    name,
+                    text,
+                    "needs_review" if review else "completed",
+                    _elapsed_ms(routed.started),
+                )
+                span.set_attribute("workbenchiq.requires_human_review", review)
+            except asyncio.TimeoutError:
+                logger.warning(
+                    "Fraud evidence %s timed out for %s", self._source, routed.run.app_id
+                )
+                record_span_error(
+                    span, f"timed out after {AGENT_TIMEOUT_SECONDS}s", error_type="timeout"
+                )
+                result = _failed_step(name, language, "timeout", routed.started)
+            except Exception as exc:
+                logger.exception("Fraud evidence %s failed for %s", self._source, routed.run.app_id)
+                record_span_error(span, exc)
+                result = _failed_step(name, language, "error", routed.started)
+        await ctx.yield_output(result)
+
+
+class _WebRouter(Executor):
+    """Web check route: the agent only when public sources can confirm the declared event."""
+
+    def __init__(self, settings: Settings, agent_name: str) -> None:
+        super().__init__(id=f"{agent_name}.route")
+        self._settings = settings
+
+    @handler
+    async def route(self, run: _Run, ctx: WorkflowContext[_Routed]) -> None:
+        started = time.perf_counter()
+        app_md = await _load_claim(self._settings, run.app_id)
+        route = "agent"
+        try:
+            if app_md is not None and not web_check_relevant(app_md):
+                route = "webiq_not_relevant"
+            elif app_md is not None and not claim_search_place(app_md):
+                route = "webiq_missing_location"
+        except Exception:
+            logger.warning("Web check routing failed for %s", run.app_id, exc_info=True)
+        logger.info("Workflow web check for %s: %s", run.app_id, route)
+        await ctx.send_message(_Routed(run, route, started, app_md))
+
+
+def _route_is(route: str) -> Callable[[_Routed], bool]:
+    return lambda routed: routed.route == route
+
+
+def _routed_branch(name: str, router: Executor, cases: list[Case | Default]) -> WorkflowExecutor:
+    """A branch whose path is chosen by switch-case edges, run as one parent executor."""
+    graph = (
+        WorkflowBuilder(start_executor=router, name=f"{name}-routing")
+        .add_switch_case_edge_group(router, cases)
+        .build()
+    )
+    return WorkflowExecutor(graph, id=name)
+
+
+def _fraud_branch(settings: Settings, name: str) -> WorkflowExecutor:
+    return _routed_branch(
+        name,
+        _FraudRouter(settings, name),
+        [
+            Case(condition=_route_is("fraud_no_photos"), target=_Skip(name, "fraud_no_photos")),
+            Case(
+                condition=_route_is(fraud_evidence.STORED),
+                target=_FraudEvidenceStep(settings, name, fraud_evidence.STORED),
+            ),
+            Default(target=_FraudEvidenceStep(settings, name, fraud_evidence.PIPELINE)),
+        ],
+    )
+
+
+def _graph(
+    workflow_id: str,
+    branches: list[Executor],
+    synthesis: _Synthesis,
+    *,
+    customer_history: bool = False,
+) -> Workflow:
+    context = _ReadContext(customer_history=customer_history)
+    return (
+        WorkflowBuilder(
+            start_executor=context,
+            name=f"prevaiq-{workflow_id}",
+            description=WORKFLOWS[workflow_id]["pattern"],
+        )
+        .add_fan_out_edges(context, branches)
+        .add_fan_in_edges(branches, synthesis)
+        .build()
+    )
+
+
+def _step_results(data: Any, agent: str) -> list[StepResult]:
+    """The StepResult of ``agent`` among an executor's sent messages and yielded outputs."""
+    found: list[StepResult] = []
+    for item in data if isinstance(data, list) else [data]:
+        for candidate in item if isinstance(item, list) else [item]:
+            if isinstance(candidate, StepResult) and candidate.agent == agent:
+                found.append(candidate)
+    return found[-1:]
+
+
+async def _run_graph(
+    workflow_id: str,
+    graph: Workflow,
+    run: _Run,
+    on_event: WorkflowEventCallback | None,
+) -> dict[str, Any]:
+    """Run a graph and turn its MAF event stream into the UI's live events."""
+
+    async def emit(event: dict[str, Any]) -> None:
+        if on_event:
+            await on_event(event)
+
+    agents = set(WORKFLOWS[workflow_id]["agents"])
+    await emit({"type": "plan", "plan": workflow_plan(workflow_id)})
+    steps: list[StepResult] | None = None
+    context_available = False
+    stream = graph.run(run, stream=True)
+    async for event in stream:
+        executor_id = getattr(event, "executor_id", None)
+        if event.type == "executor_invoked" and executor_id == CONTEXT_STEP:
+            await emit({"type": "stage", "id": "context", "status": "running"})
+        elif event.type == "executor_invoked" and executor_id in agents:
+            await emit({"type": "step", "agent": executor_id, "status": "running"})
+        elif event.type == "executor_completed" and executor_id == CONTEXT_STEP:
+            context_available = any(
+                isinstance(message, _Run) and bool(message.context) for message in event.data or []
+            )
+            status = "completed" if context_available else "failed"
+            await emit({"type": "stage", "id": "context", "status": status})
+        elif event.type == "executor_completed" and executor_id in agents:
+            for result in _step_results(event.data, executor_id):
+                await emit(
+                    {
+                        "type": "step",
+                        "agent": result.agent,
+                        "status": result.status,
+                        "duration_ms": result.duration_ms,
+                    }
+                )
+        elif event.type == "output":
+            steps = event.data
+    await stream.get_final_response()
+    if not steps:
+        raise RuntimeError(f"Workflow {workflow_id} produced no result")
+    return _result(
+        workflow_id,
+        [(step.agent, step.text) for step in steps],
+        context_available=context_available,
+    )
+
+
 # ── Workflow definitions ─────────────────────────────────────────
 
 
@@ -417,8 +786,6 @@ async def create_express_workflow(
     from .tools import search_policies
 
     lang = language_instruction(require_language(language))
-    context = await _prepare_context(app_id, "express", on_event)
-
     extract_agent = _cached_agent(
         settings,
         name="ExtractAgent",
@@ -457,46 +824,32 @@ async def create_express_workflow(
         ),
     )
 
-    extract_text, policy_text = await asyncio.gather(
-        _run_step(
-            extract_agent,
-            _with_context(f"Summarize application {app_id}.", context),
-            agent_name="ExtractAgent",
-            language=language,
-            on_event=on_event,
-        ),
-        _run_step(
-            policy_agent,
-            _with_context(
-                f"Cite the Conditions Générales articles, exclusions and franchise that "
-                f"apply to application {app_id}.",
-                context,
-            ),
-            agent_name="PolicyAgent",
-            language=language,
-            on_event=on_event,
-        ),
-    )
-    decision_text = await _run_step(
-        decision_agent,
-        _with_context(
-            f"Synthesize the documented analysis for application {app_id}.\n\n"
-            f"[ExtractAgent]\n{extract_text}\n\n---\n\n[PolicyAgent]\n{policy_text}",
-            context,
-        ),
-        agent_name="DecisionAgent",
-        language=language,
-        on_event=on_event,
-    )
-    return _result(
+    graph = _graph(
         "express",
         [
-            ("ExtractAgent", extract_text),
-            ("PolicyAgent", policy_text),
-            ("DecisionAgent", decision_text),
+            _AgentStep(
+                extract_agent, "ExtractAgent", lambda run: f"Summarize application {run.app_id}."
+            ),
+            _AgentStep(
+                policy_agent,
+                "PolicyAgent",
+                lambda run: (
+                    "Cite the Conditions Générales articles, exclusions and franchise that "
+                    f"apply to application {run.app_id}."
+                ),
+            ),
         ],
-        context_available=bool(context),
+        _Synthesis(
+            decision_agent,
+            "DecisionAgent",
+            lambda run, results: _with_context(
+                f"Synthesize the documented analysis for application {run.app_id}.\n\n"
+                + _merged(results),
+                run.context,
+            ),
+        ),
     )
+    return await _run_graph("express", graph, _Run(app_id, language), on_event)
 
 
 async def create_complet_workflow(
@@ -506,12 +859,10 @@ async def create_complet_workflow(
     language: str = "en",
     on_event: WorkflowEventCallback | None = None,
 ) -> dict[str, Any]:
-    """Complet: [Extract ∥ Analysis ∥ Fraud ∥ Policy] → Risk, for complex claims."""
-    from .tools import analyze_image_fraud, search_policies
+    """Complet: [Extract ∥ Analysis ∥ Fraud evidence ∥ Policy] → Risk, for complex claims."""
+    from .tools import search_policies
 
     lang = language_instruction(require_language(language))
-    context = await _prepare_context(app_id, "complet", on_event, customer_history=True)
-
     extract_agent = _cached_agent(
         settings,
         name="ExtractAgent",
@@ -533,17 +884,6 @@ async def create_complet_workflow(
             lang,
         ),
         tools=[search_policies],
-    )
-    fraud_agent = _cached_agent(
-        settings,
-        name="FraudAgent",
-        instructions=_role(
-            "ROLE: Fraud-indicator detection specialist. Use analyze_image_fraud to check "
-            "image authenticity and declaration consistency, and use the customer history in "
-            "the context to surface patterns. Output documented indicators only.",
-            lang,
-        ),
-        tools=[analyze_image_fraud],
     )
     policy_agent = _cached_agent(
         settings,
@@ -568,44 +908,41 @@ async def create_complet_workflow(
         ),
     )
 
-    branches = {
-        "ExtractAgent": (extract_agent, f"Summarize application {app_id}."),
-        "AnalysisAgent": (
-            analysis_agent,
-            f"Analyze documented liability, damage severity and coverage for application {app_id}.",
+    graph = _graph(
+        "complet",
+        [
+            _AgentStep(
+                extract_agent, "ExtractAgent", lambda run: f"Summarize application {run.app_id}."
+            ),
+            _AgentStep(
+                analysis_agent,
+                "AnalysisAgent",
+                lambda run: (
+                    "Analyze documented liability, damage severity and coverage for "
+                    f"application {run.app_id}."
+                ),
+            ),
+            _fraud_branch(settings, "FraudAgent"),
+            _AgentStep(
+                policy_agent,
+                "PolicyAgent",
+                lambda run: (
+                    "Cite the Conditions Générales articles, exclusions and franchise for "
+                    f"application {run.app_id}."
+                ),
+            ),
+        ],
+        _Synthesis(
+            risk_agent,
+            "RiskAgent",
+            lambda run, results: (
+                f"Consolidate the outputs for application {run.app_id} into a structured "
+                f"risk analysis.\n\n{_merged(results)}"
+            ),
         ),
-        "FraudAgent": (
-            fraud_agent,
-            f"Surface documented fraud indicators for application {app_id}.",
-        ),
-        "PolicyAgent": (
-            policy_agent,
-            f"Cite the Conditions Générales articles, exclusions and franchise for application {app_id}.",
-        ),
-    }
-    texts = await asyncio.gather(
-        *(
-            _run_step(
-                agent,
-                _with_context(task, context),
-                agent_name=name,
-                language=language,
-                on_event=on_event,
-            )
-            for name, (agent, task) in branches.items()
-        )
+        customer_history=True,
     )
-    steps = list(zip(branches, texts))
-    merged = "\n\n---\n\n".join(f"[{name}]\n{text}" for name, text in steps)
-    risk_text = await _run_step(
-        risk_agent,
-        f"Consolidate the outputs for application {app_id} into a structured risk analysis."
-        f"\n\n{merged}",
-        agent_name="RiskAgent",
-        language=language,
-        on_event=on_event,
-    )
-    return _result("complet", [*steps, ("RiskAgent", risk_text)], context_available=bool(context))
+    return await _run_graph("complet", graph, _Run(app_id, language), on_event)
 
 
 async def create_fraud_workflow(
@@ -615,23 +952,10 @@ async def create_fraud_workflow(
     language: str = "en",
     on_event: WorkflowEventCallback | None = None,
 ) -> dict[str, Any]:
-    """Fraude: [FraudDetector ∥ WebIntelligence] → CrossChecker, for SIU investigations."""
-    from .tools import analyze_image_fraud, resolve_web_tool, search_policies
+    """Fraude: [Fraud evidence ∥ Web check] → CrossChecker, for SIU investigations."""
+    from .tools import resolve_web_tool, search_policies
 
     lang = language_instruction(require_language(language))
-    context = await _prepare_context(app_id, "fraude", on_event, customer_history=True)
-
-    fraud_agent = _cached_agent(
-        settings,
-        name="FraudDetector",
-        instructions=_role(
-            "ROLE: Fraud-indicator detector using computer vision. Use analyze_image_fraud on "
-            "the application images for authenticity markers, manipulation indicators and "
-            "AI-generation signs. Output indicators only, never a fraud determination.",
-            lang,
-        ),
-        tools=[analyze_image_fraud],
-    )
     webintel_instructions = _role(
         "ROLE: Open-source intelligence analyst. Search public sources (Cat-Nat decrees, "
         "weather, Argus pricing, news) relevant to the declared event and cross-reference "
@@ -666,46 +990,45 @@ async def create_fraud_workflow(
         tools=[search_policies],
     )
 
-    fraud_text, webintel_text = await asyncio.gather(
-        _run_step(
-            fraud_agent,
-            _with_context(f"Analyze the images of application {app_id}.", context),
-            agent_name="FraudDetector",
-            language=language,
-            on_event=on_event,
-        ),
-        _run_step(
-            webintel_agent,
-            _with_context(
-                f"Verify the declared event of application {app_id} against public sources.",
-                context,
-            ),
-            agent_name="WebIntelligence",
-            language=language,
-            on_event=on_event,
-        ),
-    )
-
-    crosscheck_text = await _run_step(
-        crosscheck_agent,
-        _with_context(
-            f"Produce the SIU recommendation for application {app_id}.\n\n"
-            f"[FraudDetector]\n{fraud_text}\n\n---\n\n[WebIntelligence]\n{webintel_text}",
-            context,
-        ),
-        agent_name="CrossChecker",
-        language=language,
-        on_event=on_event,
-    )
-    return _result(
-        "fraude",
+    web_name = "WebIntelligence"
+    web_branch = _routed_branch(
+        web_name,
+        _WebRouter(settings, web_name),
         [
-            ("FraudDetector", fraud_text),
-            ("WebIntelligence", webintel_text),
-            ("CrossChecker", crosscheck_text),
+            Case(
+                condition=_route_is("agent"),
+                target=_AgentStep(
+                    webintel_agent,
+                    web_name,
+                    lambda run: (
+                        f"Verify the declared event of application {run.app_id} against "
+                        "public sources."
+                    ),
+                    as_output=True,
+                ),
+            ),
+            Case(
+                condition=_route_is("webiq_missing_location"),
+                target=_Skip(web_name, "webiq_missing_location"),
+            ),
+            Default(target=_Skip(web_name, "webiq_not_relevant")),
         ],
-        context_available=bool(context),
     )
+    graph = _graph(
+        "fraude",
+        [_fraud_branch(settings, "FraudDetector"), web_branch],
+        _Synthesis(
+            crosscheck_agent,
+            "CrossChecker",
+            lambda run, results: _with_context(
+                f"Produce the SIU recommendation for application {run.app_id}.\n\n"
+                + _merged(results),
+                run.context,
+            ),
+        ),
+        customer_history=True,
+    )
+    return await _run_graph("fraude", graph, _Run(app_id, language), on_event)
 
 
 # ── Workflow registry ────────────────────────────────────────────

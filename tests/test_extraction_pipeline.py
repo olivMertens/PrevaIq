@@ -11,6 +11,9 @@ Tests the complete workflow:
 
 from __future__ import annotations
 
+import threading
+import time
+
 import pytest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -185,6 +188,56 @@ def _settings(tmp_path):
         fraud_detection=FraudDetectionSettings(),
         markitdown=MarkItDownSettings(preferred_extensions=(".eml",)),
     )
+
+
+def test_files_are_extracted_in_parallel_and_merged_in_upload_order(tmp_path):
+    names = [f"doc{i}.docx" for i in range(6)]
+    lock = threading.Lock()
+    running = peak = 0
+
+    def analyze(_settings, file_path, file_bytes, analyzer_id):
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+        # The first upload finishes last: the merge must not follow completion order.
+        time.sleep(0.04 * (len(names) - names.index(file_path)))
+        with lock:
+            running -= 1
+        return {"name": file_path}
+
+    def pages(payload):
+        return {
+            "pages": [{"page_number": n, "markdown": f"{payload['name']} p{n}"} for n in (1, 2)]
+        }
+
+    app_md = ApplicationMetadata(
+        id="app1",
+        created_at="2026-01-01T00:00:00Z",
+        external_reference=None,
+        status="pending",
+        persona="habitation_claims",
+        files=[StoredFile(filename=name, path=name) for name in names],
+    )
+    with (
+        patch("app.processing.load_file_content", return_value=b"doc"),
+        patch("app.processing.analyze_document", side_effect=analyze),
+        patch("app.processing.extract_fields_with_confidence", return_value={}),
+        patch("app.processing.extract_markdown_from_result", side_effect=pages),
+        patch("app.processing._llm_extract_fields", return_value={}),
+        patch("app.processing.save_cu_raw_result", return_value="raw.json"),
+        patch("app.processing.save_application_metadata"),
+    ):
+        result = run_content_understanding_for_files(_settings(tmp_path), app_md)
+
+    assert peak == 4
+    assert [page["page_number"] for page in result.markdown_pages] == list(range(1, 13))
+    assert [page["file"] for page in result.markdown_pages] == [n for n in names for _ in "ab"]
+    assert [page["source_page_number"] for page in result.markdown_pages] == [1, 2] * 6
+    assert [item["file"] for item in result.extraction_provenance["files"]] == names
+    markdown = result.document_markdown
+    assert markdown.index("doc0.docx p1") < markdown.index("doc1.docx p1")
+    assert markdown.index("doc4.docx p2") < markdown.index("doc5.docx p1")
 
 
 def test_markitdown_preferred_file_does_not_call_direct_cu(tmp_path):

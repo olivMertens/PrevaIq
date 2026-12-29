@@ -186,14 +186,23 @@ _MESSAGES: Final = {
         ),
     },
     "fraud_siu_high_risk": {
-        "en": "High risk detected — SIU review recommended.",
-        "fr": "Risque élevé détecté — contrôle SIU recommandé.",
-        "de": "Hohes Risiko erkannt — SIU-Prüfung empfohlen.",
+        "en": "Risk score at or above the SIU threshold — SIU review recommended.",
+        "fr": "Score de risque au seuil SIU ou au-delà — contrôle SIU recommandé.",
+        "de": "Risikowert auf oder über der SIU-Schwelle — SIU-Prüfung empfohlen.",
     },
     "fraud_siu_high_risk_declaration": {
-        "en": "High risk detected and an inconsistent declaration — SIU review recommended.",
-        "fr": "Risque élevé détecté et déclaration incohérente — contrôle SIU recommandé.",
-        "de": "Hohes Risiko erkannt und widersprüchliche Schadenmeldung — SIU-Prüfung empfohlen.",
+        "en": (
+            "Risk score at or above the SIU threshold and an inconsistent declaration — "
+            "SIU review recommended."
+        ),
+        "fr": (
+            "Score de risque au seuil SIU ou au-delà et déclaration incohérente — "
+            "contrôle SIU recommandé."
+        ),
+        "de": (
+            "Risikowert auf oder über der SIU-Schwelle und widersprüchliche Schadenmeldung — "
+            "SIU-Prüfung empfohlen."
+        ),
     },
     "fraud_suspect_image_label": {
         "en": "Suspicious image: {filename}",
@@ -254,6 +263,11 @@ _MESSAGES: Final = {
         "en": "The file could not be loaded",
         "fr": "Impossible de charger le fichier",
         "de": "Die Datei konnte nicht geladen werden",
+    },
+    "fraud_no_photos": {
+        "en": "Fraud check not run: the claim has no photos to analyse.",
+        "fr": "Contrôle fraude non effectué : le dossier ne contient aucune photo à analyser.",
+        "de": "Keine Betrugsprüfung durchgeführt: Der Schadenfall enthält keine Fotos.",
     },
 }
 

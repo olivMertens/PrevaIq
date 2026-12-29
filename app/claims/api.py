@@ -1916,6 +1916,8 @@ class FraudAnalysisResponse(BaseModel):
     analysis_timestamp: str = ""
     # Language the prose was generated in (localized projections translate from it)
     language: Optional[str] = None
+    # Claim files and content the analysis ran on (storage.fraud_source_revision)
+    source_revision: Optional[str] = None
 
 
 @router.get("/{claim_id}/fraud-analysis", response_model=FraudAnalysisResponse)
@@ -1958,8 +1960,7 @@ async def run_fraud_analysis(
     Branch B (context): App summary, customer history, policy search, Fabric stats.
     Merge (reasoning model): Cross-reference all branches for fraud assessment.
     """
-    from ..agents.tools import analyze_image_fraud
-    from ..languages import UnsupportedLanguageError, localized_message, require_language
+    from ..languages import UnsupportedLanguageError, require_language
 
     settings = load_settings()
     claim_id = _canonical_claim_id(claim_id)
@@ -1979,9 +1980,10 @@ async def run_fraud_analysis(
 
     try:
         # Off the event loop: the analysis takes 30-90 s and would freeze every other request.
-        raw_result = await asyncio.to_thread(
-            analyze_image_fraud,
-            application_id=claim_id,
+        return await asyncio.to_thread(
+            run_and_save_fraud_analysis,
+            settings,
+            claim_id,
             filename=filename or "",
             declaration_text=declaration_text or "",
             reasoning_effort=effort,
@@ -1990,6 +1992,37 @@ async def run_fraud_analysis(
     except Exception as exc:
         logger.error("Fraud analysis failed for %s: %s", claim_id, exc, exc_info=True)
         raise HTTPException(status_code=500, detail=f"Fraud analysis failed: {exc}")
+
+
+def run_and_save_fraud_analysis(
+    settings: Any,
+    claim_id: str,
+    *,
+    filename: str = "",
+    declaration_text: str = "",
+    reasoning_effort: str = "medium",
+    language: str = "en",
+) -> FraudAnalysisResponse:
+    """Run the fraud pipeline on a claim and store the result the fraud panel shows.
+
+    Shared by the fraud endpoint and the agent workflows. Blocking (30-90 s): call it from
+    a worker thread, with a supported ``language``. Pipeline errors propagate.
+    """
+    from ..agents.tools import analyze_image_fraud
+    from ..languages import localized_message
+    from ..storage import fraud_source_revision, load_application, save_application_metadata
+
+    locale = language
+    # The analysis is current for the files and content it started from.
+    before = load_application(settings.app.storage_root, claim_id)
+    revision = fraud_source_revision(before) if before else None
+    raw_result = analyze_image_fraud(
+        application_id=claim_id,
+        filename=filename,
+        declaration_text=declaration_text,
+        reasoning_effort=reasoning_effort,
+        language=locale,
+    )
 
     # Parse the JSON result from the tool
     try:
@@ -2081,11 +2114,11 @@ async def run_fraud_analysis(
         web_intelligence=result.get("web_intelligence"),
         analysis_timestamp=datetime.now(UTC).isoformat(),
         language=locale,
+        source_revision=revision,
     )
 
     # Persist results to application metadata so they survive page reloads
     try:
-        from ..storage import load_application, save_application_metadata
         app_md = load_application(settings.app.storage_root, claim_id)
         if app_md:
             app_md.fraud_analysis = response.model_dump()

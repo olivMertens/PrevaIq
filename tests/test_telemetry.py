@@ -285,8 +285,9 @@ def test_workflow_step_span_flags_timeouts_and_failures(monkeypatch, spans):
 
     fast, slow, broken = asyncio.run(run())
 
-    assert fast == "analysis"
-    assert "délai dépassé" in slow and "indisponible" in broken
+    assert fast.text == "analysis" and fast.status == "completed"
+    assert "délai dépassé" in slow.text and "indisponible" in broken.text
+    assert slow.status == broken.status == "failed"
     recorded = _by_name(spans)
     assert recorded["workflow.step Fast"].status.status_code is StatusCode.UNSET
     assert recorded["workflow.step Fast"].attributes["workbenchiq.response_chars"] == len(

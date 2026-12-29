@@ -72,9 +72,10 @@ test('execution state tracks independent agents without advancing the synthesize
     { type: 'step', agent: 'ExtractAgent', status: 'running' },
     { type: 'step', agent: 'PolicyAgent', status: 'running' },
     { type: 'step', agent: 'ExtractAgent', status: 'failed', duration_ms: 30 },
+    { type: 'step', agent: 'PolicyAgent', status: 'skipped', duration_ms: 2 },
   ]) execution = updateWorkflowExecution(execution, event);
   assert.equal(execution.agents.ExtractAgent.status, 'failed');
-  assert.equal(execution.agents.PolicyAgent.status, 'running');
+  assert.equal(execution.agents.PolicyAgent.status, 'skipped');
   assert.equal(execution.agents.DecisionAgent, undefined);
   assert.equal(execution.context, 'completed');
 });
@@ -116,7 +117,10 @@ function component(name, locale, cache = new Map()) {
 test('workflow result shows summary first, the ordered plan, role icons and expandable findings in each locale', () => {
   for (const locale of ['en', 'fr', 'de']) {
     const Result = component('WorkflowResult.tsx', locale).default;
-    const execution = { plan: finalResult.plan, context: 'completed', agents: Object.fromEntries(finalResult.steps.map(step => [step.agent, { status: 'completed' }])) };
+    const execution = {
+      plan: finalResult.plan, context: 'completed',
+      agents: { ...Object.fromEntries(finalResult.steps.map(step => [step.agent, { status: 'completed' }])), PolicyAgent: { status: 'skipped' } },
+    };
     const html = renderToStaticMarkup(React.createElement(Result, {
       result: { id: 'express', name: 'Express', status: 'completed', steps: finalResult.steps, summary: finalResult.summary, durationMs: 1000, execution },
     }));
@@ -126,6 +130,7 @@ test('workflow result shows summary first, the ordered plan, role icons and expa
     assert.ok(html.indexOf(catalog.workflowStages.parallel) < html.indexOf(catalog.workflowStages.synthesis));
     assert.ok(html.includes(catalog.workflowRoles.extraction));
     assert.ok(html.includes(catalog.workflowRoles.policy));
+    assert.ok(html.includes(catalog.workflowStepStatus.skipped));
     assert.ok(html.includes('<svg'));
     assert.ok(html.includes('<details'));
   }

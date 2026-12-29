@@ -942,7 +942,7 @@ async def run_analysis_background(
                 settings,
                 app_md,
                 sections_to_run=sections,
-                max_workers_per_section=4,
+                max_parallel_prompts=4,
                 processing_mode_override=processing_mode,
                 language=language,
             )
@@ -2283,7 +2283,7 @@ async def analyze_application(
             settings,
             app_md,
             sections_to_run=sections_to_run,
-            max_workers_per_section=4,
+            max_parallel_prompts=4,
             processing_mode_override=processing_mode,
             language=language,
         )
@@ -2840,7 +2840,7 @@ async def analyze_deep_dive(app_id: str, background: bool = False, force: bool =
                         app_md,
                         sections_to_run=["medical_summary"],
                         subsections_to_run=subsections_to_run,
-                        max_workers_per_section=4,
+                        max_parallel_prompts=4,
                     )
                     logger.info("Deep dive completed for %s", app_id)
                     # Reset processing status after successful completion
@@ -2872,7 +2872,7 @@ async def analyze_deep_dive(app_id: str, background: bool = False, force: bool =
             app_md,
             sections_to_run=["medical_summary"],
             subsections_to_run=subsections_to_run,
-            max_workers_per_section=4,
+            max_parallel_prompts=4,
         )
 
         logger.info("Deep dive completed for application %s", app_id)

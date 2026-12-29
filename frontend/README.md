@@ -219,7 +219,9 @@ Ask IQ workflows show the final recommendation first, followed by an ordered
 execution plan and expandable agent findings with localized role labels and icons.
 The existing workflow POST accepts `stream: true`: it emits SSE `plan`, context
 `stage`, agent `step`, and terminal `done`/`error` events. Independent agents run
-in parallel; synthesis waits for their terminal states. The Next.js proxy forwards
+in parallel; synthesis waits for their terminal states. A step that does not apply
+to the case (no photo, web check unrelated to the claim) is shown as **Not
+applicable** with its reason. The Next.js proxy forwards
 the stream without buffering. Statuses reflect actual execution, not elapsed-time
 estimates. Missing case context or a failed branch is shown as unavailable and flags human review; a broken
 stream never becomes a completed result. Changing case/conversation or unmounting

@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextvars
 import json
 import os
 import re
+import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from .brands import DEFAULT_BRAND
@@ -47,6 +50,7 @@ from .orchestration import StageBudget, assess_analysis, assess_extraction, reco
 from .prompts import analysis_steps, load_prompts
 from .storage import (
     ApplicationMetadata,
+    StoredFile,
     save_application_metadata,
     save_cu_raw_result,
     load_application,
@@ -91,6 +95,8 @@ _LOCALIZATION_PROTECTED_KEYS = {
     "usage",
     # Exact Web IQ queries are an audit trail of what was searched, not prose.
     "search_queries",
+    # Fingerprint of the claim content a fraud analysis ran on.
+    "source_revision",
 }
 _NON_HUMAN_VALUE_KEYS = {
     "key",
@@ -897,6 +903,25 @@ def load_glossary_for_prompt(prompts_root: str, persona: str, max_terms: int = 1
         return ""
 
 
+# Files extracted at the same time: Content Understanding analyses run on the service, so
+# the wall-clock time of a dossier is close to that of its slowest file.
+EXTRACTION_MAX_WORKERS = 4
+
+
+@dataclass
+class _FileExtraction:
+    """What one file adds to the dossier; its pages are numbered from 1."""
+
+    pages: List[Dict[str, Any]]
+    markdown_parts: List[str]
+    cu_payloads: List[Tuple[str, Dict[str, Any]]]
+    fields: Dict[str, Any]
+    provenance: List[Dict[str, Any]]
+    segments: List[Dict[str, Any]]
+    review_required: bool
+    analyzer_used: Optional[str]
+
+
 def run_content_understanding_for_files(
     settings: Settings,
     app_md: ApplicationMetadata,
@@ -904,6 +929,9 @@ def run_content_understanding_for_files(
     language: Optional[str] = None,
 ) -> ApplicationMetadata:
     """Run Content Understanding for each uploaded file and aggregate results.
+
+    Up to ``EXTRACTION_MAX_WORKERS`` files are extracted at the same time; the results
+    are merged in upload order, with pages numbered across the whole dossier.
 
     For automotive_claims persona, routes files to appropriate analyzers:
     - Documents (.pdf, .docx) → autoClaimsDocAnalyzer
@@ -929,7 +957,6 @@ def run_content_understanding_for_files(
     composite_conflicts: List[Dict[str, Any]] = []
     composite_review_required = False
     analyzer_used = None
-    page_counter = 0  # running counter for unique page numbers across all files
     budget = StageBudget.for_extraction(settings.processing)
 
     # Get persona-specific analyzer IDs
@@ -985,8 +1012,60 @@ def run_content_understanding_for_files(
     is_multimodal_persona = True  # All personas can now process images
     # Analyzers the service rejected for good during this run are not called again.
     rejected_analyzers: set[str] = set()
+    confirmed_analyzers: set[str] = set()
+    probe_lock = threading.Lock()
+    reextraction_lock = threading.Lock()
 
-    for idx, stored in enumerate(app_md.files):
+    def _analyze_image_probed(analyzer_id: str, file_bytes: bytes) -> Dict[str, Any]:
+        """The first call to an unconfirmed analyzer runs alone: a rejected one is called once."""
+        if analyzer_id in confirmed_analyzers:
+            return analyze_image(
+                settings.content_understanding, file_bytes=file_bytes, analyzer_id=analyzer_id
+            )
+        with probe_lock:
+            if analyzer_id in rejected_analyzers:
+                raise ContentUnderstandingError(f"analyzer {analyzer_id} was rejected in this run")
+            try:
+                payload = analyze_image(
+                    settings.content_understanding, file_bytes=file_bytes, analyzer_id=analyzer_id
+                )
+            except ContentUnderstandingRequestError:
+                rejected_analyzers.add(analyzer_id)
+                raise
+            confirmed_analyzers.add(analyzer_id)
+            return payload
+
+    def _claim_reextraction() -> bool:
+        with reextraction_lock:
+            if not budget.can_reextract():
+                return False
+            budget.reextractions += 1
+            return True
+
+    def _extract_file(idx: int, stored: StoredFile) -> _FileExtraction:
+        """Extract one file into its own accumulators; its pages are numbered from 1."""
+        all_pages: List[Dict[str, Any]] = []
+        all_markdown_parts: List[str] = []
+        cu_payloads: List[Tuple[str, Dict[str, Any]]] = []
+        all_fields: Dict[str, Any] = {}
+        file_provenance: List[Dict[str, Any]] = []
+        composite_segments: List[Dict[str, Any]] = []
+        composite_review_required = False
+        analyzer_used = None
+        page_counter = 0
+
+        def _done() -> _FileExtraction:
+            return _FileExtraction(
+                pages=all_pages,
+                markdown_parts=all_markdown_parts,
+                cu_payloads=cu_payloads,
+                fields=all_fields,
+                provenance=file_provenance,
+                segments=composite_segments,
+                review_required=composite_review_required,
+                analyzer_used=analyzer_used,
+            )
+
         # Skip files already extracted (incremental processing) — but only when
         # we still hold the extracted content. If a prior run lost the markdown
         # (e.g. an empty re-extraction that the preserve-guard kept, or a clobber
@@ -996,7 +1075,7 @@ def run_content_understanding_for_files(
         has_existing_content = bool(app_md.document_markdown) or bool(app_md.markdown_pages)
         if already_extracted and has_existing_content:
             logger.info("Skipping already-extracted file: %s", stored.filename)
-            continue
+            return _done()
         if already_extracted and not has_existing_content:
             logger.warning(
                 "Re-extracting %s: marked extracted but dossier has no stored "
@@ -1007,7 +1086,7 @@ def run_content_understanding_for_files(
             # Left un-extracted so a later run can resume it; flagged for review.
             logger.warning("Extraction budget exhausted — skipping %s", stored.filename)
             budget.skipped.append(stored.filename)
-            continue
+            return _done()
 
         logger.info(
             "Analyzing file with Content Understanding: %s (%d/%d)",
@@ -1020,7 +1099,7 @@ def run_content_understanding_for_files(
         file_content = load_file_content(stored)
         if file_content is None:
             logger.error("Failed to load file content for: %s", stored.path)
-            continue
+            return _done()
 
         # Detect media type for multimodal routing
         media_type = detect_media_type(stored.filename)
@@ -1045,7 +1124,9 @@ def run_content_understanding_for_files(
                 usable_analyzer = vehicle_photo_analysis.ensure_analyzer(
                     settings, image_analyzer_id
                 )
-                if not usable_analyzer:
+                if usable_analyzer:
+                    confirmed_analyzers.add(image_analyzer_id)
+                else:
                     rejected_analyzers.add(image_analyzer_id)
             try:
                 if not usable_analyzer:
@@ -1059,11 +1140,7 @@ def run_content_understanding_for_files(
                     settings.content_understanding.completion_deployment or "<default>",
                     settings.content_understanding.embedding_deployment or "<default>",
                 )
-                payload = analyze_image(
-                    settings.content_understanding,
-                    file_bytes=file_content,
-                    analyzer_id=image_analyzer_id,
-                )
+                payload = _analyze_image_probed(image_analyzer_id, file_content)
                 analyzer_used = image_analyzer_id
 
                 first_content = (payload.get("result", {}).get("contents") or [{}])[0]
@@ -1237,7 +1314,7 @@ def run_content_understanding_for_files(
             except Exception as e:
                 logger.error("Video analysis failed for %s: %s", stored.filename, e)
                 # Skip video if it fails (don't try document analyzer on video)
-                continue
+                return _done()
         else:
             # Process as document (default path)
             if is_markitdown_preferred(stored.filename, settings.markitdown):
@@ -1295,7 +1372,7 @@ def run_content_understanding_for_files(
                             "attempted_engines": [md_result.backend],
                         }
                     )
-                    continue
+                    return _done()
                 except MarkItDownConversionError as e:
                     logger.warning(
                         "MarkItDown preferred conversion failed for %s, falling back to Content Understanding: %s",
@@ -1427,7 +1504,7 @@ def run_content_understanding_for_files(
                                         ],
                                     }
                                 )
-                                continue
+                                return _done()
                             except MarkItDownConversionError as e3:
                                 logger.error(
                                     "MarkItDown fallback also failed for %s: %s",
@@ -1470,8 +1547,8 @@ def run_content_understanding_for_files(
                                 ],
                             }
                         )
-                        continue
-                    continue
+                        return _done()
+                    return _done()
                 else:
                     if settings.markitdown.enabled:
                         try:
@@ -1521,7 +1598,7 @@ def run_content_understanding_for_files(
                                     ],
                                 }
                             )
-                            continue
+                            return _done()
                         except MarkItDownConversionError as e3:
                             logger.error(
                                 "MarkItDown fallback also failed for %s: %s", stored.filename, e3
@@ -1561,8 +1638,8 @@ def run_content_understanding_for_files(
                                 ],
                             }
                         )
-                        continue
-                    continue
+                        return _done()
+                    return _done()
 
             cu_payloads.append((stored.path, payload))
 
@@ -1593,8 +1670,7 @@ def run_content_understanding_for_files(
                 settings.mistral.enabled
                 and cu_quality_score < settings.processing.reextraction_quality_threshold
             )
-            if (weak_output or below_threshold) and budget.can_reextract():
-                budget.reextractions += 1
+            if (weak_output or below_threshold) and _claim_reextraction():
                 mistral_result = _try_mistral_document_fallback(
                     settings,
                     file_content=file_content,
@@ -1646,6 +1722,30 @@ def run_content_understanding_for_files(
                     "attempted_engines": attempted_engines,
                 }
             )
+        return _done()
+
+    # Files are extracted in parallel and merged in upload order, so page numbers,
+    # provenance and the analyzer reported for the dossier match a sequential run.
+    pending = list(enumerate(app_md.files))
+    workers = max(1, min(EXTRACTION_MAX_WORKERS, len(pending)))
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="extract") as pool:
+        futures = [
+            pool.submit(contextvars.copy_context().run, _extract_file, idx, stored)
+            for idx, stored in pending
+        ]
+        extractions = [future.result() for future in futures]
+    for extraction in extractions:
+        offset = len(all_pages)
+        for page in extraction.pages:
+            page["page_number"] += offset
+        all_pages.extend(extraction.pages)
+        all_markdown_parts.extend(extraction.markdown_parts)
+        cu_payloads.extend(extraction.cu_payloads)
+        all_fields.update(extraction.fields)
+        file_provenance.extend(extraction.provenance)
+        composite_segments.extend(extraction.segments)
+        composite_review_required = composite_review_required or extraction.review_required
+        analyzer_used = extraction.analyzer_used or analyzer_used
 
     combined_md = "\n\n---\n\n".join(all_markdown_parts)
 
@@ -2299,91 +2399,118 @@ def _run_single_prompt(
     }
 
 
-def _run_section_prompts(
-    settings: Settings,
+@dataclass(frozen=True)
+class _PromptJob:
+    section: str
+    subsection: str
+    prompt: str
+    document_markdown: str
+
+
+def _prompt_items(
     section: str,
-    subsections: Dict[str, str],
-    document_markdown: str,
-    subsections_to_run: List[Tuple[str, str]] | None = None,
-    max_workers: int = 4,
-    additional_context: str = "",
-    underwriting_policies: str = "",
-    language: Optional[str] = None,
-) -> Dict[str, Any]:
-    """Run all prompts for a single section in parallel.
-
-    Args:
-        settings: Application settings
-        section: The section name (e.g., 'medical_summary')
-        subsections: Dict of subsection name to prompt template
-        document_markdown: The document content to analyze
-        subsections_to_run: Optional filter for specific subsections
-        max_workers: Maximum parallel workers for this section
-        additional_context: Optional context to append to prompts
-        underwriting_policies: Formatted underwriting policies for prompt injection
-
-    Returns:
-        Dict mapping subsection names to their results
-    """
-    work_items: List[Tuple[str, str]] = []
-
+    subsections: Dict[str, Any],
+    subsections_to_run: List[Tuple[str, str]] | None,
+) -> List[Tuple[str, str]]:
+    """(subsection, prompt text) pairs of a section, in prompt-file order."""
+    items: List[Tuple[str, str]] = []
     for subsection, template in subsections.items():
         if subsections_to_run and (section, subsection) not in subsections_to_run:
             continue
-        # Template should now be a string after normalization
-        # But handle dict format for backward compatibility
         if isinstance(template, dict):
-            if "prompt" in template:
-                prompt_text = template["prompt"]
-            else:
+            if "prompt" not in template:
                 continue
+            prompt_text = template["prompt"]
         else:
             prompt_text = str(template)
-        work_items.append((subsection, prompt_text))
+        items.append((subsection, prompt_text))
+    return items
 
-    if not work_items:
-        return {}
 
-    logger.info("Running %d prompts for section '%s'", len(work_items), section)
-    section_results: Dict[str, Any] = {}
+def _run_analysis_prompts(
+    settings: Settings,
+    sections: List[str],
+    jobs: List[_PromptJob],
+    *,
+    budget: StageBudget,
+    max_parallel: int,
+    additional_context: str = "",
+    underwriting_policies: str = "",
+    language: Optional[str] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Run the prompts of every section together, ``max_parallel`` at a time.
 
-    # Run prompts in parallel with limited concurrency
-    effective_workers = min(max_workers, len(work_items), 4)
+    A prompt starts only while the stage budget has time and tokens left. Prompts it
+    stops are recorded in ``budget.skipped``: the section name when none of its prompts
+    ran, ``section.subsection`` otherwise. Results keep the prompt-file order.
+    """
+    lock = threading.Lock()
+    outputs: Dict[Tuple[str, str], Dict[str, Any]] = {}
 
-    with ThreadPoolExecutor(max_workers=effective_workers) as executor:
-        futures = {}
-        for subsection, template in work_items:
-            future = executor.submit(
-                _run_single_prompt,
+    def run(job: _PromptJob) -> Optional[Dict[str, Any]]:
+        with lock:
+            if budget.exhausted():
+                logger.warning(
+                    "Analysis budget exhausted (%.0fs, %d tokens) — skipping %s.%s",
+                    budget.elapsed(),
+                    budget.tokens_used,
+                    job.section,
+                    job.subsection,
+                )
+                return None
+        try:
+            output = _run_single_prompt(
                 settings=settings,
-                section=section,
-                subsection=subsection,
-                prompt_template=template,
-                document_markdown=document_markdown,
+                section=job.section,
+                subsection=job.subsection,
+                prompt_template=job.prompt,
+                document_markdown=job.document_markdown,
                 additional_context=additional_context,
                 underwriting_policies=underwriting_policies,
                 language=language,
             )
-            futures[future] = subsection
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "Prompt %s.%s failed: %s", job.section, job.subsection, str(exc), exc_info=True
+            )
+            output = {
+                "section": job.section,
+                "subsection": job.subsection,
+                "raw": "",
+                "parsed": {"_error": str(exc)},
+                "usage": {},
+            }
+        with lock:
+            budget.charge(output.get("usage"))
+        return output
 
-        for fut in as_completed(futures):
-            subsection = futures[fut]
-            try:
-                output = fut.result()
-            except Exception as exc:  # noqa: BLE001
-                logger.error(
-                    "Prompt %s.%s failed: %s", section, subsection, str(exc), exc_info=True
-                )
-                output = {
-                    "section": section,
-                    "subsection": subsection,
-                    "raw": "",
-                    "parsed": {"_error": str(exc)},
-                    "usage": {},
-                }
-            section_results[subsection] = output
+    if jobs:
+        workers = max(1, min(max_parallel, len(jobs)))
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="analysis") as pool:
+            futures = {pool.submit(contextvars.copy_context().run, run, job): job for job in jobs}
+            for future in as_completed(futures):
+                job = futures[future]
+                output = future.result()
+                if output is not None:
+                    outputs[(job.section, job.subsection)] = output
 
-    return section_results
+    results: Dict[str, Dict[str, Any]] = {}
+    for section in sections:
+        section_jobs = [job for job in jobs if job.section == section]
+        done = {
+            job.subsection: outputs[(section, job.subsection)]
+            for job in section_jobs
+            if (section, job.subsection) in outputs
+        }
+        if section_jobs and not done:
+            budget.skipped.append(section)
+            continue
+        budget.skipped.extend(
+            f"{section}.{job.subsection}" for job in section_jobs if job.subsection not in done
+        )
+        results[section] = done
+        logger.info("Completed section: %s (%d prompts)", section, len(done))
+    return results
 
 
 # ===========================================================================
@@ -3355,17 +3482,16 @@ def run_underwriting_prompts(
     prompts_override: Dict[str, Dict[str, str]] | None = None,
     sections_to_run: List[str] | None = None,
     subsections_to_run: List[Tuple[str, str]] | None = None,
-    max_workers_per_section: int = 4,
-    on_section_complete: Any | None = None,
+    max_parallel_prompts: int = 4,
     cu_result: Optional[Dict[str, Any]] = None,
     processing_mode_override: Optional[str] = None,
     language: Optional[str] = None,
 ) -> ApplicationMetadata:
-    """Execute prompts section by section to avoid overwhelming the service.
+    """Run the analysis prompts of every section in one bounded pool.
 
-    Each section (e.g., application_summary, medical_summary, requirements) is run
-    sequentially, but prompts within a section are run in parallel with limited
-    concurrency.
+    The prompts of all sections (e.g. application_summary, medical_summary, requirements)
+    run together, at most ``max_parallel_prompts`` at a time, so the service never sees
+    more parallel calls than before while no section waits for the previous one.
 
     For large documents (>100KB), automatically switches to condensed context mode
     to avoid rate limit errors.
@@ -3376,8 +3502,7 @@ def run_underwriting_prompts(
         prompts_override: Optional custom prompts dict
         sections_to_run: Optional list of section names to run
         subsections_to_run: Optional list of (section, subsection) tuples to run
-        max_workers_per_section: Max parallel prompts per section (default: 4)
-        on_section_complete: Optional callback(section_name, results) called after each section
+        max_parallel_prompts: Prompts in flight across all sections (default: 4)
         cu_result: Optional CU result with extracted fields (for large doc mode)
         processing_mode_override: 'auto', 'standard', or 'large_document' (default: auto)
 
@@ -3633,92 +3758,30 @@ def run_underwriting_prompts(
         "latest_vitals",
     }
 
-    results: Dict[str, Dict[str, Any]] = {}
     budget = StageBudget.for_analysis(settings.processing)
-
-    # Run each section sequentially to avoid overwhelming the service
+    jobs: List[_PromptJob] = []
     for section, subs in sections_to_process:
-        if budget.exhausted():
-            logger.warning(
-                "Analysis budget exhausted (%.0fs, %d tokens) — skipping section %s",
-                budget.elapsed(),
-                budget.tokens_used,
-                section,
+        for subsection, prompt in _prompt_items(section, subs, subsections_to_run):
+            # In large-document mode the medical_summary deep dives read the batch
+            # summaries, which build on the page-level extraction, rather than the
+            # lossy condensed context.
+            deep_dive = (
+                section == "medical_summary"
+                and batch_summaries_context is not None
+                and subsection in _DEEP_DIVE_SUBSECTIONS
             )
-            budget.skipped.append(section)
-            continue
-        logger.info("Starting section: %s", section)
-
-        # For medical_summary in large-doc mode with batch summaries available,
-        # route deep-dive subsections to the richer batch-summaries context so
-        # they build on the earlier page-level extraction instead of re-analyzing
-        # a lossy condensed summary.
-        if section == "medical_summary" and batch_summaries_context is not None:
-            deep_dive_subs = {k: v for k, v in subs.items() if k in _DEEP_DIVE_SUBSECTIONS}
-            other_subs = {k: v for k, v in subs.items() if k not in _DEEP_DIVE_SUBSECTIONS}
-
-            section_results: Dict[str, Any] = {}
-
-            # Run original medical_summary prompts against condensed context
-            if other_subs:
-                section_results.update(
-                    _run_section_prompts(
-                        settings=settings,
-                        section=section,
-                        subsections=other_subs,
-                        document_markdown=document_context,
-                        subsections_to_run=subsections_to_run,
-                        max_workers=max_workers_per_section,
-                        additional_context=policy_context,
-                        underwriting_policies=underwriting_policies,
-                        language=language,
-                    )
-                )
-
-            # Run deep-dive prompts against richer batch summaries
-            if deep_dive_subs:
-                logger.info(
-                    "Routing %d deep-dive prompts to batch-summaries context",
-                    len(deep_dive_subs),
-                )
-                section_results.update(
-                    _run_section_prompts(
-                        settings=settings,
-                        section=section,
-                        subsections=deep_dive_subs,
-                        document_markdown=batch_summaries_context,
-                        subsections_to_run=subsections_to_run,
-                        max_workers=max_workers_per_section,
-                        additional_context=policy_context,
-                        underwriting_policies=underwriting_policies,
-                        language=language,
-                    )
-                )
-        else:
-            section_results = _run_section_prompts(
-                settings=settings,
-                section=section,
-                subsections=subs,
-                document_markdown=document_context,
-                subsections_to_run=subsections_to_run,
-                max_workers=max_workers_per_section,
-                additional_context=policy_context,
-                underwriting_policies=underwriting_policies,
-                language=language,
-            )
-
-        results[section] = section_results
-        for output in section_results.values():
-            if isinstance(output, dict):
-                budget.charge(output.get("usage"))
-        logger.info("Completed section: %s (%d prompts)", section, len(section_results))
-
-        # Call optional callback after each section completes
-        if on_section_complete:
-            try:
-                on_section_complete(section, section_results)
-            except Exception as exc:  # noqa: BLE001
-                logger.warning("on_section_complete callback failed: %s", exc)
+            context = batch_summaries_context if deep_dive else document_context
+            jobs.append(_PromptJob(section, subsection, prompt, context))
+    results = _run_analysis_prompts(
+        settings,
+        [section for section, _ in sections_to_process],
+        jobs,
+        budget=budget,
+        max_parallel=max_parallel_prompts,
+        additional_context=policy_context,
+        underwriting_policies=underwriting_policies,
+        language=language,
+    )
 
     # Merge results with existing outputs if doing partial re-analysis
     if sections_to_run and app_md.llm_outputs:
