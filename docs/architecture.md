@@ -219,6 +219,7 @@ findings, with unavailable context or branches flagged for human review.
 |-------|-----|----------|
 | JSON analysis prompts and field extraction (`app/openai_client.py`) | Chat Completions, retained | `AZURE_OPENAI_ENDPOINT` |
 | Claim profile: declared perils and flags of a claim (`app/claim_profile.py`) | Chat Completions JSON on the nano deployment | `AZURE_OPENAI_ENDPOINT` |
+| Damage coding: zone, part and damage-type codes of free-text motor damage areas (`app/claims/damage_coding.py`) | Chat Completions JSON on the nano deployment | `AZURE_OPENAI_ENDPOINT` |
 | Microsoft Agent Framework agents for chat and workflows | Responses through `OpenAIChatClient`, with rollback `AGENTS_OPENAI_API=chat_completions` | `AZURE_OPENAI_ENDPOINT` |
 | Optional Auto chat intent routing | Azure OpenAI v1 Decisions `choice`, not an insurance decision | `AZURE_OPENAI_ENDPOINT` |
 | Optional configured Foundry agents, distinct from the direct Web IQ MCP tool | Responses `agent_reference` through `AIProjectClient`; unavailable integrations stay unconfigured | `FOUNDRY_PROJECT_ENDPOINT` (`settings.foundry`) |

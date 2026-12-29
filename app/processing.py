@@ -3811,6 +3811,16 @@ def run_underwriting_prompts(
         }
         app_md.llm_outputs = {**kept, **results}
 
+    if persona == "automotive_claims" and getattr(settings.openai, "endpoint", None):
+        # Areas the analysis described in prose instead of codes: coded once by the nano
+        # model so that the repair cost reference prices them (app/claims/damage_coding.py).
+        from .claims.api import code_claim_damage
+
+        try:
+            code_claim_damage(app_md, settings)
+        except Exception as error:  # noqa: BLE001 - coding never fails the analysis
+            logger.warning("Damage coding skipped for %s: %s", app_md.id, error)
+
     reasons = assess_analysis(budget=budget, results=results)
     for reason in reasons:
         if reason["code"] == "analysis_errors":

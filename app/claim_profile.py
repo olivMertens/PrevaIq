@@ -11,14 +11,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 import tempfile
 import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
-logger = logging.getLogger(__name__)
+from .utils import setup_logging
+
+logger = setup_logging()
 
 PROFILE_VERSION = "1"
 
@@ -228,8 +229,10 @@ def _acquire_backfill_lock() -> bool:
 def backfill_claim_profiles(settings: Any, max_workers: int = 2) -> int:
     """Profile the analyzed claims stored before profiles existed, and refresh their labels.
 
-    Bounded: at most ``max_workers`` nano calls at a time, one per claim whose profile is
-    missing or older than its declaration. Returns the number of claims updated.
+    Motor claims also get their free-text damage areas coded (app/claims/damage_coding.py).
+    Bounded: at most ``max_workers`` claims at a time, with nano calls only for a profile
+    missing or older than its declaration and for uncoded damage areas. Returns the number
+    of claims updated.
     """
     if not getattr(settings.openai, "endpoint", None) or not _acquire_backfill_lock():
         return 0
@@ -239,39 +242,65 @@ def backfill_claim_profiles(settings: Any, max_workers: int = 2) -> int:
         _BACKFILL_LOCK.unlink(missing_ok=True)
 
 
+def is_backfill_candidate(item: Mapping[str, Any]) -> bool:
+    """A claim with documents already read, whatever its review status, and not being processed.
+
+    Review statuses (under_investigation, pending_review...) are analyzed claims too; a
+    pending claim has nothing to read yet, and a running job profiles the claim itself.
+    """
+    return (
+        item.get("persona") in CLAIM_PERSONAS
+        and item.get("status") != "pending"
+        and item.get("processing_status") not in ("extracting", "analyzing")
+    )
+
+
 def _backfill(settings: Any, max_workers: int) -> int:
     from concurrent.futures import ThreadPoolExecutor
 
+    from .claims.api import code_claim_damage
     from .processing import generate_context_labels, generate_context_tasks
     from .storage import list_applications, load_application, save_application_metadata
 
     root = settings.app.storage_root
-    ids = [
-        item["id"]
-        for item in list_applications(root)
-        if item.get("persona") in CLAIM_PERSONAS
-        and item.get("status") in ("extracted", "completed")
-    ]
+    ids = [item["id"] for item in list_applications(root) if is_backfill_candidate(item)]
 
     def refresh(app_id: str) -> bool:
+        try:
+            return _refresh(app_id)
+        except Exception as error:  # noqa: BLE001 - one claim never stops the others
+            logger.warning("Claim profile backfill skipped %s: %s", app_id, error)
+            return False
+
+    def _refresh(app_id: str) -> bool:
         app_md = load_application(root, app_id)
-        if app_md is None or not ensure_claim_profile(app_md, settings):
+        if app_md is None:
+            return False
+        profiled = ensure_claim_profile(app_md, settings)
+        coded = code_claim_damage(app_md, settings)
+        if not (profiled or coded):
             return False
         # Re-read before saving so a change made meanwhile (analysis, decision) is kept.
         latest = load_application(root, app_id)
+        if latest is None:
+            return False
         profile = app_md.claim_profile or {}
-        if latest is None or declaration_hash(declaration_text(latest)) != profile.get(
+        if profiled and declaration_hash(declaration_text(latest)) == profile.get(
             "declaration_hash"
         ):
+            latest.claim_profile = profile
+            latest.context_labels = generate_context_labels(latest)
+            latest.context_tasks = generate_context_tasks(latest)
+        elif not coded:
             return False
-        latest.claim_profile = profile
-        latest.context_labels = generate_context_labels(latest)
-        latest.context_tasks = generate_context_tasks(latest)
+        if coded:
+            # Keyed by the areas' text: codes of areas an analysis replaced meanwhile are
+            # simply not used.
+            latest.damage_codes = app_md.damage_codes
         save_application_metadata(root, latest)
         return True
 
     with ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="claim-profile") as pool:
         updated = sum(pool.map(refresh, ids))
-    if updated:
-        logger.info("Claim profiles backfilled for %d claims", updated)
+    logger.info("Claim profile backfill: %d of %d claims updated", updated, len(ids))
     return updated

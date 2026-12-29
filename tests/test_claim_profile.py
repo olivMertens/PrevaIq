@@ -84,3 +84,74 @@ def test_a_failed_classification_keeps_the_previous_profile(monkeypatch):
 
     assert ensure_claim_profile(claim, settings=None) is False
     assert claim_perils(claim) == {"hail"}
+
+
+@pytest.mark.parametrize(
+    ("item", "expected"),
+    [
+        ({"status": "completed"}, True),
+        ({"status": "under_investigation"}, True),  # seeded review status, already analyzed
+        ({"status": "pending"}, False),  # nothing read yet
+        ({"status": "extracted", "processing_status": "analyzing"}, False),  # job profiles it
+        ({"status": "completed", "persona": "underwriting"}, False),
+    ],
+)
+def test_backfill_candidates_are_read_claims_not_being_processed(item, expected):
+    assert claim_profile.is_backfill_candidate({"persona": "automotive_claims", **item}) is expected
+
+
+def test_backfill_refreshes_labels_codes_damage_and_survives_a_failing_claim(monkeypatch):
+    from app import processing, storage
+    from app.claims import api as claims_api
+
+    claims = {
+        "profiled": _claim(NatureSinistre="Grêle"),
+        "coded": _claim(NatureSinistre="Collision"),
+        "broken": _claim(NatureSinistre="Vol"),
+    }
+    for key, claim in claims.items():
+        claim.id = key
+    coded = claims["coded"]
+    coded.claim_profile = {
+        "perils": ["collision"],
+        "declaration_hash": claim_profile.declaration_hash(claim_profile.declaration_text(coded)),
+    }
+    saved = {}
+
+    def load(_root, app_id):
+        if app_id == "broken":
+            raise OSError("blob unavailable")
+        return claims[app_id]
+
+    def code_damage(app_md, _settings):
+        if app_md.id != "coded":
+            return False
+        app_md.damage_codes = {"key": {"zone": "front"}}
+        return True
+
+    monkeypatch.setattr(
+        storage,
+        "list_applications",
+        lambda _root: [
+            {"id": key, "persona": "automotive_claims", "status": "completed"} for key in claims
+        ],
+    )
+    monkeypatch.setattr(storage, "load_application", load)
+    monkeypatch.setattr(
+        storage, "save_application_metadata", lambda _r, md: saved.update({md.id: md})
+    )
+    monkeypatch.setattr(processing, "generate_context_labels", lambda md: ["labels"])
+    monkeypatch.setattr(processing, "generate_context_tasks", lambda md: ["tasks"])
+    monkeypatch.setattr(claims_api, "code_claim_damage", code_damage)
+    monkeypatch.setattr(
+        claim_profile, "_classify", lambda *_a: normalize_profile({"perils": ["hail"]})
+    )
+    settings = SimpleNamespace(app=SimpleNamespace(storage_root="unused"))
+
+    assert claim_profile._backfill(settings, max_workers=2) == 2
+    profiled = saved["profiled"]
+    assert claim_perils(profiled) == {"hail"} and profiled.context_labels == ["labels"]
+    # Profile already current: only the damage codes change, the labels are left alone.
+    assert saved["coded"].damage_codes == {"key": {"zone": "front"}}
+    assert claim_perils(saved["coded"]) == {"collision"}
+    assert not hasattr(saved["coded"], "context_labels")

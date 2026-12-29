@@ -80,7 +80,7 @@ AI summaries and translations use the requested output variant.
 | `AURORA_USE_AZURE_AD` | No | `true` | Use DefaultAzureCredential for the managed Aurora endpoint. Set `false` for a Key-authenticated Azure ML endpoint. |
 | `AURORA_TOKEN_SCOPE` | No | `https://ml.azure.com/.default` | Entra token scope for an Azure ML managed online endpoint. Override only if the provisioned endpoint specifies another audience. |
 | `AURORA_ENDPOINT_TOKEN` | Conditional | - | Endpoint key sent as a bearer token when Entra auth is disabled. Store in Key Vault; never commit it. |
-| `CLAIM_PROFILE_BACKFILL` | No | `true` | At API startup, profile in the background the analyzed claims that have no claim profile yet (GPT-5.4 nano, 2 at a time, one worker per container), then refresh their labels and tasks. `false` to skip. |
+| `CLAIM_PROFILE_BACKFILL` | No | `true` | At API startup, profile in the background the claims that have no claim profile yet (GPT-5.4 nano, 2 claims at a time, one worker per container): every status except `pending`, review statuses included, and not claims being extracted or analyzed. Their labels and tasks are then refreshed, and the free-text damage areas of motor claims are coded for the repair cost reference. The log reports `Claim profile backfill: N of M claims updated`. `false` to skip. |
 | `AGENTS_OPENAI_API` | No | `responses` | API used by Microsoft Agent Framework agents: `responses` or `chat_completions` for rollback |
 | `EXTRACTION_BUDGET_SECONDS` | No | `900` | Wall-clock budget for extraction; remaining files are skipped and the case is flagged for review. Use `0` for no cap. |
 | `ANALYSIS_BUDGET_SECONDS` | No | `900` | Wall-clock budget for analysis; remaining sections are skipped. Use `0` for no cap. |
