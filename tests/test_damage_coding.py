@@ -83,6 +83,26 @@ def test_a_failed_coding_stores_nothing_and_is_retried(monkeypatch):
     assert code_claim_damage(claim, settings=None) is True and len(calls) == 1
 
 
+def test_an_area_returned_without_parts_is_asked_once_more(monkeypatch):
+    answers = [
+        [CODES["Pare-chocs avant"], {"zone": "front"}],  # the headlights come back empty
+        [CODES["Blocs optiques"]],
+    ]
+    calls = []
+
+    def classify(areas, _settings):
+        calls.append([area["location"] for area in areas])
+        return [normalize_codes(code) for code in answers[len(calls) - 1]]
+
+    monkeypatch.setattr(damage_coding, "_classify", classify)
+    claim = _claim()
+
+    assert code_claim_damage(claim, settings=None) is True
+    assert calls == [["Pare-chocs avant", "Blocs optiques"], ["Blocs optiques"]]
+    areas = _extract_damage_areas_from_metadata(claim, claim.id)
+    assert areas[1]["parts"] == ["headlight_left", "headlight_right"]
+
+
 def test_codes_of_areas_a_new_analysis_replaced_are_dropped(monkeypatch):
     calls = []
     monkeypatch.setattr(damage_coding, "_classify", _classifier(calls))
