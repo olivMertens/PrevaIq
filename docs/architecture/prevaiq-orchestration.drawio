@@ -32,7 +32,7 @@
         <mxCell id="extraction-title" value="Routed extraction" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=18;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="box3" diagramRole="label">
           <mxGeometry x="16" y="16" width="258" height="30" as="geometry" />
         </mxCell>
-        <mxCell id="extraction-body" value="CU with a usable analyzer&#10;Local MarkItDown for office files&#10;PDF: layout + LLM field fallback&#10;Image: GPT vision fallback&#10;Non-retryable 4xx fail fast&#10;Per-file backend / source provenance" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="box3" diagramRole="label">
+        <mxCell id="extraction-body" value="Up to 4 files at once, in order&#10;CU analyzer / MarkItDown (office)&#10;PDF: layout + LLM field fallback&#10;Image: GPT vision fallback&#10;Non-retryable 4xx fail fast&#10;Per-file backend / source provenance" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="box3" diagramRole="label">
           <mxGeometry x="16" y="58" width="258" height="126" as="geometry" />
         </mxCell>
         <mxCell id="box4" value="" style="rounded=0;fillColor=#E6F5EE;strokeColor=#17395C;strokeWidth=1.5;html=0;container=1;collapsible=0;" vertex="1" parent="1" diagramRole="node">
@@ -50,7 +50,7 @@
         <mxCell id="analysis-title" value="Bounded analysis" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=18;fontColor=#17395C;fontStyle=1;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="box5" diagramRole="label">
           <mxGeometry x="16" y="16" width="238" height="30" as="geometry" />
         </mxCell>
-        <mxCell id="analysis-body" value="Executable prompt steps only&#10;Exclude system / metadata entries&#10;Independent branches in parallel&#10;Policy search + source citations&#10;Validate analysis / flag failures&#10;No open-ended agent loop" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="box5" diagramRole="label">
+        <mxCell id="analysis-body" value="Executable prompt steps only&#10;Exclude system / metadata entries&#10;One pool: up to 4 prompts at once&#10;Policy search + source citations&#10;Validate analysis / flag failures&#10;No open-ended agent loop" style="text;html=0;align=left;verticalAlign=middle;fontFamily=Arial;fontSize=14;fontColor=#17395C;strokeColor=none;fillColor=none;spacing=0;" vertex="1" parent="box5" diagramRole="label">
           <mxGeometry x="16" y="58" width="238" height="126" as="geometry" />
         </mxCell>
         <mxCell id="box6" value="" style="rounded=0;fillColor=#FFF4DC;strokeColor=#17395C;strokeWidth=1.5;html=0;container=1;collapsible=0;" vertex="1" parent="1" diagramRole="node">

@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import httpx2 as httpx
@@ -26,6 +28,7 @@ from openai import AsyncOpenAI
 from agent_framework import MCPStreamableHTTPTool
 from agent_framework.openai import OpenAIChatClient
 
+from app.agents import fraud_evidence
 from app.agents import tools as agent_tools
 from app.agents import workflows as wf
 from app.agents.agents import (
@@ -38,6 +41,7 @@ from app.agents.workflows import _contains_refusal, _resp_text, _sanitize_refusa
 from app.config import load_settings
 from app.jurisdiction import Jurisdiction
 from app.languages import language_instruction, localized_message
+from app.storage import ApplicationMetadata, StoredFile, fraud_source_revision
 
 _MISSING = object()
 
@@ -754,14 +758,47 @@ def test_claim_web_intelligence_skips_search_without_municipality(monkeypatch):
 # ── Workflow result-dict shape (UI data contract) ────────────────────────────
 
 
-def _stub_workflow(monkeypatch, run):
+def _fraud_result(risk="LOW", score=0.12, **overall):
+    return {
+        "overall_assessment": {"overall_fraud_risk": risk, "risk_score": score, **overall},
+        "image_analyses": [
+            {"filename": "photo.jpg", "is_likely_authentic": True, "authenticity_score": 0.9}
+        ],
+        "analysis_timestamp": "2026-12-01T10:00:00+00:00",
+    }
+
+
+def _stub_workflow(monkeypatch, run, *, claim=None, fraud=None):
+    """Stub agents, context, claim loading and the fraud pipeline of the workflow graphs."""
     monkeypatch.setattr(wf, "_cached_agent", lambda *a, **k: k["name"])
     monkeypatch.setattr(wf, "_run_agent_with_refusal_retry", run)
 
     async def _context(app_id, *, customer_history=False):
         return "Assuré : Marie Lefevre"
 
+    async def _claim(settings, app_id):
+        return claim
+
+    def _pipeline(settings, app_id, language):
+        return fraud_evidence.FraudEvidence(fraud_evidence.PIPELINE, _fraud_result())
+
     monkeypatch.setattr(wf, "_read_context", _context)
+    monkeypatch.setattr(wf, "_load_claim", _claim)
+    monkeypatch.setattr(fraud_evidence, "run_fraud_evidence", fraud or _pipeline)
+
+
+def _claim_md(*, persona="automotive_claims", files=("photo.jpg",), fraud=None, fields=None):
+    return ApplicationMetadata(
+        id="APP-1",
+        created_at="2026-12-01T09:00:00+00:00",
+        external_reference=None,
+        status="completed",
+        files=[StoredFile(filename=name, path=f"APP-1/files/{name}") for name in files],
+        persona=persona,
+        document_markdown="constat amiable",
+        extracted_fields=fields,
+        fraud_analysis=fraud,
+    )
 
 
 def test_express_workflow_result_shape(monkeypatch):
@@ -786,27 +823,174 @@ def test_express_workflow_result_shape(monkeypatch):
 
 
 def test_complet_runs_four_branches_concurrently_and_degrades(monkeypatch):
-    running, peak = 0, 0
+    lock, running, peak = threading.Lock(), 0, 0
+
+    def _enter():
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+
+    def _leave():
+        nonlocal running
+        with lock:
+            running -= 1
 
     async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
-        nonlocal running, peak
-        running += 1
-        peak = max(peak, running)
-        await asyncio.sleep(0.01)
-        running -= 1
-        if agent_name == "FraudAgent":
-            raise RuntimeError("vision unavailable")
+        _enter()
+        await asyncio.sleep(0.05)
+        _leave()
         return f"[{agent_name}] ok"
 
-    _stub_workflow(monkeypatch, _fake_run)
+    def _failing_pipeline(settings, app_id, language):
+        _enter()
+        time.sleep(0.05)
+        _leave()
+        raise RuntimeError("vision unavailable")
+
+    _stub_workflow(monkeypatch, _fake_run, fraud=_failing_pipeline)
     result = asyncio.run(wf.create_complet_workflow(object(), "APP-1"))
 
     assert peak == 4
     steps = {s["agent"]: s["text"] for s in result["steps"]}
+    assert list(steps) == [
+        "ExtractAgent",
+        "AnalysisAgent",
+        "FraudAgent",
+        "PolicyAgent",
+        "RiskAgent",
+    ]
     assert "requires_human_review: true" in steps["FraudAgent"]
     assert "vision unavailable" not in steps["FraudAgent"]
     assert result["status"] == "needs_review"
     assert result["summary"] == "[RiskAgent] ok"
+
+
+def test_complet_reuses_a_current_fraud_analysis_without_running_the_pipeline(monkeypatch):
+    stored = _fraud_result("MODERATE", 0.38)
+    claim = _claim_md(fraud=stored)
+    stored["source_revision"] = fraud_source_revision(claim)
+    prompts = {}
+
+    async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
+        prompts[agent_name] = prompt
+        return f"[{agent_name}] ok"
+
+    def _pipeline(*args):
+        raise AssertionError("the stored analysis is current")
+
+    _stub_workflow(monkeypatch, _fake_run, claim=claim, fraud=_pipeline)
+    result = asyncio.run(wf.create_complet_workflow(object(), "APP-1", language="fr"))
+
+    fraud_text = next(s["text"] for s in result["steps"] if s["agent"] == "FraudAgent")
+    assert "Risque de fraude : modéré (38 %)" in fraud_text
+    assert "analyse fraude enregistrée le 01/12/2026" in fraud_text
+    assert "requires_human_review: true" in fraud_text
+    assert fraud_text in prompts["RiskAgent"]
+    assert result["status"] == "needs_review"
+
+
+def test_complet_runs_the_fraud_pipeline_when_the_stored_analysis_is_stale(monkeypatch):
+    claim = _claim_md(fraud={**_fraud_result(), "source_revision": "files-changed-since"})
+    calls = []
+
+    async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
+        return f"[{agent_name}] ok"
+
+    def _pipeline(settings, app_id, language):
+        calls.append((app_id, language))
+        return fraud_evidence.FraudEvidence(fraud_evidence.PIPELINE, _fraud_result())
+
+    _stub_workflow(monkeypatch, _fake_run, claim=claim, fraud=_pipeline)
+    result = asyncio.run(wf.create_complet_workflow(object(), "APP-1"))
+
+    assert calls == [("APP-1", "en")]
+    fraud_text = next(s["text"] for s in result["steps"] if s["agent"] == "FraudAgent")
+    assert "Fraud risk: low (12%)" in fraud_text
+    assert "fraud pipeline run now" in fraud_text
+    assert result["status"] == "completed"
+
+
+def test_fraud_branch_without_photos_is_skipped_with_the_reason(monkeypatch):
+    events = []
+
+    async def emit(event):
+        events.append(event)
+
+    async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
+        return f"[{agent_name}] ok"
+
+    def _pipeline(*args):
+        raise AssertionError("no photo to analyse")
+
+    claim = _claim_md(files=("constat.pdf",))
+    _stub_workflow(monkeypatch, _fake_run, claim=claim, fraud=_pipeline)
+    result = asyncio.run(
+        wf.create_complet_workflow(object(), "APP-1", language="de", on_event=emit)
+    )
+
+    fraud_text = next(s["text"] for s in result["steps"] if s["agent"] == "FraudAgent")
+    assert fraud_text == localized_message("fraud_no_photos", "de")
+    terminal = [e for e in events if e.get("agent") == "FraudAgent" and e["status"] != "running"]
+    assert [e["status"] for e in terminal] == ["skipped"]
+    assert result["status"] == "completed"
+
+
+@pytest.mark.parametrize(
+    ("files", "image_files", "extracted_at", "current"),
+    [
+        (("photo.jpg",), ("photo.jpg",), None, True),
+        (("photo.jpg",), ("photo.jpg",), "2026-11-30T09:00:00+00:00", True),
+        (("photo.jpg",), ("photo.jpg",), "2026-12-02T09:00:00+00:00", False),
+        (("photo.jpg", "rear.png"), ("photo.jpg",), None, False),
+    ],
+    ids=["legacy", "legacy-extracted-before", "legacy-extracted-since", "photo-not-covered"],
+)
+def test_stored_fraud_analysis_without_revision_is_current_until_files_change(
+    files, image_files, extracted_at, current
+):
+    stored = {
+        **_fraud_result(),
+        "image_analyses": [{"filename": name} for name in image_files],
+    }
+    claim = _claim_md(files=files, fraud=stored)
+    if extracted_at:
+        claim.orchestration = {"stages": {"extraction": {"completed_at": extracted_at}}}
+    assert (fraud_evidence.current_fraud_analysis(claim) is stored) is current
+
+
+def test_fraud_workflow_skips_the_web_check_when_it_does_not_fit_the_claim(monkeypatch):
+    events, agents_run = [], []
+
+    async def emit(event):
+        events.append(event)
+
+    async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
+        agents_run.append(agent_name)
+        return f"[{agent_name}] ok"
+
+    _stub_workflow(monkeypatch, _fake_run, claim=_claim_md())
+    monkeypatch.delenv("WEBIQ_API_KEY", raising=False)
+    result = asyncio.run(
+        wf.create_fraud_workflow(
+            SimpleNamespace(webiq=SimpleNamespace(enabled=False)),
+            "APP-1",
+            language="fr",
+            on_event=emit,
+        )
+    )
+
+    assert agents_run == ["CrossChecker"]
+    steps = {s["agent"]: s["text"] for s in result["steps"]}
+    assert steps["WebIntelligence"] == localized_message("webiq_not_relevant", "fr")
+    terminal = {
+        e["agent"]: e["status"] for e in events if "agent" in e and e["status"] != "running"
+    }
+    assert terminal == {
+        "FraudDetector": "completed",
+        "WebIntelligence": "skipped",
+        "CrossChecker": "completed",
+    }
 
 
 def test_missing_workflow_context_is_not_reported_as_success(monkeypatch):
@@ -850,11 +1034,12 @@ def test_live_events_report_parallel_agents_before_synthesis(
 
     async def run(agent, prompt, *, agent_name, **kwargs):
         await asyncio.sleep(0.01)
-        if agent_name == "FraudAgent":
-            raise RuntimeError("vision unavailable")
         return f"{agent_name} analysis"
 
-    _stub_workflow(monkeypatch, run)
+    def _failing_pipeline(settings, app_id, language):
+        raise RuntimeError("vision unavailable")
+
+    _stub_workflow(monkeypatch, run, fraud=_failing_pipeline)
     monkeypatch.delenv("WEBIQ_API_KEY", raising=False)
     result = asyncio.run(
         factory(SimpleNamespace(webiq=SimpleNamespace(enabled=False)), "APP-1", on_event=emit)
@@ -873,21 +1058,23 @@ def test_live_events_report_parallel_agents_before_synthesis(
     )
     for agent in starts[:-1]:
         terminal = next(
-            i
-            for i, event in enumerate(events)
+            event
+            for event in events
             if event.get("agent") == agent and event["status"] != "running"
         )
-        assert terminal < synthesis_index
-    if workflow_id == "complet":
+        assert events.index(terminal) < synthesis_index
+        assert isinstance(terminal["duration_ms"], int)
+    fraud_agent = {"complet": "FraudAgent", "fraude": "FraudDetector"}.get(workflow_id)
+    if fraud_agent:
         assert (
             next(
                 event
                 for event in events
-                if event.get("agent") == "FraudAgent" and event["status"] != "running"
+                if event.get("agent") == fraud_agent and event["status"] != "running"
             )["status"]
             == "failed"
         )
-    assert result["status"] == ("needs_review" if workflow_id == "complet" else "completed")
+    assert result["status"] == ("completed" if workflow_id == "express" else "needs_review")
     assert result["plan"] == events[0]["plan"]
 
 
@@ -927,23 +1114,39 @@ def test_workflow_step_timeout_is_localized(monkeypatch, language, expected):
 
     result = asyncio.run(wf._run_step(None, "prompt", agent_name="Slow", language=language))
 
-    assert expected in result
-    assert "requires_human_review: true" in result
+    assert result.status == "failed"
+    assert expected in result.text
+    assert "requires_human_review: true" in result.text
 
 
 def test_fraud_workflow_runs_vision_and_web_in_parallel(monkeypatch):
     monkeypatch.delenv("WEBIQ_API_KEY", raising=False)
-    running, peak = 0, 0
+    lock, running, peak = threading.Lock(), 0, 0
+
+    def _enter():
+        nonlocal running, peak
+        with lock:
+            running += 1
+            peak = max(peak, running)
+
+    def _leave():
+        nonlocal running
+        with lock:
+            running -= 1
 
     async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
-        nonlocal running, peak
-        running += 1
-        peak = max(peak, running)
-        await asyncio.sleep(0.01)
-        running -= 1
+        _enter()
+        await asyncio.sleep(0.05)
+        _leave()
         return f"[{agent_name}] ok"
 
-    _stub_workflow(monkeypatch, _fake_run)
+    def _pipeline(settings, app_id, language):
+        _enter()
+        time.sleep(0.05)
+        _leave()
+        return fraud_evidence.FraudEvidence(fraud_evidence.PIPELINE, _fraud_result())
+
+    _stub_workflow(monkeypatch, _fake_run, fraud=_pipeline)
     result = asyncio.run(
         wf.create_fraud_workflow(SimpleNamespace(webiq=SimpleNamespace(enabled=False)), "APP-1")
     )

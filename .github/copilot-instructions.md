@@ -66,7 +66,8 @@ PrevaIQ (technical name *WorkbenchIQ*) is a brand-agnostic, AI-powered insurance
 - **NEVER depend on `agent-framework` metapackage** — it overwrites `agent_framework/__init__.py` with an empty file in Docker, breaking all imports
 - **ALWAYS use `agent-framework-core>=1.24.0,<2.0` + `agent-framework-openai>=1.18.0,<2.0`** as direct dependencies
 - Import: `from agent_framework import Agent` (`ChatAgent` is not exported)
-- Workflows run branches with `asyncio.gather` (see `app/agents/workflows.py`); Web IQ via `MCPStreamableHTTPTool`
+- Workflows are MAF `WorkflowBuilder` graphs (see `app/agents/workflows.py`): context executor → fan-out branches → fan-in synthesizer, one graph per run. A conditional branch is a sub-workflow (`WorkflowExecutor`) with switch-case edges, so every branch stays one superstep deep. The fraud branch reuses a current stored fraud analysis (`app/agents/fraud_evidence.py`) or runs the fraud pipeline once, without an LLM agent; a branch that does not apply ends `skipped` with a localized reason. Web IQ via `MCPStreamableHTTPTool`
+- Extraction runs up to `EXTRACTION_MAX_WORKERS` (4) files at once and merges pages in upload order; analysis prompts of every section share one pool of 4, checking the stage budget before each prompt
 - In `agent-framework-openai` 1.x, `OpenAIChatClient` = **Responses API**, `OpenAIChatCompletionClient` = Chat Completions. `AGENTS_OPENAI_API` (`responses` default / `chat_completions` rollback) selects the client in `_build_chat_client`. `app/openai_client.chat_completion` stays on Chat Completions for JSON prompts.
 - Endpoints are separate: `AZURE_OPENAI_ENDPOINT` (models), `FOUNDRY_PROJECT_ENDPOINT` via `settings.foundry` (Agent Service only), `AZURE_CONTENT_UNDERSTANDING_ENDPOINT` (CU). Keep `application_to_dict` keys stable (contract test in `tests/test_orchestration.py`).
 - Constructor: `Agent(client=..., name=..., instructions=..., tools=[...])`

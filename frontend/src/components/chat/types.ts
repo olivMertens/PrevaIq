@@ -25,7 +25,7 @@ export interface AgentMetadata {
   framework?: string;
 }
 
-export type WorkflowStepStatus = 'waiting' | 'running' | 'completed' | 'needs_review' | 'failed';
+export type WorkflowStepStatus = 'waiting' | 'running' | 'completed' | 'needs_review' | 'failed' | 'skipped';
 
 export interface WorkflowStage {
   id: 'context' | 'parallel' | 'synthesis';

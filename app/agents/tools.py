@@ -1957,6 +1957,18 @@ def resolve_web_tool(settings):
     return webiq_search
 
 
+_FRAUD_IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
+
+
+def claim_image_files(app_md) -> list[str]:
+    """Filenames of the claim photos the fraud pipeline analyses, in upload order."""
+    return [
+        stored.filename
+        for stored in app_md.files or []
+        if os.path.splitext(stored.filename)[1].lower() in _FRAUD_IMAGE_EXTENSIONS
+    ]
+
+
 def analyze_image_fraud(
     application_id: str,
     filename: str = "",
@@ -2067,15 +2079,7 @@ async def _fraud_orchestrator(
     )
 
     # Collect image files
-    image_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
-    image_files = []
-    for f in app_md.files:
-        fname = f.filename
-        ext = os.path.splitext(fname)[1].lower()
-        if ext in image_extensions:
-            if filename and fname != filename:
-                continue
-            image_files.append(fname)
+    image_files = [name for name in claim_image_files(app_md) if not filename or name == filename]
 
     if not image_files:
         return "Aucune image trouvée dans ce dossier à analyser."
@@ -2287,15 +2291,7 @@ def _fraud_orchestrator_sync(
         app_md, ["MontantEstime", "MontantTotal", "TotalIncurred"], "non spécifié"
     )
 
-    image_extensions = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
-    image_files = []
-    for f in app_md.files:
-        fname = f.filename
-        ext = os.path.splitext(fname)[1].lower()
-        if ext in image_extensions:
-            if filename and fname != filename:
-                continue
-            image_files.append(fname)
+    image_files = [name for name in claim_image_files(app_md) if not filename or name == filename]
 
     if not image_files:
         return "Aucune image trouvée dans ce dossier à analyser."

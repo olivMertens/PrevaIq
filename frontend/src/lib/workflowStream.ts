@@ -6,7 +6,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 function status(value: unknown): value is WorkflowStepStatus {
-  return value === 'waiting' || value === 'running' || value === 'completed' || value === 'needs_review' || value === 'failed';
+  return value === 'waiting' || value === 'running' || value === 'completed' || value === 'needs_review' || value === 'failed' || value === 'skipped';
 }
 
 function plan(value: unknown): value is WorkflowStage[] {

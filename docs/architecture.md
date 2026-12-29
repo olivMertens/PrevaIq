@@ -186,6 +186,7 @@ The pipeline is extraction -> targeted bounded re-extraction -> validation -> an
 in-process stages, not additional hosted agents or queue services.
 
 - **Explicit budgets** per stage (`StageBudget`): wall-clock time through `EXTRACTION_BUDGET_SECONDS` and `ANALYSIS_BUDGET_SECONDS`, analysis tokens through `ANALYSIS_TOKEN_BUDGET`, and re-extractions through `MAX_REEXTRACTIONS`. Exhausted budgets skip remaining files or sections instead of restarting loops.
+- **Bounded parallelism**: up to 4 files are extracted at once (`EXTRACTION_MAX_WORKERS`); pages are merged in upload order with continuous page numbers. The analysis prompts of every section share one pool of 4: the time and token budgets are checked before each prompt and usage is charged under a lock, so a spent budget stops the next prompts. The first image sent to an unconfirmed analyzer runs alone, so a rejected analyzer is called only once.
 - **Targeted re-extraction** applies only to documents whose quality score is below `REEXTRACTION_QUALITY_THRESHOLD`, at most once per file, using Mistral Document AI. The best result is kept.
 - **Permanent request errors fail fast**: non-retryable Content Understanding 4xx responses do not consume repeated service retries. A rejected image analyzer is remembered for that extraction run; subsequent affected images use the explicit GPT vision fallback rather than a non-executable base analyzer. The vehicle photo analyzer is created or replaced by the API when its schema version changes; a failed attempt is retried at most every 10 minutes per replica.
 - **Executable prompts only**: `analysis_steps()` excludes catalog metadata and persona `system` descriptions. A description is not submitted as a JSON analysis task.
@@ -203,8 +204,14 @@ saved dossier metadata do not constitute a durable distributed job queue.
 Ask IQ keeps the existing workflow POST and JSON result contract. Requests with
 `stream: true` receive SSE plan, context-stage and per-agent lifecycle events,
 followed by a terminal result or explicit error. The Next.js proxy forwards events
-without buffering. Independent checks remain parallel and the synthesizer waits
-for all branches; no timer invents agent progress. Disconnects cancel the producer.
+without buffering. Each workflow is a Microsoft Agent Framework `WorkflowBuilder`
+graph built per run: a context executor fans out to independent branches and the
+synthesizer fans in once all of them have finished; the SSE events come from the
+graph's own executor events, so no timer invents agent progress. Conditional
+branches (fraud evidence, Web IQ check) are sub-workflows with switch-case edges
+and can end `skipped` with a localized reason. Disconnects cancel the producer.
+Human approval stays in the decision bar; the graphs do not pause for
+`request_info`, and runs are not checkpointed for resumption.
 The UI shows the recommendation first, then the actual execution plan and agent
 findings, with unavailable context or branches flagged for human review.
 

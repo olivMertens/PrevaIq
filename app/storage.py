@@ -512,6 +512,22 @@ def analysis_source_revision(metadata: ApplicationMetadata) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def fraud_source_revision(metadata: ApplicationMetadata) -> str:
+    """Fingerprint of what a fraud analysis reads: the claim's files and extracted content.
+
+    A stored fraud analysis is current while this value matches the one it was run on.
+    """
+    encoded = json.dumps(
+        {
+            "files": [[stored.filename, stored.path] for stored in metadata.files or []],
+            "markdown": metadata.document_markdown or "",
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def _localized_analysis_filename(revision: str, language: str) -> str:
     return f".localized-analysis-{revision}-{language}.json"
 

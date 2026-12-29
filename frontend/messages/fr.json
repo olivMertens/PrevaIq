@@ -1522,10 +1522,10 @@
     "workflowExpressDuration": "~1 min",
     "workflowCompleteName": "Complet",
     "workflowCompletePattern": "[Extraction ∥ Analyse ∥ Fraude ∥ Polices] → Risque",
-    "workflowCompleteDuration": "~2 min",
+    "workflowCompleteDuration": "~1 min",
     "workflowFraudName": "Investigation Fraude",
     "workflowFraudPattern": "[Fraude ∥ Veille web] → Contrôle croisé → SIU",
-    "workflowFraudDuration": "~2 min",
+    "workflowFraudDuration": "~1 min",
     "workflowPhaseExtract": "Extraction et recherche dans les polices…",
     "workflowPhaseAnalysis": "Analyse parallèle : responsabilité, fraude et polices…",
     "workflowPhaseDecision": "Préparation de la décision…",
@@ -1600,7 +1600,8 @@
       "running": "En cours",
       "completed": "Terminé",
       "needs_review": "Revue requise",
-      "failed": "Indisponible"
+      "failed": "Indisponible",
+      "skipped": "Non applicable"
     },
     "toolBadges": {
       "policies": "Politiques des GAR",
@@ -3141,7 +3142,7 @@
     "displayHelp": "Les libellés connus de type de sinistre et d'urgence suivent la langue dans Aperçu et Chronologie ; noms et preuves citées restent inchangés. Le menu Devise de l'administration modifie la devise de référence, jamais les valeurs CHF/EUR/USD explicites d'un dossier. Dans Ask IQ, les suggestions compactes remplissent la saisie sans bande défilante. Les réponses affichent gras et italique ; les identifiants de police soulignés et reliés à une citation ouvrent la police. Une actualisation météo réussie efface l'ancienne erreur de chargement du résultat.",
     "chatHistoryHelp": "L'historique Ask IQ peut être vide si le dossier n'a pas de conversations enregistrées. En cas d'échec, choisir Réessayer dans Historique ; le statut HTTP distingue un problème de service ou d'accès d'un historique vide. Ne pas remplacer les documents ni inventer de conversations pour effacer une erreur.",
     "claimsKpiColors": "Dans Aperçu des sinistres habitation, les cartes sont roses pour une revue prioritaire, orange pour les contrôles requis, vertes pour les indicateurs de faible risque ou de calme, bleues pour le contexte, violettes pendant l’analyse et grises sans évaluation disponible. La couleur ne confirme ni la couverture ni la fraude ; lire les libellés et les preuves.",
-    "claimsWorkflow": "Dans Client, les libellés de tonalité et le brouillon complet de Courriel, SMS ou Lettre suivent la langue sélectionnée ; les noms et références source restent inchangés. Dans Ask IQ, lancer un workflow pour suivre le plan d’exécution en direct : lecture du dossier, contrôles des agents en parallèle, puis synthèse. Les icônes identifient les rôles ; les contrôles indisponibles exigent une revue. La recommandation finale apparaît en premier, suivie du plan et des résultats détaillés des agents. Aucun envoi ni aucune décision automatique.",
+    "claimsWorkflow": "Dans Client, les libellés de tonalité et le brouillon complet de Courriel, SMS ou Lettre suivent la langue sélectionnée ; les noms et références source restent inchangés. Dans Ask IQ, lancer un workflow pour suivre le plan d’exécution en direct : lecture du dossier, contrôles des agents en parallèle, puis synthèse. Les icônes identifient les rôles ; les contrôles indisponibles exigent une revue ; un contrôle qui ne s’applique pas au dossier, comme la veille web pour une collision, affiche Non applicable avec la raison. La recommandation finale apparaît en premier, suivie du plan et des résultats détaillés des agents. Aucun envoi ni aucune décision automatique.",
     "claimsNavigation": "Utiliser Aperçu pour les actions directes, Pièces pour les fichiers et la police, Analyse et faits pour la couverture, la fraude et Web IQ, Client pour les brouillons modifiables, et Météo et carte pour la localisation et la disponibilité d'Aurora. La Chronologie du sinistre a un seul onglet principal. Plus contient les données techniques. Pour un sinistre auto, cette vue devient Lieu du sinistre, sans Aurora, et Web IQ n'est proposé que si la déclaration mentionne un événement climatique (grêle, tempête, inondation…), un incendie ou un vol.\n\nDans Météo et carte, choisir Données Aurora, Lieu du sinistre ou Sources Web IQ ; seul le panneau actif s’affiche. Dans Aurora, choisir Graphique horaire, Date du sinistre, Provenance ou Actions dossier. La lecture est manuelle. Aperçu et Ask IQ lisent les données enregistrées uniquement dans leur fenêtre affichée, même si les nouveaux calculs sont indisponibles. Choisir un onglet ne lance ni Aurora ni Web IQ.\n\nUtiliser Vérifier la météo dans Aperçu pour ouvrir Météo et carte. La carte compacte garde une seule action Analyser météo ou Actualiser en haut. Lire d'abord la rafale maximale en km/h, la pluie cumulée et la comparaison avec la date du sinistre, puis déplier Explorer graphique, chronologie et sources pour accéder au Graphique horaire, à la Date du sinistre, à la Provenance ou aux Actions dossier. Même jour ne confirme pas l'heure ; un avertissement Hors de la fenêtre exclut l'utilisation de ces données pour cette date. La configuration du mode reste dans l'administration.",
     "openTitle": "Guide de démonstration",
     "openBadge": "Démo",
