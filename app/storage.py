@@ -140,7 +140,10 @@ class ApplicationMetadata:
     # Claim profile: declared perils read by a small model (app/claim_profile.py); drives
     # guarantee labels, coverage tasks, Aurora and Web IQ instead of keyword lists.
     claim_profile: Optional[Dict[str, Any]] = None
-    # Large document processing fields
+    # Damage codes of motor damage areas described in free text (app/claims/damage_coding.py),
+    # keyed by a hash of the area's text: zone, part and damage-type codes the repair cost
+    # reference prices and the UI translates.
+    damage_codes: Optional[Dict[str, Any]] = None
     processing_mode: Optional[str] = None  # 'standard' or 'large_document'
     condensed_context: Optional[str] = None  # Summarized context for large docs
     document_stats: Optional[Dict[str, Any]] = None  # Document size/page stats
@@ -469,6 +472,7 @@ def _dict_to_metadata(data: Dict[str, Any]) -> ApplicationMetadata:
         context_labels=data.get("context_labels"),
         context_tasks=data.get("context_tasks"),
         claim_profile=data.get("claim_profile"),
+        damage_codes=data.get("damage_codes"),
         # Large document processing fields
         processing_mode=data.get("processing_mode"),
         condensed_context=data.get("condensed_context"),

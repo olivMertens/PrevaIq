@@ -39,6 +39,7 @@ from ..multimodal.aggregator import aggregate_claim_results
 from ..storage import load_application, load_cu_result
 from .habitation_analyzer import HabitationClaimsAnalyzer, AlertLevel
 from .repair_costs import estimate_for_application, estimate_repair_costs
+from .damage_coding import apply_damage_codes, code_damage_areas
 import json
 from pathlib import Path
 
@@ -207,7 +208,9 @@ def _photo_damage_areas(app_metadata, claim_id: str) -> list[dict]:
     return areas
 
 
-def _extract_damage_areas_from_metadata(app_metadata, claim_id: str) -> list[dict]:
+def _extract_damage_areas_from_metadata(
+    app_metadata, claim_id: str, *, apply_codes: bool = True
+) -> list[dict]:
     damage_areas: list[dict] = []
     seen: set[str] = set()
 
@@ -240,6 +243,11 @@ def _extract_damage_areas_from_metadata(app_metadata, claim_id: str) -> list[dic
                     pass
         add_candidates(value if isinstance(value, list) else [value])
 
+    # Areas an analysis described in free text get the codes the nano model gave them
+    # (damage_coding.py), so that the reference prices them and the photo zones line up.
+    if apply_codes:
+        apply_damage_codes(app_metadata, damage_areas)
+
     # Zones read on the photos: they link the analysis zones to their photo, and add the
     # zones the analysis left out.
     photo_areas = _photo_damage_areas(app_metadata, claim_id)
@@ -261,6 +269,14 @@ def _extract_damage_areas_from_metadata(app_metadata, claim_id: str) -> list[dic
 
 
 AUTOMOTIVE_PERSONA = "automotive_claims"
+
+
+def code_claim_damage(app_metadata, settings) -> bool:
+    """Code a motor claim's free-text damage areas (one nano call); True when codes changed."""
+    if getattr(app_metadata, "persona", None) != AUTOMOTIVE_PERSONA:
+        return False
+    areas = _extract_damage_areas_from_metadata(app_metadata, app_metadata.id, apply_codes=False)
+    return code_damage_areas(app_metadata, areas, settings)
 
 
 def _apply_repair_estimate(assessment: dict, app_metadata) -> None:

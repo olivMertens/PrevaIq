@@ -375,6 +375,11 @@ def _specificity(area: dict) -> tuple[int, int]:
     return (zone, 0 if area.get("parts") else 1)
 
 
+def is_priceable(area: dict) -> bool:
+    """Whether the reference can price an area: it names part codes, a part or a zone code."""
+    return bool(_area_parts(area, _severity(area.get("severity"))))
+
+
 def estimate_repair_costs(
     *,
     make: str = "",
