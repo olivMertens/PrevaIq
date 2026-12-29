@@ -100,7 +100,7 @@ function component(name, locale, cache = new Map()) {
   const { outputText } = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
   });
-  const module = { exports: {} };
+  const testModule = { exports: {} };
   const localRequire = specifier => {
     if (specifier === 'next-intl') return { useTranslations: namespace => createTranslator({ locale, messages: messages(locale), namespace }) };
     if (specifier === './ChatCards') return { StructuredContentRenderer: ({ content }) => React.createElement('p', null, content) };
@@ -108,9 +108,9 @@ function component(name, locale, cache = new Map()) {
     if (specifier.startsWith('.')) return component(`${specifier.slice(2)}.tsx`, locale, cache);
     return require(specifier);
   };
-  vm.runInThisContext(`(function(module, exports, require) {${outputText}\n})`, { filename })(module, module.exports, localRequire);
-  cache.set(name, module.exports);
-  return module.exports;
+  vm.runInThisContext(`(function(module, exports, require) {${outputText}\n})`, { filename })(testModule, testModule.exports, localRequire);
+  cache.set(name, testModule.exports);
+  return testModule.exports;
 }
 
 test('workflow result shows summary first, the ordered plan, role icons and expandable findings in each locale', () => {

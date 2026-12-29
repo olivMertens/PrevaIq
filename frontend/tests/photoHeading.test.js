@@ -19,7 +19,7 @@ function renderPane(locale, view = 'translated', file = filename) {
     path.join(srcDir, '..', 'messages', `${locale === 'de-CH' ? 'de' : locale}.json`), 'utf8',
   ));
   const messages = locale === 'de-CH' ? swissGermanMessages(raw) : raw;
-  const module = {exports: {}};
+  const testModule = {exports: {}};
   const filePath = path.join(srcDir, 'components', 'ExtractedTextPane.tsx');
   const {outputText} = ts.transpileModule(fs.readFileSync(filePath, 'utf8'), {
     compilerOptions: {
@@ -28,7 +28,7 @@ function renderPane(locale, view = 'translated', file = filename) {
     },
   });
   vm.runInThisContext(`(function(module,exports,require){${outputText}\n})`, {filename: filePath})(
-    module, module.exports, name => {
+    testModule, testModule.exports, name => {
       if (name === 'next-intl') return {
         useTranslations: namespace => createTranslator({locale, messages, namespace}),
       };
@@ -40,7 +40,7 @@ function renderPane(locale, view = 'translated', file = filename) {
   const page = {page_number: 1, file, markdown: source, language: 'de'};
   const document = {name: file, file, kind: documents.documentKind(file), pages: [page]};
   const original = JSON.stringify(document);
-  const html = renderToStaticMarkup(React.createElement(module.exports.default, {
+  const html = renderToStaticMarkup(React.createElement(testModule.exports.default, {
     document, selectedPageNumber: 1, batchSummary: null, searchQuery: '',
     contentView: view, onContentViewChange() {}, pageTranslation: () => null, onSelectPage() {},
   }));

@@ -23,7 +23,7 @@ function component(relativePath, locale = 'en', stubs = {}) {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
   });
-  const module = { exports: {} };
+  const testModule = { exports: {} };
   const requireComponent = (name) => {
     if (Object.hasOwn(stubs, name)) return stubs[name];
     if (name === 'next-intl') return {
@@ -37,8 +37,8 @@ function component(relativePath, locale = 'en', stubs = {}) {
     if (name.startsWith('@/lib/')) return load(`${name.slice('@/lib/'.length)}.ts`, libDir);
     return require(name);
   };
-  vm.runInThisContext(`(function(module, exports, require) { ${outputText}\n})`, { filename })(module, module.exports, requireComponent);
-  return module.exports.default;
+  vm.runInThisContext(`(function(module, exports, require) { ${outputText}\n})`, { filename })(testModule, testModule.exports, requireComponent);
+  return testModule.exports.default;
 }
 
 function elements(node) {
