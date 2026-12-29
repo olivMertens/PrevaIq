@@ -19,7 +19,8 @@ from .repair_costs import ZONES, is_priceable
 
 logger = setup_logging()
 
-CODING_VERSION = "1"
+# Bump when the prompt or the codes change: stored codes are then recomputed.
+CODING_VERSION = "2"
 _DAMAGE_TYPE_MEANINGS = {
     "crushed": "folded or collapsed metal, the panel shape is lost",
     "missing_part": "a part is missing or hanging off",
@@ -35,14 +36,15 @@ _SYSTEM_PROMPT = (
     "description, in any language. Return only a JSON object "
     '{"areas": [{"id": ..., "zone": ..., "parts": [...], "damage_types": [...]}]} with one '
     "entry per input id.\n"
-    '- "zone": the zone of the vehicle, from: ' + ", ".join(ZONES) + ", or unknown. Left and "
+    '- "zone": the zone of the vehicle, from: ' + ", ".join(ZONES) + ". Left and "
     "right are the vehicle's own sides, as seen by a driver seated in it facing forward; the "
     "driver's side is the left side. An area covering both sides of the front or the rear is "
-    "front or rear.\n"
+    "front or rear. Use unknown only when neither the location nor the parts tell the zone.\n"
     '- "parts": the damaged parts the text names, from: ' + ", ".join(VEHICLE_PARTS) + ". A "
     "plural or 'both' names the two sides (both headlights: headlight_left and "
-    "headlight_right); a part named without a side takes the side of its zone; a bumper beam "
-    "or front cross member is front_crossmember. Empty when the text names no part.\n"
+    "headlight_right); a part named without a side takes the side of its zone. A front "
+    "bumper beam or cross member is front_crossmember; a rear bumper beam, rear cross member "
+    "or rear skirt is rear_panel. Empty when the text names no part.\n"
     '- "damage_types": the damage the text describes, from: '
     + "; ".join(f"{code} ({meaning})" for code, meaning in _DAMAGE_TYPE_MEANINGS.items())
     + ".\nCodes only, no prose."
