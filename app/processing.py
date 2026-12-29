@@ -58,6 +58,7 @@ from .storage import (
     canonical_analysis_payload,
 )
 from .personas import get_persona_config
+from . import vehicle_photo_analysis
 from .utils import setup_logging
 from .underwriting_policies import format_all_policies_for_prompt, format_policies_for_persona
 from .glossary import format_glossary_for_prompt
@@ -1039,6 +1040,13 @@ def run_content_understanding_for_files(
             usable_analyzer = (
                 bool(image_analyzer_id) and image_analyzer_id not in rejected_analyzers
             )
+            vehicle_photo = app_md.persona == "automotive_claims"
+            if usable_analyzer and vehicle_photo:
+                usable_analyzer = vehicle_photo_analysis.ensure_analyzer(
+                    settings, image_analyzer_id
+                )
+                if not usable_analyzer:
+                    rejected_analyzers.add(image_analyzer_id)
             try:
                 if not usable_analyzer:
                     raise ContentUnderstandingError("no usable Content Understanding analyzer")
@@ -1058,52 +1066,38 @@ def run_content_understanding_for_files(
                 )
                 analyzer_used = image_analyzer_id
 
-                # Extract image-specific fields
-                image_field_count = 0
-                if payload.get("result", {}).get("contents"):
-                    for content in payload["result"]["contents"]:
-                        if content.get("fields"):
-                            for field_name, field_data in content["fields"].items():
-                                image_field_count += 1
-                                all_fields[f"{stored.filename}:{field_name}"] = {
-                                    "field_name": field_name,
-                                    "value": field_data.get("value")
-                                    or field_data.get("valueString"),
-                                    "confidence": field_data.get("confidence", 0.0),
-                                    "source_file": stored.filename,
-                                    "media_type": "image",
-                                }
-
-                # Extract markdown content from image analysis result
-                extracted = extract_markdown_from_result(payload)
-                image_md = extracted.get("document_markdown", "")
-
-                # Build image summary — use CU markdown if available
-                summary = f"# Image Analysis: {stored.filename}\n\n"
-                if image_md:
-                    summary += image_md + "\n\n"
-
-                # Also extract automotive-specific damage fields if present
-                first_content = payload.get("result", {}).get("contents", [{}])[0]
-                fields = first_content.get("fields", {})
-                severity = fields.get("OverallDamageSeverity", {})
-                damage_areas = fields.get("DamageAreas", {})
-                if severity.get("valueString"):
-                    summary += f"**Overall Damage Severity:** {severity['valueString']}\n\n"
-                if damage_areas.get("valueArray"):
-                    summary += "**Detected Damage Areas:**\n"
-                    for area in damage_areas["valueArray"]:
-                        props = area.get("valueObject", {})
-                        location = props.get("location", {}).get("valueString", "Unknown")
-                        damage_type = props.get("damageType", {}).get("valueString", "Unknown")
-                        sev = props.get("severity", {}).get("valueString", "Unknown")
-                        summary += f"- {location}: {damage_type} ({sev})\n"
+                first_content = (payload.get("result", {}).get("contents") or [{}])[0]
+                image_field_count = len(first_content.get("fields") or {})
+                image_analysis = (
+                    vehicle_photo_analysis.from_content_understanding(payload, image_analyzer_id)
+                    if vehicle_photo
+                    else None
+                )
+                if image_analysis:
+                    # Structured damage facts live on the photo's page: the Key Facts
+                    # extraction of the case documents is left untouched.
+                    summary = vehicle_photo_analysis.render_markdown(
+                        image_analysis, stored.filename
+                    )
+                else:
+                    for field_name, field_data in (first_content.get("fields") or {}).items():
+                        all_fields[f"{stored.filename}:{field_name}"] = {
+                            "field_name": field_name,
+                            "value": field_data.get("value") or field_data.get("valueString"),
+                            "confidence": field_data.get("confidence", 0.0),
+                            "source_file": stored.filename,
+                            "media_type": "image",
+                        }
+                    extracted = extract_markdown_from_result(payload)
+                    summary = f"# Image Analysis: {stored.filename}\n\n"
+                    summary += extracted.get("document_markdown", "")
 
                 all_markdown_parts.append(summary)
                 page_counter += 1
-                all_pages.append(
-                    {"file": stored.filename, "page_number": page_counter, "markdown": summary}
-                )
+                page = {"file": stored.filename, "page_number": page_counter, "markdown": summary}
+                if image_analysis:
+                    page["image_analysis"] = image_analysis
+                all_pages.append(page)
                 cu_payloads.append((stored.path, payload))
                 file_provenance.append(
                     {
@@ -1123,23 +1117,32 @@ def run_content_understanding_for_files(
                     logger.error("Image analysis failed for %s: %s", stored.filename, e)
                 logger.info("Describing %s with GPT vision", stored.filename)
                 try:
-                    vision_md = _gpt_vision_describe_image(
-                        settings,
-                        file_content,
-                        stored.filename,
-                        persona=app_md.persona or "automotive_claims",
-                        language=language,
-                    )
+                    image_analysis = None
+                    if vehicle_photo:
+                        vision_md, image_analysis = (
+                            vehicle_photo_analysis.describe_with_vision_model(
+                                settings, file_content, stored.filename, language=language
+                            )
+                        )
+                    else:
+                        vision_md = _gpt_vision_describe_image(
+                            settings,
+                            file_content,
+                            stored.filename,
+                            persona=app_md.persona or "automotive_claims",
+                            language=language,
+                        )
                     if vision_md:
                         all_markdown_parts.append(vision_md)
                         page_counter += 1
-                        all_pages.append(
-                            {
-                                "file": stored.filename,
-                                "page_number": page_counter,
-                                "markdown": vision_md,
-                            }
-                        )
+                        page = {
+                            "file": stored.filename,
+                            "page_number": page_counter,
+                            "markdown": vision_md,
+                        }
+                        if image_analysis:
+                            page["image_analysis"] = image_analysis
+                        all_pages.append(page)
                         analyzer_used = f"{settings.openai.model_name}-vision-fallback"
                         file_provenance.append(
                             {
@@ -1148,7 +1151,9 @@ def run_content_understanding_for_files(
                                 "extraction_backend": "gpt-vision-fallback",
                                 "analyzer_id": analyzer_used,
                                 "fallback_from": image_analyzer_id,
-                                "field_count": 0,
+                                "field_count": len(image_analysis["fields"])
+                                if image_analysis
+                                else 0,
                                 "page_count": 1,
                             }
                         )
@@ -2051,7 +2056,7 @@ def _gpt_vision_describe_image(
         "en": f"Analyze this photo: {filename}",
         "fr": f"Analyse cette photo : {filename}",
         "de": f"Analysiere dieses Foto: {filename}",
-    }[response_language]
+    }[base_language(response_language)]
     messages = [
         {
             "role": "system",
@@ -2082,7 +2087,7 @@ def _gpt_vision_describe_image(
         "en": "Photo analysis",
         "fr": "Analyse photo",
         "de": "Fotoanalyse",
-    }[response_language]
+    }[base_language(response_language)]
     return f"# {header} : {filename}\n\n{text}"
 
 

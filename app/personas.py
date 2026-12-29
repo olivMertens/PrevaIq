@@ -2746,74 +2746,210 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
     }
 }
 
-# Image-specific field schema for damage detection
+# Vehicle damage photo schema: the Content Understanding image analyzer
+# (autoClaimsImageAnalyzer) and the vision-model fallback both return these fields,
+# so every consumer reads the same contract. Bump AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION
+# whenever the schema changes: the analyzer is replaced on its next use.
+AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "3"
+
+_VEHICLE_ZONES = [
+    "front", "front_left", "front_right", "left_side", "right_side",
+    "rear", "rear_left", "rear_right",
+]
+
 AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
     "name": "AutomotiveClaimsImageFields",
-    "description": "Field schema for automotive claims image analyzer - damage detection from photos",
+    "description": (
+        "Vehicle damage photo assessment for a motor claims handler. Left and right are always "
+        "the vehicle's own sides, as seen by a driver seated in it facing forward, never the "
+        "photographer's: seen from behind, the vehicle's right side is on the right of the "
+        "photo; seen from the front, it is on the left of the photo; seen from the side, the "
+        "visible side is the vehicle's right side when its front points to the right of the "
+        "photo and its left side when its front points to the left of the photo. Describe "
+        "only what is visible and never infer damage hidden from view."
+    ),
     "fields": {
+        "Viewpoint": {
+            "type": "string",
+            "method": "classify",
+            "description": (
+                "Where the camera stands relative to the vehicle, in the vehicle reference frame. "
+                "Tail lights, exhaust and the rear plate show the rear; headlights and the grille "
+                "show the front; a side seen with the front pointing to the right of the photo is "
+                "the vehicle's right side."
+            ),
+            "enum": _VEHICLE_ZONES + ["close_up", "interior", "no_vehicle"],
+            "enumDescriptions": {
+                "front": "Facing the front; the vehicle's right side appears on the left of the photo.",
+                "front_left": "Front three-quarter view showing the front and the vehicle's left side.",
+                "front_right": "Front three-quarter view showing the front and the vehicle's right side.",
+                "left_side": "Side view of the vehicle's left side.",
+                "right_side": "Side view of the vehicle's right side.",
+                "rear": "Facing the rear; the vehicle's right side appears on the right of the photo.",
+                "rear_left": "Rear three-quarter view showing the rear and the vehicle's left side.",
+                "rear_right": "Rear three-quarter view showing the rear and the vehicle's right side.",
+                "close_up": "Close-up of a panel whose position on the vehicle cannot be seen.",
+                "interior": "Inside the vehicle.",
+                "no_vehicle": "No vehicle is visible: a document, a scene or another object.",
+            },
+        },
+        "DamageDetected": {
+            "type": "boolean",
+            "method": "generate",
+            "description": "Whether damage is visible on the vehicle.",
+        },
         "DamageAreas": {
             "type": "array",
-            "description": "List of detected damage areas on the vehicle",
             "method": "generate",
+            "description": "One entry per visibly damaged zone of the vehicle; empty when no damage is visible.",
             "items": {
                 "type": "object",
                 "properties": {
                     "location": {
                         "type": "string",
-                        "description": "Location on vehicle (vehicle reference frame, not photo mirror/viewer perspective). Prefer precise values: front_left, front_right, rear_left, rear_right. Use broader values (front, rear, driver_side, passenger_side, roof, hood, trunk) only if side cannot be determined."
-                    },
-                    "damageType": {
-                        "type": "string",
-                        "description": "Type of damage: dent, scratch, crack, shattered, crushed, missing_part"
-                    },
-                    "severity": {
-                        "type": "string",
-                        "description": "Severity level: minor, moderate, severe"
+                        "description": (
+                            "Zone of the vehicle in the vehicle reference frame (driver seated, facing "
+                            "forward), never the mirrored viewer perspective: damage on the right of a "
+                            "rear-view photo is rear_right. Use front or rear alone only when the side "
+                            "cannot be told, and unknown for a close-up of an unidentifiable panel."
+                        ),
+                        "enum": _VEHICLE_ZONES + ["roof", "hood", "trunk", "windshield", "unknown"],
                     },
                     "components": {
                         "type": "array",
                         "items": {"type": "string"},
-                        "description": "Affected components: bumper, fender, door, hood, headlight, taillight, mirror, window, tire, wheel"
+                        "description": (
+                            "Damaged parts in English, with their side: rear bumper, right tail light, "
+                            "trunk lid, right rear quarter panel, front right door, left front fender, "
+                            "headlight, mirror, wheel, windshield."
+                        ),
+                    },
+                    "damageTypes": {
+                        "type": "array",
+                        "description": (
+                            "Every type of damage visible in the zone: a scraped and pushed-in "
+                            "panel is both dent and scratch."
+                        ),
+                        "items": {
+                            "type": "string",
+                            # Most serious first: the app lists the codes in this order.
+                            "enum": ["crushed", "missing_part", "dent", "crack", "shattered", "scratch"],
+                            "enumDescriptions": {
+                                "crushed": "Folded or collapsed metal; the panel shape is lost.",
+                                "missing_part": "A part is missing or hanging off.",
+                                "dent": "Panel pushed in, bent, creased or wavy.",
+                                "crack": "Split, torn or partly detached plastic part such as a bumper cover or lamp.",
+                                "shattered": "Broken or starred glass.",
+                                "scratch": "Scraped or scuffed paint.",
+                            },
+                        },
+                    },
+                    "severity": {
+                        "type": "string",
+                        "description": (
+                            "minor: cosmetic scratches, scuffs or small dents; moderate: deformed, cracked "
+                            "or detached panels needing repair or replacement; severe: crushed structure, "
+                            "misaligned openings, deformed pillars or fluid leaks."
+                        ),
+                        "enum": ["minor", "moderate", "severe"],
+                    },
+                    "impactHeight": {
+                        "type": "string",
+                        "description": (
+                            "Height of the deepest damage: low = bumper or sill, middle = doors, lamps "
+                            "and wings, high = windows, pillars or roof."
+                        ),
+                        "enum": ["low", "middle", "high", "unknown"],
+                    },
+                    "forceDirection": {
+                        "type": "string",
+                        "description": (
+                            "Side the deforming force came from, in the vehicle reference frame, judged "
+                            "from the direction the panel was pushed, not from the side the photo shows: "
+                            "a corner pushed towards the cabin from behind is from_rear."
+                        ),
+                        "enum": ["from_front", "from_rear", "from_left", "from_right", "from_above", "unknown"],
+                        "enumDescriptions": {
+                            "from_front": "Front bumper, grille, hood or headlights pushed backwards.",
+                            "from_rear": (
+                                "Rear bumper, tailgate or tail lights pushed forwards, including an "
+                                "impact on a rear corner."
+                            ),
+                            "from_left": "Left doors, wings or quarter panel pushed inwards from the side.",
+                            "from_right": "Right doors, wings or quarter panel pushed inwards from the side.",
+                            "from_above": "Roof, hood or trunk lid pushed down, for example by hail or a fall.",
+                            "unknown": "The direction cannot be told from the photo.",
+                        },
+                    },
+                    "paintTransfer": {
+                        "type": "string",
+                        "description": (
+                            "Colour of paint or material left on the damage by another object, or none. "
+                            "Fragments of the vehicle's own broken parts, such as tail light pieces, are "
+                            "not a transfer."
+                        ),
                     },
                     "description": {
                         "type": "string",
-                        "description": "Detailed description of the damage"
-                    }
-                }
+                        "description": "One factual sentence describing only what is visible.",
+                    },
+                },
             },
-            "estimateSourceAndConfidence": True
         },
         "OverallDamageSeverity": {
             "type": "string",
-            "description": "Overall damage severity assessment: minor, moderate, severe, total_loss",
+            "method": "classify",
+            "description": "Overall severity of the visible damage.",
+            "enum": ["none", "minor", "moderate", "severe", "total_loss"],
+        },
+        "StructuralDamageSuspected": {
+            "type": "boolean",
             "method": "generate",
-            "estimateSourceAndConfidence": True
+            "description": "Whether the photo suggests structural damage: deformed pillars, sills or misaligned openings.",
+        },
+        "AirbagDeployed": {
+            "type": "boolean",
+            "method": "generate",
+            "description": "Whether a deployed airbag is visible.",
         },
         "VehicleType": {
             "type": "string",
-            "description": "Type of vehicle visible: sedan, SUV, truck, van, motorcycle, other",
-            "method": "generate",
-            "estimateSourceAndConfidence": True
+            "method": "classify",
+            "description": "Body type of the vehicle.",
+            "enum": ["hatchback", "sedan", "estate", "suv", "van", "pickup", "truck", "motorcycle", "other"],
         },
         "VehicleColor": {
             "type": "string",
-            "description": "Primary color of the vehicle",
             "method": "generate",
-            "estimateSourceAndConfidence": True
+            "description": "Main body colour of the vehicle, in English.",
+        },
+        "VehicleMakeModel": {
+            "type": "string",
+            "method": "generate",
+            "description": "Make and model when badges or design make them recognisable, otherwise an empty string.",
         },
         "LicensePlateVisible": {
             "type": "boolean",
-            "description": "Whether a license plate is visible in the image",
             "method": "generate",
-            "estimateSourceAndConfidence": True
+            "description": "Whether a licence plate is visible in the photo.",
         },
         "LicensePlateNumber": {
             "type": "string",
-            "description": "License plate number if visible and readable",
             "method": "generate",
-            "estimateSourceAndConfidence": True
-        }
-    }
+            "description": "Licence plate number only when every character is legible, otherwise an empty string.",
+        },
+        "ImageQuality": {
+            "type": "string",
+            "method": "classify",
+            "description": "Usefulness of the photo for a damage assessment.",
+            "enum": ["good", "fair", "poor"],
+        },
+        "AssessmentLimitations": {
+            "type": "string",
+            "method": "generate",
+            "description": "What this photo cannot show, such as hidden structural damage or sides out of frame.",
+        },
+    },
 }
 
 # Video-specific field schema for incident analysis

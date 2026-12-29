@@ -137,12 +137,15 @@ class TestAnalyzerSchemas:
         assert "Transcript" in fields
 
     def test_all_analyzers_have_confidence_enabled(self):
-        """All analyzers should have estimateFieldSourceAndConfidence enabled."""
+        """Document and video analyzers request confidence; images cannot (GA API)."""
         from setup_automotive_analyzers import get_analyzer_configs
         
         configs = get_analyzer_configs()
         
         for analyzer_id, config in configs.items():
+            if config["baseAnalyzerId"] == "prebuilt-image":
+                assert "estimateFieldSourceAndConfidence" not in config["config"]
+                continue
             assert config["config"].get("estimateFieldSourceAndConfidence") is True, \
                 f"{analyzer_id} should have confidence scoring enabled"
 

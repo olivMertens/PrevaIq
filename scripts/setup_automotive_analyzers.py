@@ -29,6 +29,11 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from dotenv import load_dotenv
 
+from app.personas import (  # noqa: E402
+    AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA,
+    AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION,
+)
+
 # Load environment variables
 load_dotenv()
 
@@ -222,116 +227,9 @@ AUTO_CLAIMS_DOC_ANALYZER_SCHEMA = {
     },
 }
 
-# Image Analyzer Schema - for damage photos
-AUTO_CLAIMS_IMAGE_ANALYZER_SCHEMA = {
-    "name": "AutoClaimsImageFields",
-    "description": "Field schema for automotive damage image analysis",
-    "fields": {
-        # Vehicle Identification from Image
-        "VehicleIdentified": {
-            "type": "boolean",
-            "method": "generate",
-            "description": "Whether a vehicle is clearly visible in the image",
-        },
-        "VehicleType": {
-            "type": "string",
-            "method": "generate",
-            "description": "Type of vehicle: Sedan, SUV, Truck, Van, Motorcycle, etc.",
-        },
-        "VehicleColor": {
-            "type": "string",
-            "method": "generate",
-            "description": "Visible vehicle color",
-        },
-        "LicensePlateVisible": {
-            "type": "boolean",
-            "method": "generate",
-            "description": "Whether license plate is visible",
-        },
-        "LicensePlateNumber": {
-            "type": "string",
-            "method": "generate",
-            "description": "License plate number if readable",
-        },
-        
-        # Damage Assessment
-        "DamageDetected": {
-            "type": "boolean",
-            "method": "generate",
-            "description": "Whether damage is visible in the image",
-        },
-        "DamageAreas": {
-            "type": "array",
-            "method": "generate",
-            "description": "List of damaged areas detected",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "location": {
-                        "type": "string",
-                        "description": "Location in vehicle reference frame (not mirrored viewer perspective). Prefer: front_left, front_right, rear_left, rear_right. Use broader values (driver_side, passenger_side, front, rear, hood, roof, etc.) only when side cannot be determined.",
-                    },
-                    "damageType": {
-                        "type": "string",
-                        "description": "Type: Dent, Scratch, Crack, Crush, Shatter, etc.",
-                    },
-                    "severity": {
-                        "type": "string",
-                        "description": "Severity: Minor, Moderate, Severe",
-                    },
-                    "components": {
-                        "type": "array",
-                        "items": {"type": "string"},
-                        "description": "Affected components: Bumper, Door, Fender, Window, Mirror, etc.",
-                    },
-                    "description": {
-                        "type": "string",
-                        "description": "Detailed description of the damage",
-                    },
-                },
-            },
-        },
-        "OverallDamageSeverity": {
-            "type": "string",
-            "method": "generate",
-            "description": "Overall severity assessment: Minor, Moderate, Heavy, Total Loss",
-        },
-        "EstimatedRepairCategory": {
-            "type": "string",
-            "method": "generate",
-            "description": "Repair category: Cosmetic, Structural, Mechanical, Total Loss",
-        },
-        
-        # Image Quality
-        "ImageQuality": {
-            "type": "string",
-            "method": "generate",
-            "description": "Image quality for assessment: Good, Fair, Poor",
-        },
-        "LightingConditions": {
-            "type": "string",
-            "method": "generate",
-            "description": "Lighting: Daylight, Indoor, Low Light, Flash",
-        },
-        "AngleCoverage": {
-            "type": "string",
-            "method": "generate",
-            "description": "Camera angle: Front, Side, Rear, Close-up, Wide",
-        },
-        
-        # Context
-        "EnvironmentVisible": {
-            "type": "string",
-            "method": "generate",
-            "description": "Visible environment: Parking Lot, Street, Highway, Garage, etc.",
-        },
-        "OtherVehiclesVisible": {
-            "type": "boolean",
-            "method": "generate",
-            "description": "Whether other vehicles are visible in the image",
-        },
-    },
-}
+# Image Analyzer Schema - for damage photos. Shared with the app, which provisions the
+# analyzer itself (tagged with the schema version) on its first vehicle photo.
+AUTO_CLAIMS_IMAGE_ANALYZER_SCHEMA = AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA
 
 # Video Analyzer Schema - for dashcam/surveillance footage
 AUTO_CLAIMS_VIDEO_ANALYZER_SCHEMA = {
@@ -516,10 +414,9 @@ def get_analyzer_configs() -> Dict[str, Dict[str, Any]]:
             "description": "Automotive claims image analyzer for vehicle damage assessment",
             "baseAnalyzerId": "prebuilt-image",
             "fieldSchema": AUTO_CLAIMS_IMAGE_ANALYZER_SCHEMA,
-            "config": {
-                "returnDetails": True,
-                "estimateFieldSourceAndConfidence": True,
-            },
+            "tags": {"schemaVersion": AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION},
+            # Confidence and grounding are not available for images.
+            "config": {"returnDetails": False},
             "models": {
                 "completion": "gpt-5.4-mini",
             },

@@ -110,6 +110,17 @@ not analyzer-verified confidence.
 - **Bounded fallback**: permanent CU request errors are not retried as transient
   failures; rejected image analyzers are remembered for that run. Optional targeted
   Mistral re-extraction keeps the better result within the stage budget.
+- **Vehicle damage photos** (`app/vehicle_photo_analysis.py`): the Content Understanding
+  analyzer `autoClaimsImageAnalyzer` and the vision-model fallback return the same schema
+  (`AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA` in `app/personas.py`). Zones, damage types,
+  impact height and force direction are codes from closed lists, in the vehicle's own
+  reference frame (driver seated). Each photo page keeps its reading as `image_analysis`;
+  the reading feeds the damage diagram (zones linked to their photo), the chat tools and
+  the fraud declaration cross-check as a second, independent reading. Photo fields stay
+  out of the case Key Facts. Images carry no confidence score.
+- **Measured on the three demo photos**: Content Understanding found the damaged zone,
+  impact height and force direction more reliably than a direct vision call. The vision
+  fallback reasons at medium effort because low effort sometimes mirrored left and right.
 
 ## Souscr'IA connector
 

@@ -23,6 +23,7 @@ from app.agents.tools import (
     _fraud_risk_band,
     _reconcile_fraud_assessment,
     _safe_float,
+    _with_extraction_damage,
 )
 
 
@@ -241,6 +242,35 @@ def test_cross_check_receives_the_visible_damage_of_an_authentic_photo(monkeypat
     assert "traces de transfert = peinture grise" in sent
     assert "débris" not in sent
     assert "legacy.jpg" in sent and "non décrits par l'analyse vision" in sent
+
+
+def test_cross_check_receives_the_structured_reading_of_the_extraction(monkeypatch) -> None:
+    """The Content Understanding reading of the same photo is a second, independent reading."""
+    reading = {
+        "source": "content-understanding",
+        "fields": {
+            "Viewpoint": "rear_right",
+            "DamageAreas": [
+                {
+                    "location": "rear_right",
+                    "damageTypes": ["dent", "crack"],
+                    "severity": "moderate",
+                    "forceDirection": "from_rear",
+                }
+            ],
+        },
+    }
+    pages = [{"file": "clio.jpg", "markdown": "# Photo analysis", "image_analysis": reading}]
+    images = _with_extraction_damage(
+        [{"filename": "clio.jpg", "authenticity_score": 0.93}, {"filename": "other.jpg"}],
+        SimpleNamespace(markdown_pages=pages),
+    )
+
+    sent = _capture_cross_check(monkeypatch, images)
+
+    assert "Relevé structuré de l'extraction (Azure Content Understanding)" in sent
+    assert "zone rear_right (dent; crack; moderate; force from_rear)" in sent
+    assert "extraction_damage" not in images[1]
 
 
 def test_declaration_source_excludes_photo_descriptions() -> None:
