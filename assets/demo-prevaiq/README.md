@@ -9,7 +9,7 @@ Demo files are grouped first by persona and then by scenario:
 | `property-claims/swiss-chocolate-storm/` | Swiss hailstorm claim (Winterthur, CHF, German and English documents, `manifest.json`) |
 | `property-claims/swiss-watch-storm/` | Swiss windstorm claim, large and clean (Schaffhausen watch manufacture, CHF 14.97 million, `manifest.json`) |
 | `automotive-claims/parking-impact/` | Parking impact with a damaged door |
-| `automotive-claims/rear-impact/` | Rear-impact vehicle photo |
+| `automotive-claims/rear-impact/` | Rear-right collision photo for the ConstaQuick insured vehicle (MAI-Image-2.7, `manifest.json`) |
 | `health-underwriting/` | Life and health underwriting |
 | `health-claims/dental/` | Dental claim |
 | `mortgage-underwriting/<scenario>/` | Mortgage underwriting variants |
@@ -29,6 +29,14 @@ for the files presented to users.
   is a different scenario and must not be added as evidence for this collision.
   `scripts/generate_demo_email_threads.py` writes its two auto PDFs to this
   canonical folder by default; `--output-dir` still overrides the destination.
+- Rear impact: `automotive-claims/rear-impact/clio-bleue-choc-arriere-droit.jpg` is the
+  insured vehicle of the ConstaQuick accident demo (Camille Durand, blue Renault Clio,
+  rear-right impact by the front-left of Paul Martin's grey Peugeot 208). It is an
+  AI-generated MAI-Image-2.7 render: blurred plate, no brand badge, no people. Its
+  `manifest.json` records the prompt, model version, hashes and the intended damage
+  (zone, height, force direction, transfer marks, debris), so the fraud check can be
+  compared with what the photo was meant to show. The rendered transfer marks are light
+  grey to white, and the torn bumper end reads as more than a light tap.
 - Underwriting: upload **only** `health-underwriting/souscription-sante-lefevre.pdf`.
   Its three pages contain the request, questionnaire and blood-test results.
   The prescription, identity document, health coverage certificate and bank details

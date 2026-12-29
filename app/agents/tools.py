@@ -2042,7 +2042,7 @@ async def _fraud_orchestrator(
         if isinstance(prompt_group, dict) and isinstance(prompt_group.get("system_prompt"), str):
             prompt_group["system_prompt"] += "\n\n" + language_instruction(language)
 
-    decl_text = declaration_text or app_md.document_markdown or ""
+    decl_text = declaration_text or _declaration_source_text(app_md)
     if not decl_text:
         decl_text = "Déclaration non disponible."
 
@@ -2263,7 +2263,7 @@ def _fraud_orchestrator_sync(
         if isinstance(prompt_group, dict) and isinstance(prompt_group.get("system_prompt"), str):
             prompt_group["system_prompt"] += "\n\n" + language_instruction(language)
 
-    decl_text = declaration_text or app_md.document_markdown or ""
+    decl_text = declaration_text or _declaration_source_text(app_md)
     if not decl_text:
         decl_text = "Déclaration non disponible."
 
@@ -2743,6 +2743,67 @@ def _images_for_reasoning(image_analyses: list, fraud_settings) -> list:
     ]
 
 
+_VISIBLE_DAMAGE_LABELS = (
+    ("subject", "objet"),
+    ("viewpoint", "vue"),
+    ("zones", "zones"),
+    ("parts", "pièces"),
+    ("damage_types", "types"),
+    ("impact_height", "hauteur"),
+    ("force_direction", "sens de la déformation"),
+    ("transfer_marks", "traces de transfert"),
+    ("debris", "débris"),
+    ("severity", "gravité"),
+    ("summary", "résumé"),
+)
+
+
+def _visible_damage_text(visible_damage: Any) -> str:
+    """Phase 1 damage description in the text the text-only phase 2 model reasons on."""
+    if not isinstance(visible_damage, dict):
+        return "non décrits par l'analyse vision"
+    parts = []
+    for key, label in _VISIBLE_DAMAGE_LABELS:
+        value = visible_damage.get(key)
+        if isinstance(value, list):
+            value = ", ".join(str(item) for item in value if item not in (None, ""))
+        if value not in (None, ""):
+            parts.append(f"{label} = {value}")
+    return "; ".join(parts) or "non décrits par l'analyse vision"
+
+
+_MEDIA_EXTENSIONS = (
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".mp4",
+    ".mov",
+    ".avi",
+    ".webm",
+)
+
+
+def _declaration_source_text(app_md) -> str:
+    """Claim text written by people (forms, e-mails, accident report), without photo descriptions.
+
+    The photo descriptions come from the same images that phase 2 checks: using them as the
+    declaration would make the check circular. Dossiers stored without pages keep the markdown.
+    """
+    pages = getattr(app_md, "markdown_pages", None) or []
+    if not pages:
+        return getattr(app_md, "document_markdown", None) or ""
+    return "\n\n".join(
+        page["markdown"]
+        for page in pages
+        if isinstance(page, dict)
+        and page.get("markdown")
+        and not str(page.get("file", "")).lower().endswith(_MEDIA_EXTENSIONS)
+    )
+
+
 def _analyze_single_image(
     settings,
     fraud_settings,
@@ -2855,6 +2916,7 @@ def _cross_check_declaration(
             )
             image_descriptions.append(
                 f"- {fname} : authenticité {score}, {quality}. Indicateurs : {indicator_summary}"
+                f"\n  Dommages visibles : {_visible_damage_text(img.get('visible_damage'))}"
             )
     image_desc_text = (
         "\n".join(image_descriptions)

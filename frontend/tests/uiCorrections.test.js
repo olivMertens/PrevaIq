@@ -224,3 +224,16 @@ test('proposal chips have no nested scroll strip and retain the complete accessi
   element.props.children[0].props.onClick();
   assert.deepEqual(selected, [suggestion]);
 });
+
+test('declaration discrepancies show a translated aspect instead of an empty heading', () => {
+  const {discrepancyLabel} = load('fraudDiscrepancy.ts', path.join(srcDir, 'components', 'claims'));
+  const expected = {en: 'Impact physics', fr: "Physique de l'impact", de: 'Physik des Aufpralls'};
+  for (const locale of ['en', 'fr', 'de']) {
+    const t = createTranslator({locale, messages: messagesFor(locale), namespace: 'fraudAnalysis'});
+    assert.equal(discrepancyLabel({field: 'impact_physics'}, t), expected[locale]);
+    assert.equal(discrepancyLabel({field: 'location'}, t), t('discrepancyField.location'));
+  }
+  const en = createTranslator({locale: 'en', messages: messagesFor('en'), namespace: 'fraudAnalysis'});
+  assert.equal(discrepancyLabel({aspect: 'Legacy label'}, en), 'Legacy label');
+  assert.equal(discrepancyLabel({field: 'unlisted_code'}, en), 'unlisted_code');
+});

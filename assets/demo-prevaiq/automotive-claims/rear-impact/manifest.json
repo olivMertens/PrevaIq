@@ -1,0 +1,58 @@
+{
+  "scenario": "automotive-rear-impact",
+  "title": "Rear-right collision — blue city hatchback (ConstaQuick insured vehicle)",
+  "persona": "automotive_claims",
+  "synthetic": true,
+  "notice": "AI-generated photo (MAI-Image-2.7). The vehicle, people and references are fictitious. The licence plate is blurred and no brand badge is shown. This scenario is separate from automotive-claims/parking-impact.",
+  "related_demo": {
+    "app": "ConstaQuick",
+    "place": "Issy-les-Moulineaux",
+    "insured": {
+      "name": "Camille Durand",
+      "vehicle": "blue Renault Clio",
+      "registration": "EX-456-PL",
+      "policy": "HZ-2026-004512",
+      "impact": "rear right"
+    },
+    "third_party": {
+      "name": "Paul Martin",
+      "vehicle": "grey Peugeot 208",
+      "registration": "GH-482-KL",
+      "impact": "front left"
+    }
+  },
+  "photos": [
+    {
+      "file": "clio-bleue-choc-arriere-droit.jpg",
+      "kind": "photo",
+      "model": "MAI-Image-2.7",
+      "deployment": "mai-image-2-7",
+      "model_version": "2026-11-02",
+      "generated_on": "2026-12-29",
+      "width": 1536,
+      "height": 1152,
+      "prompt": "Realistic smartphone photo taken by a driver right after a minor rear-end collision, documentary insurance claim evidence, natural colors, no retouching. Subject: a blue compact five-door city hatchback (Renault Clio fifth generation shape), seen from behind at a three-quarter angle from the right rear corner, camera at 1.4 m height about 2.5 m away, so the rear bumper, the right tail light and the right rear quarter panel fill the frame. Damage, only at the right rear corner, at bumper height (40 to 55 cm above the road): the right end of the rear bumper cover is pushed inward and slightly forward, cracked and partly detached from the quarter panel with an uneven gap; streaks of light grey paint transferred from the other car run horizontally across the dented area; the right tail light lens is cracked with a few red plastic fragments on the asphalt below. The left side of the bumper, the tailgate and the left tail light are intact and clean. No other damage anywhere. Setting: quiet residential street in a Paris suburb (Issy-les-Moulineaux), cream limestone apartment buildings, parked cars far in the background, dry asphalt, overcast daylight in spring, soft shadows. No people, no crowd, no animals. The licence plate is out of focus and unreadable. No brand logo, no badge lettering, no stickers, no watermark, no added text anywhere.",
+      "source_png_sha256": "51d43814f27e92aa5729360ea3c98ac68ba9ddc9ab481c1e7b4cf423b7f3e868",
+      "sha256": "442bd3edb685ffed8e039768a54cc5630c964a708ce3a34f87c49ec25fd5a7bb",
+      "jpeg": "scripts/generate_seeded_demo_files.py to_jpeg (quality 85)",
+      "intended_damage": {
+        "zone": "rear right corner, seen from the driver's seat",
+        "height": "bumper height, 40 to 55 cm",
+        "force_direction": "rear to front",
+        "parts": [
+          "rear bumper cover (right end)",
+          "right tail light",
+          "right rear quarter"
+        ],
+        "transfer_marks": "light grey paint of the third-party car",
+        "debris": "red tail-light fragments on the road below the impact",
+        "intact": [
+          "left half of the bumper",
+          "tailgate",
+          "left tail light"
+        ]
+      },
+      "visual_check": "Rear three-quarter view from the right: the damage is on the car's right rear corner. Transfer marks render light grey to white. Bumper end torn and partly detached, so the damage reads as moderate to major rather than a light tap. No people, no logo, blurred plate."
+    }
+  ]
+}

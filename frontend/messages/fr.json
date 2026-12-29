@@ -2996,6 +2996,15 @@
     },
     "close": "Fermer",
     "field": "Champ",
+    "discrepancyField": {
+      "damage_type": "Type de dommage",
+      "location": "Localisation",
+      "severity": "Gravité",
+      "timeline": "Chronologie",
+      "affected_items": "Biens touchés",
+      "cause": "Cause",
+      "impact_physics": "Physique de l'impact"
+    },
     "analysisFailed": "Échec de l’analyse de fraude",
     "provenance": {
       "reportLine": "Provenance (C2PA)",

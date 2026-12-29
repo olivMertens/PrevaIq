@@ -7,6 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { brand } from '@/lib/brand';
 import ConfidenceIndicator from '../ConfidenceIndicator';
 import ProvenanceBadge, { provenanceDetails, provenanceKind } from './ProvenanceBadge';
+import { discrepancyLabel } from './fraudDiscrepancy';
 
 type ReasoningEffort = 'low' | 'medium' | 'high';
 
@@ -297,7 +298,7 @@ export default function FraudAnalysisPanel({
       if (dv.discrepancies && dv.discrepancies.length > 0) {
         lines.push('');
         for (const d of dv.discrepancies) {
-          lines.push(`- **${d.aspect}** : ${t('report.declared')}: ${d.declared} | ${t('report.observed')}: ${d.observed}`);
+          lines.push(`- **${discrepancyLabel(d, t)}** : ${t('report.declared')}: ${d.declared} | ${t('report.observed')}: ${d.observed}`);
         }
       }
       lines.push('');
@@ -684,7 +685,7 @@ export default function FraudAnalysisPanel({
                         </div>
                         {result.declaration_verification.discrepancies?.map((d, i) => (
                           <div key={i} className="mt-2 p-2 bg-white rounded text-xs border border-amber-100">
-                            <div className="font-medium text-slate-800">{d.aspect}</div>
+                            <div className="font-medium text-slate-800">{discrepancyLabel(d, t)}</div>
                             <div className="text-slate-600 mt-1">
                               <span className="text-rose-600">{t('declared')}: </span>{d.declared}
                             </div>
@@ -992,7 +993,7 @@ export default function FraudAnalysisPanel({
                 <div className="space-y-3">
                   {result.declaration_verification.discrepancies?.map((d, i) => (
                     <div key={i} className="p-4 bg-white rounded-lg border border-amber-200">
-                      <div className="text-base font-medium text-slate-800 mb-2">{d.aspect}</div>
+                      <div className="text-base font-medium text-slate-800 mb-2">{discrepancyLabel(d, t)}</div>
                       <div className="grid grid-cols-2 gap-3 text-sm">
                         <div><span className="text-rose-600 font-medium">{t('declared')}</span><p className="text-slate-600 mt-1">{d.declared}</p></div>
                         <div><span className="text-emerald-600 font-medium">{t('observed')}</span><p className="text-slate-600 mt-1">{d.observed}</p></div>

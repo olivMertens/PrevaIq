@@ -1976,7 +1976,10 @@ export interface DeclarationVerification {
   overall_consistent: boolean;
   consistency_score: number;
   discrepancies: Array<{
-    aspect: string;
+    /** Checked aspect code (damage_type, location, impact_physics…) returned by the model */
+    field?: string;
+    /** Legacy free-text label */
+    aspect?: string;
     declared: string;
     observed: string;
     severity: string;

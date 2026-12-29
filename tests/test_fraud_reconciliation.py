@@ -19,6 +19,7 @@ from app import openai_client
 from app.agents.tools import (
     _assess_overall_fraud,
     _cross_check_declaration,
+    _declaration_source_text,
     _fraud_risk_band,
     _reconcile_fraud_assessment,
     _safe_float,
@@ -193,3 +194,66 @@ def test_clean_dossier_stays_low() -> None:
     assert overall["overall_fraud_risk"] == "LOW"
     assert overall["risk_score"] < 0.35
     assert not overall.get("siu_referral_recommended")
+
+
+def _capture_cross_check(monkeypatch, image_analyses: list) -> str:
+    sent: list[str] = []
+
+    def fake_chat_completion(_settings, messages, **_kwargs):
+        sent.append(messages[-1]["content"])
+        return {"content": '{"declaration_match": {"overall_consistent": true}}'}
+
+    monkeypatch.setattr(openai_client, "chat_completion", fake_chat_completion)
+    settings = SimpleNamespace(openai=SimpleNamespace())
+    fraud_settings = SimpleNamespace(deployment_name="fraud", model_name="fraud-model")
+    _cross_check_declaration(
+        settings, fraud_settings, {}, image_analyses, "Percuté à l'arrière droit", "auto"
+    )
+    return sent[0]
+
+
+def test_cross_check_receives_the_visible_damage_of_an_authentic_photo(monkeypatch) -> None:
+    """An authentic photo has no manipulation indicator: before visible_damage, the text-only
+    phase 2 received no damage location at all and rated a consistent declaration 0.24."""
+    sent = _capture_cross_check(
+        monkeypatch,
+        [
+            {
+                "filename": "clio.jpg",
+                "authenticity_score": 0.93,
+                "manipulation_indicators": [],
+                "visible_damage": {
+                    "zones": ["arrière droit"],
+                    "parts": ["pare-chocs arrière", "feu arrière droit"],
+                    "impact_height": "hauteur de pare-chocs",
+                    "force_direction": "de l'arrière vers l'avant",
+                    "transfer_marks": "peinture grise",
+                    "debris": None,
+                },
+            },
+            {"filename": "legacy.jpg", "authenticity_score": 0.9},
+        ],
+    )
+
+    assert "zones = arrière droit" in sent
+    assert "pièces = pare-chocs arrière, feu arrière droit" in sent
+    assert "sens de la déformation = de l'arrière vers l'avant" in sent
+    assert "traces de transfert = peinture grise" in sent
+    assert "débris" not in sent
+    assert "legacy.jpg" in sent and "non décrits par l'analyse vision" in sent
+
+
+def test_declaration_source_excludes_photo_descriptions() -> None:
+    """The vision descriptions of the photos must not stand in for the customer's declaration."""
+    pages = [
+        {"file": "constat.pdf", "markdown": "Choc arrière droit au feu rouge"},
+        {"file": "clio.JPG", "markdown": "# Analyse photo : arrière droit enfoncé"},
+        {"file": "video.mp4", "markdown": "Image clé : pare-chocs"},
+    ]
+    with_report = SimpleNamespace(markdown_pages=pages, document_markdown="everything")
+    photos_only = SimpleNamespace(markdown_pages=pages[1:], document_markdown="photos")
+    legacy = SimpleNamespace(markdown_pages=None, document_markdown="legacy markdown")
+
+    assert _declaration_source_text(with_report) == "Choc arrière droit au feu rouge"
+    assert _declaration_source_text(photos_only) == ""
+    assert _declaration_source_text(legacy) == "legacy markdown"
