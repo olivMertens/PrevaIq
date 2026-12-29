@@ -29,9 +29,19 @@ _VERIFIED_EVENT = {
 }
 
 
-def _claim(fields, files=(), fraud=None):
+def _profile(*perils, **flags):
+    """The claim profile the nano classifier stores (app/claim_profile.py)."""
+    return {"perils": list(perils), "weather_related": False, **flags}
+
+
+_SWISS_PROFILE = _profile("hail", "storm", "glass_breakage", weather_related=True)
+_FRENCH_PROFILE = _profile("storm", weather_related=True)
+
+
+def _claim(fields, files=(), fraud=None, profile=None):
     return SimpleNamespace(
         persona="habitation_claims",
+        claim_profile=profile,
         extracted_fields=fields,
         llm_outputs={},
         fraud_analysis=fraud,
@@ -46,7 +56,8 @@ def test_auto_collision_does_not_use_property_rules_and_surfaces_initial_flags()
         {
             "NatureSinistre": {"value": "Collision / dégâts avec tiers"},
             "TiersImplique": {"value": "oui"},
-        }
+        },
+        profile=_profile("collision", "third_party_liability"),
     )
     case.persona = "automotive_claims"
     case.llm_outputs = {
@@ -94,9 +105,10 @@ def test_legacy_auto_suggestions_refresh_context_without_writing_to_storage(monk
     monkeypatch.setattr(api_server, "load_settings", lambda: settings)
 
     def respond(_, messages, **kwargs):
+        assert "never home insurance or IRSI" in messages[0]["content"]
         assert "CG Auto" in messages[1]["content"]
         assert "Habitation" not in messages[1]["content"]
-        return {"content": '{"suggestions":["CG Habitation ?", "CG Auto ?"]}'}
+        return {"content": '{"suggestions":["CG Auto ?"]}'}
 
     monkeypatch.setattr(openai_client, "chat_completion", respond)
     result = asyncio.run(api_server.generate_chat_suggestions("legacy", {"language": "fr"}))
@@ -135,7 +147,9 @@ def test_automotive_affiliation_needs_a_unique_insured_not_a_driver(monkeypatch,
 def test_swiss_labels_use_chf_and_the_elementar_regime():
     labels = {
         label["key"]: label
-        for label in generate_context_labels(_claim(_SWISS_FIELDS, fraud=_VERIFIED_EVENT))
+        for label in generate_context_labels(
+            _claim(_SWISS_FIELDS, fraud=_VERIFIED_EVENT, profile=_SWISS_PROFILE)
+        )
     }
 
     assert {"garantie_tempete", "bris_glace", "regime_elementar", "sinistre_majeur"} <= set(labels)
@@ -152,6 +166,7 @@ def test_swiss_tasks_follow_the_avb_and_chf():
             _claim(
                 _SWISS_FIELDS,
                 files=["schadenmeldung-geschaeftsversicherung.pdf", "IMG_20260828_104112.jpg"],
+                profile=_SWISS_PROFILE,
             )
         )
     }
@@ -169,9 +184,14 @@ def test_swiss_tasks_follow_the_avb_and_chf():
 def test_french_claims_keep_euro_and_cat_nat():
     labels = {
         label["key"]: label
-        for label in generate_context_labels(_claim(_FRENCH_FIELDS, fraud=_VERIFIED_EVENT))
+        for label in generate_context_labels(
+            _claim(_FRENCH_FIELDS, fraud=_VERIFIED_EVENT, profile=_FRENCH_PROFILE)
+        )
     }
-    tasks = {task["key"]: task for task in generate_context_tasks(_claim(_FRENCH_FIELDS))}
+    tasks = {
+        task["key"]: task
+        for task in generate_context_tasks(_claim(_FRENCH_FIELDS, profile=_FRENCH_PROFILE))
+    }
 
     assert "€" in labels["sinistre_majeur"]["tooltip"]
     assert "catnat_confirmee" in labels and "evenement_confirme" not in labels
@@ -179,15 +199,14 @@ def test_french_claims_keep_euro_and_cat_nat():
     assert "€" in tasks["mandate_expert"]["task"]
 
 
-def _liability_label(description: str) -> bool:
-    fields = {
-        "llm_extracted:NatureSinistre": {"value": "Grêle / tempête"},
-        "llm_extracted:DescriptionSinistre": {"value": description},
-    }
-    return "rc_habitation" in {label["key"] for label in generate_context_labels(_claim(fields))}
+def _label_keys(profile) -> set[str]:
+    fields = {"llm_extracted:NatureSinistre": {"value": "Grêle / tempête"}}
+    return {label["key"] for label in generate_context_labels(_claim(fields, profile=profile))}
 
 
-def test_liability_label_needs_the_rc_word_not_a_substring():
-    assert not _liability_label("Court-circuit sur la machine, marchandises perdues")
-    assert _liability_label("Mise en cause de la RC de l'occupant")
-    assert _liability_label("Recours en responsabilité civile")
+def test_guarantee_labels_come_from_the_claim_profile_not_the_wording():
+    assert "rc_habitation" not in _label_keys(_profile("hail", "storm"))
+    assert "rc_habitation" in _label_keys(_profile("hail", "third_party_liability"))
+    # Without a profile the wording is not parsed: only the generic guarantee is shown.
+    assert _label_keys(None) & {"garantie_tempete", "rc_habitation"} == set()
+    assert "sinistre_habitation" in _label_keys(None)

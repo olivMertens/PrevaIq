@@ -14,7 +14,7 @@ import json
 import os
 import re
 import time
-from typing import Any
+from typing import Any, Iterable
 
 from ..claim_checks import claim_search_place, extracted_value, search_place, web_check_relevant
 from ..jurisdiction import FRANCE, Jurisdiction, application_jurisdiction
@@ -1371,6 +1371,29 @@ def get_document_sentiment(application_id: str) -> str:
     return "\n".join(parts) if parts else "Aucune analyse sentiment disponible."
 
 
+def get_repair_estimate(application_id: str) -> str:
+    """Get the reference repair estimate of a motor claim: parts, labour, paint, VAT, payout.
+
+    Use this tool for automotive claims when the user asks how much the repairs cost, how
+    the damage amount or the payout is computed, whether the garage quote is consistent,
+    which parts are replaced or repaired, or whether the vehicle is an economic total loss.
+    The prices are simulated but consistent with the make, the vehicle age and the market;
+    say so when quoting them.
+
+    Args:
+        application_id: The application ID.
+
+    Returns:
+        The estimate per zone and part, the totals, the quote check and the net payout.
+    """
+    from ..claims.api import repair_estimate_for_claim
+
+    estimate = repair_estimate_for_claim(application_id)
+    if estimate is None:
+        return f"Aucun chiffrage de référence : {application_id} n'est pas un sinistre auto."
+    return json.dumps(estimate, ensure_ascii=False)
+
+
 def get_damage_areas_multimodal(application_id: str) -> str:
     """Get multimodal damage data including extracted damage areas and image descriptions.
 
@@ -1815,28 +1838,35 @@ def _event_terms(nature: str, limit: int = 8) -> str:
     return " ".join(words[:limit])
 
 
-# The habitation extraction labels the nature in French: German keywords for Swiss searches.
-_GERMAN_EVENT_TERMS = (
-    (r"d[ée]g[âa]ts? des eaux|fuite", "Wasserschaden"),
-    (r"gr[êe]le", "Hagel"),
-    (r"temp[êe]te|ouragan|vent violent", "Sturm"),
-    (r"orage", "Gewitter"),
-    (r"inondation|submersion", "Überschwemmung"),
-    (r"\bcrue", "Hochwasser"),
-    (r"incendie", "Brand"),
-    (r"foudre", "Blitzschlag"),
-    (r"avalanche", "Lawine"),
-    (r"glissement de terrain|coul[ée]e de boue", "Erdrutsch"),
-    (r"cambriolage|\bvol\b", "Einbruchdiebstahl"),
-    (r"bris de glace", "Glasbruch"),
-)
+# German search keywords of the declared perils (claim profile codes) for Swiss searches.
+_GERMAN_PERIL_TERMS = {
+    "collision": "Unfall",
+    "hail": "Hagel",
+    "storm": "Sturm",
+    "flood": "Überschwemmung",
+    "snow_ice": "Schneedruck",
+    "lightning": "Blitzschlag",
+    "heavy_rain": "Starkregen",
+    "natural_disaster": "Elementarschaden",
+    "fire": "Brand",
+    "theft": "Einbruchdiebstahl",
+    "vandalism": "Vandalismus",
+    "riot": "Ausschreitungen",
+    "water_damage": "Wasserschaden",
+    "glass_breakage": "Glasbruch",
+}
 
 
-def _german_event_terms(nature: str) -> str:
-    """German keywords for a claim nature written in French, else the nature's own words."""
-    text = (nature or "").lower()
-    terms = [german for pattern, german in _GERMAN_EVENT_TERMS if re.search(pattern, text)]
-    return " ".join(dict.fromkeys(terms)) if terms else _event_terms(nature)
+def _german_peril_terms(perils: Iterable[str]) -> str:
+    """German keywords for the declared perils, in the profile's peril order."""
+    from ..claim_profile import PERILS
+
+    declared = set(perils or ())
+    return " ".join(
+        _GERMAN_PERIL_TERMS[code]
+        for code in PERILS
+        if code in declared and code in _GERMAN_PERIL_TERMS
+    )
 
 
 def create_webiq_tool(settings) -> Any | None:
@@ -2545,6 +2575,8 @@ def _claim_web_intelligence(
             "provider": "webiq",
             "skipped": "not_relevant",
         }
+    from ..claim_profile import claim_perils
+
     return _run_claim_web_intelligence(
         settings,
         claim_date=claim_date,
@@ -2556,11 +2588,16 @@ def _claim_web_intelligence(
         declared_amount=declared_amount,
         language=language,
         jurisdiction=application_jurisdiction(app_md),
+        perils=sorted(claim_perils(app_md)),
     )
 
 
 def _webiq_claim_queries(
-    claim_date: str, place: str, claim_nature: str, jurisdiction: Jurisdiction
+    claim_date: str,
+    place: str,
+    claim_nature: str,
+    jurisdiction: Jurisdiction,
+    perils: Iterable[str] = (),
 ) -> tuple[list[tuple[str, bool]], str, str, str]:
     """(queries, source language, written date, event terms) for the claim's country.
 
@@ -2577,7 +2614,7 @@ def _webiq_claim_queries(
         return " ".join(filter(None, parts))
 
     if source_language == "de":
-        nature = _german_event_terms(claim_nature) or "Unwetter"
+        nature = _german_peril_terms(perils) or _event_terms(claim_nature) or "Unwetter"
         queries = [
             (query("Unwetter", place, when, "Hagel Sturm"), False),
             (query(nature, place, month, "Schäden"), False),
@@ -2609,6 +2646,7 @@ def _run_webiq_intelligence(
     declared_amount: str,
     language: str = "en",
     jurisdiction: Jurisdiction | None = None,
+    perils: Iterable[str] = (),
 ) -> dict:
     """Branch D via Microsoft Web IQ: weather, Cat-Nat decrees (France) and local news.
 
@@ -2637,7 +2675,7 @@ def _run_webiq_intelligence(
             "skipped": "missing_location",
         }
     queries, source_language, when, nature = _webiq_claim_queries(
-        claim_date, place, claim_nature, jurisdiction
+        claim_date, place, claim_nature, jurisdiction, perils
     )
 
     async def _search_all():

@@ -638,13 +638,14 @@ _SWISS_FRENCH = Jurisdiction(country="CH", language="fr", currency="CHF", postal
 
 
 @pytest.mark.parametrize(
-    ("jurisdiction", "place", "date", "nature", "expected"),
+    ("jurisdiction", "place", "date", "nature", "perils", "expected"),
     [
         (
             _SWISS_GERMAN,
             "Winterthur",
             "28.08.2026",
             "Hagel / Sturm (Elementarschaden)",
+            (),
             [
                 ("Unwetter Winterthur 28. August 2026 Hagel Sturm", False, "de", "CH"),
                 ("Hagel Sturm Winterthur August 2026 Schäden", False, "de", "CH"),
@@ -652,10 +653,13 @@ _SWISS_FRENCH = Jurisdiction(country="CH", language="fr", currency="CHF", postal
             ],
         ),
         (
+            # A French declaration in German-speaking Switzerland: the profile's peril codes
+            # give the German search words.
             _SWISS_GERMAN,
             "Winterthur",
             "28/08/2026",
             "Grêle / tempête (dommage élémentaire)",
+            ("storm", "hail"),
             [
                 ("Unwetter Winterthur 28. August 2026 Hagel Sturm", False, "de", "CH"),
                 ("Hagel Sturm Winterthur August 2026 Schäden", False, "de", "CH"),
@@ -667,6 +671,7 @@ _SWISS_FRENCH = Jurisdiction(country="CH", language="fr", currency="CHF", postal
             "Lausanne",
             "2026-06-14",
             "Grêle",
+            ("hail",),
             [
                 ("intempéries Lausanne 14 juin 2026 grêle orage", False, "fr", "CH"),
                 ("Grêle Lausanne juin 2026 dégâts", False, "fr", "CH"),
@@ -677,7 +682,7 @@ _SWISS_FRENCH = Jurisdiction(country="CH", language="fr", currency="CHF", postal
 )
 @pytest.mark.parametrize("output_language", ["en", "de-CH"])
 def test_claim_web_intelligence_searches_swiss_sources_without_catnat(
-    monkeypatch, jurisdiction, place, date, nature, expected, output_language
+    monkeypatch, jurisdiction, place, date, nature, perils, expected, output_language
 ):
     searches, prompts = [], []
 
@@ -701,6 +706,7 @@ def test_claim_web_intelligence_searches_swiss_sources_without_catnat(
         declared_amount="CHF 1'697'400.00",
         language=output_language,
         jurisdiction=jurisdiction,
+        perils=perils,
     )
 
     assert searches == expected

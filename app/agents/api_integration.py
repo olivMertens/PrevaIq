@@ -450,6 +450,7 @@ async def agent_chat(
             "get_communications",
             "get_document_sentiment",
             "get_damage_areas_multimodal",
+            "get_repair_estimate",
             "get_page_reference",
         ]
         tools_available.append(resolve_web_tool(settings).__name__)

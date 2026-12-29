@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import PDFViewer from './PDFViewer';
 import DamageViewer from './DamageViewer';
+import RepairEstimatePanel from './RepairEstimatePanel';
 import FraudAnalysisPanel from './FraudAnalysisPanel';
 import CommunicationClientPanel from './CommunicationClientPanel';
 import CustomerAffiliationBanner from './CustomerAffiliationBanner';
@@ -23,7 +24,7 @@ import UnderwritingDecisionFooter from '@/components/UnderwritingDecisionFooter'
 import { MediaItem, getMediaUrl, runUnderwritingAnalysis, getApplication } from '@/lib/api';
 import { previewUrl } from '@/lib/media';
 import { getApplicationDisplayTitle, textValue } from '@/lib/applicationDisplay';
-import { damageDescription, damageLocation } from '@/lib/damageDisplay';
+import { damageLocation, damageSummary } from '@/lib/damageDisplay';
 import useAutomotiveClaimData from './useAutomotiveClaimData';
 import { useTranslations, useLocale } from 'next-intl';
 import { formatAmount } from '@/lib/currency';
@@ -64,20 +65,6 @@ function getExtractedText(extractedFields: Record<string, unknown>, keys: string
     if (value) return value;
   }
   return '';
-}
-
-function translateDescription(desc: string, t: (key: string) => string): string {
-  const map: [RegExp, string][] = [
-    [/No police report or accident statement/i, 'noPoliceReport'],
-    [/for a hit-and-run at a public intersection/i, 'hitAndRun'],
-    [/No third-party or witness information provided/i, 'noWitness'],
-    [/Urgency and emotional language in claim communication/i, 'urgentLanguage'],
-  ];
-  let result = desc;
-  for (const [pattern, key] of map) {
-    result = result.replace(pattern, t(`automotive.description.${key}`));
-  }
-  return result;
 }
 
 export function AutomotiveClaimsOverview({
@@ -257,7 +244,7 @@ export function AutomotiveClaimsOverview({
                       </span>
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] font-medium text-slate-900">{damageLocation(area.location, td)}</p>
-                        <p className="text-[11px] text-slate-600">{damageDescription(area.description, td)}</p>
+                        <p className="text-[11px] text-slate-600">{damageSummary(area, td)}</p>
                       </div>
                     </div>
                   ))}
@@ -272,7 +259,7 @@ export function AutomotiveClaimsOverview({
                       <AlertTriangle className="w-3 h-3 text-amber-600 mt-0.5 flex-shrink-0" />
                       <div className="flex-1 min-w-0">
                         <p className="text-[11px] font-medium text-amber-800">{indicatorLabel(indicator.indicator_type, t)}</p>
-                        <p className="text-[11px] text-amber-700">{translateDescription(indicator.description || '', t)}</p>
+                        <p className="text-[11px] text-amber-700">{indicator.description}</p>
                       </div>
                     </div>
                   ))}
@@ -310,7 +297,7 @@ export function AutomotiveClaimsOverview({
                     {(d.assessment?.fraud_indicators?.length || 0) > 0 ? t('reviewRequired') : t('approve')}
                   </span>
                 </div>
-                <p className="text-slate-600 mt-1">{t('recommendedLabel')} : <strong className="text-slate-900">{formatCurrency(d.estimatedAmount || 0)}</strong></p>
+                <p className="text-slate-600 mt-1">{t.rich('recommendedAmount', { amount: formatCurrency(d.estimatedAmount || 0), strong: (chunks) => <strong className="text-slate-900">{chunks}</strong> })}</p>
               </div>
             </div>
           </div>
@@ -398,10 +385,11 @@ export function AutomotiveClaimsOverview({
             <div className="p-3">
               {d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
                 <DamageViewer damageAreas={d.assessment.damage_areas} totalEstimate={d.assessment.total_estimated_damage || 0}
-                  currency={currency} images={d.images} onOpenImage={setSelectedImage} />
+                  currency={currency} vatRate={d.assessment.repair_estimate?.vat_rate} images={d.images} onOpenImage={setSelectedImage} />
               ) : (
                 <p className="text-xs text-slate-500 italic text-center py-4">{t('automotive.noDamage')}</p>
               )}
+              {d.assessment?.repair_estimate && <RepairEstimatePanel estimate={d.assessment.repair_estimate} />}
             </div>
           </div>
         </div>

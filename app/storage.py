@@ -137,6 +137,9 @@ class ApplicationMetadata:
     context_labels: Optional[List[Dict[str, Any]]] = None
     # Context tasks (backend-driven action items generated from analysis)
     context_tasks: Optional[List[Dict[str, Any]]] = None
+    # Claim profile: declared perils read by a small model (app/claim_profile.py); drives
+    # guarantee labels, coverage tasks, Aurora and Web IQ instead of keyword lists.
+    claim_profile: Optional[Dict[str, Any]] = None
     # Large document processing fields
     processing_mode: Optional[str] = None  # 'standard' or 'large_document'
     condensed_context: Optional[str] = None  # Summarized context for large docs
@@ -465,6 +468,7 @@ def _dict_to_metadata(data: Dict[str, Any]) -> ApplicationMetadata:
         processing_error=data.get("processing_error"),
         context_labels=data.get("context_labels"),
         context_tasks=data.get("context_tasks"),
+        claim_profile=data.get("claim_profile"),
         # Large document processing fields
         processing_mode=data.get("processing_mode"),
         condensed_context=data.get("condensed_context"),

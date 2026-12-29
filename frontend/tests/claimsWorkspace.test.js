@@ -84,8 +84,8 @@ test('fields read by the LLM fallback are marked AI-inferred instead of 0 % conf
   assert.doesNotMatch(html, />0%</);
 });
 
-test('auto damage labels cover the vehicle frame, repairs and source prose in all locales', () => {
-  const { damageLocation, damageDescription } = load('damageDisplay.ts', libDir);
+test('auto damage labels cover the vehicle frame and repair codes in all locales', () => {
+  const { damageLocation, damageSummary } = load('damageDisplay.ts', libDir);
   for (const [locale, rear, refinish, panel] of [
     ['fr', 'Arrière gauche', 'Remise en peinture', 'Remplacement de l’élément de carrosserie'],
     ['de', 'Hinten links', 'Neulackierung', 'Karosserieteil ersetzen'],
@@ -94,18 +94,23 @@ test('auto damage labels cover the vehicle frame, repairs and source prose in al
     const t = createTranslator({ locale, messages: messages(locale), namespace: 'damage' });
     assert.equal(damageLocation('rear_left', t), rear);
     assert.equal(damageLocation('Rear Left', t), rear);
-    assert.equal(damageDescription('scratch - rear bumper - Refinish', t),
-      `${t('terms.scratch')} - ${t('vehicleParts.rearBumper')} - ${refinish}`);
-    assert.equal(damageDescription('Panel Replacement', t), panel);
-    assert.equal(damageDescription('Panel Replace', t), panel);
-    assert.equal(damageDescription('Panel Replace + Refinish', t), `${panel} + ${refinish}`);
-    assert.equal(damageDescription('Accident - réparation récente', t), 'Accident - réparation récente');
+    const prose = 'Scratches along the rear bumper';
+    assert.equal(damageSummary({ description: prose, damage_types: ['scratch', 'Dent'], repair_method: 'Refinish' }, t),
+      `${t('terms.scratch')}, ${t('terms.dent')} · ${refinish}`);
+    assert.equal(damageSummary({ description: prose, repair_method: 'Panel Replacement' }, t), panel);
+    assert.equal(damageSummary({ description: prose, repair_method: 'panel-replace' }, t), panel);
+    // Without a known code the analysis prose is shown as written, never partly translated.
+    assert.equal(damageSummary({ description: 'Accident - réparation récente', damage_types: ['éraflure'] }, t),
+      'Accident - réparation récente');
   }
 });
+
+const repairLines = (locale) => component(path.join('claims', 'RepairLines.tsx'), locale);
 
 test('damage map and cards share labels, and missing confidence is not displayed as a score', () => {
   const Viewer = component(path.join('claims', 'DamageViewer.tsx'), 'fr', {
     '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({currency: 'EUR'}) },
+    './RepairLines': repairLines('fr'),
   });
   const html = renderToStaticMarkup(React.createElement(Viewer, {
     damageAreas: [
@@ -119,6 +124,40 @@ test('damage map and cards share labels, and missing confidence is not displayed
   assert.match(html, />Arrière gauche</);
   assert.doesNotMatch(html, /rear_left/);
   assert.equal((html.match(/Confiance IA/g) || []).length, 1);
+});
+
+test('priced zones show their repair lines with VAT, included parts and unpriced zones', () => {
+  const Lines = repairLines('fr');
+  const lines = renderToStaticMarkup(React.createElement(Lines, {
+    currency: 'EUR', vatRate: 0.2,
+    lines: [
+      {part: 'rear_bumper', operation: 'replace', labour_level: 'T1', labour_hours: 1.5, paint_hours: 2.5, total_excl_vat: 1000},
+      {part: 'tail_light_right', operation: 'repair', labour_level: 'T2', labour_hours: 0.8, paint_hours: 0, total_excl_vat: 100},
+    ],
+  }));
+  assert.match(lines, /Pare-chocs arrière/);
+  assert.match(lines, /1,5 h T1 dépose-repose/);
+  assert.match(lines, /peinture 2,5 h/);
+  assert.match(lines, /1\s200\s€/);  // 1 000 excl. VAT + 20 % VAT
+  assert.match(lines, /120\s€/);
+  assert.doesNotMatch(lines, /repairParts|terms\./);
+
+  const Viewer = component(path.join('claims', 'DamageViewer.tsx'), 'en', {
+    '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({currency: 'EUR'}) },
+    './RepairLines': repairLines('en'),
+  });
+  const html = renderToStaticMarkup(React.createElement(Viewer, {
+    damageAreas: [
+      {area_id: 'bumper', location: 'rear_right', severity: 'moderate', estimated_cost: 900, priced: true},
+      {area_id: 'rear', location: 'rear', severity: 'moderate', estimated_cost: 0, priced: true,
+        included_parts: ['rear_bumper'], included_in: ['bumper']},
+      {area_id: 'odd', location: 'undercarriage', severity: 'minor', estimated_cost: 0, priced: false},
+    ],
+    totalEstimate: 900, vatRate: 0.2, images: [], onOpenImage() {},
+  }));
+  assert.match(html, />Included</);
+  assert.match(html, />Not priced</);
+  assert.doesNotMatch(html, /zoneEstimate/);
 });
 
 test('claims use six ordered business views and every detail has one primary destination', () => {

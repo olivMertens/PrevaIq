@@ -1621,7 +1621,6 @@ export interface DamageArea {
   location: string;
   severity: 'minor' | 'moderate' | 'severe' | 'total_loss';
   confidence: number | null;
-  from_filename?: boolean;
   estimated_cost: number;
   description: string;
   bounding_box?: {
@@ -1631,6 +1630,93 @@ export interface DamageArea {
     height: number;
   };
   source_media_id?: string;
+  parts?: string[];
+  damage_types?: string[];
+  repair_method?: string | null;
+  /** Repair cost reference: false when the zone could not be priced. */
+  priced?: boolean | null;
+  repair_lines?: RepairLine[];
+  /** Parts of this zone already priced in the zones listed in included_in. */
+  included_parts?: string[];
+  included_in?: string[];
+}
+
+export type LabourLevel = 'T1' | 'T2' | 'T3';
+
+export interface RepairLine {
+  part: string;
+  operation: 'replace' | 'repair';
+  labour_level: LabourLevel;
+  labour_hours: number;
+  paint_hours: number;
+  parts: number;
+  labour: number;
+  paint: number;
+  ingredients: number;
+  total_excl_vat: number;
+}
+
+export interface RepairEstimateZone {
+  area_id: string;
+  location: string;
+  severity: string;
+  priced: boolean;
+  lines: RepairLine[];
+  included_parts: string[];
+  included_in: string[];
+  total_excl_vat: number;
+  total: number;
+}
+
+/** Simulated repair cost reference (app/claims/repair_costs.py): invented, coherent prices. */
+export interface RepairEstimate {
+  generator: { name: string; version: string; simulated: boolean };
+  currency: string;
+  country: string;
+  vat_rate: number;
+  vehicle: {
+    make: string;
+    model: string;
+    year: number | null;
+    tier: 'economy' | 'generalist' | 'premium' | 'luxury';
+    brand_known: boolean;
+  };
+  garage: {
+    type: 'dealer' | 'approved';
+    rates: Record<LabourLevel | 'paint' | 'ingredients', number>;
+  };
+  zones: RepairEstimateZone[];
+  fees: Array<{ code: 'towing' | 'adas_calibration' | 'geometry' | 'air_conditioning'; total_excl_vat: number; total: number }>;
+  totals: {
+    parts: number;
+    labour: number;
+    paint: number;
+    ingredients: number;
+    fees: number;
+    damage: number;
+    fees_total: number;
+    excl_vat: number;
+    vat: number;
+    total: number;
+  };
+  labour_hours: number;
+  paint_hours: number;
+  immobilisation_days: number;
+  total_loss: { vehicle_value: number; ratio: number | null; status: 'repairable' | 'review' | 'economic_total_loss' } | null;
+  quote: {
+    amount: number;
+    variance: number;
+    status: 'aligned' | 'justification_required' | 'independent_appraisal';
+    rule: string;
+  } | null;
+  settlement: {
+    basis: 'reference' | 'quote';
+    gross: number;
+    deductible: number;
+    deductible_known: boolean;
+    net: number;
+  };
+  unpriced_areas: string[];
 }
 
 export interface LiabilityAssessment {
@@ -1677,6 +1763,7 @@ export interface ClaimAssessmentResponse {
   fraud_indicators: FraudIndicator[];
   policy_citations: PolicyCitationClaim[];
   payout_recommendation: PayoutRecommendation;
+  repair_estimate?: RepairEstimate | null;
   adjuster_decision?: {
     decision: 'approve' | 'adjust' | 'deny' | 'investigate';
     adjusted_amount?: number;

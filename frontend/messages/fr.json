@@ -226,7 +226,112 @@
       "repair": "Réparation",
       "replace": "Remplacement"
     },
-    "assessmentNote": "Gauche et droite se lisent depuis le siège conducteur. Comparez les dommages aux photos et à la déclaration. Les estimations sont provisoires."
+    "assessmentNote": "Gauche et droite se lisent depuis le siège conducteur. Comparez les dommages aux photos et à la déclaration. Les montants viennent du chiffrage de référence simulé.",
+    "repairParts": {
+      "front_bumper": "Pare-chocs avant",
+      "rear_bumper": "Pare-chocs arrière",
+      "grille": "Calandre",
+      "hood": "Capot",
+      "trunk_lid": "Hayon",
+      "roof": "Pavillon",
+      "windshield": "Pare-brise",
+      "rear_window": "Lunette arrière",
+      "rear_panel": "Jupe arrière",
+      "front_crossmember": "Face avant",
+      "radiator": "Radiateur",
+      "airbag": "Airbag",
+      "headlight_left": "Projecteur avant gauche",
+      "headlight_right": "Projecteur avant droit",
+      "tail_light_left": "Feu arrière gauche",
+      "tail_light_right": "Feu arrière droit",
+      "front_fender_left": "Aile avant gauche",
+      "front_fender_right": "Aile avant droite",
+      "front_door_left": "Porte avant gauche",
+      "front_door_right": "Porte avant droite",
+      "rear_door_left": "Porte arrière gauche",
+      "rear_door_right": "Porte arrière droite",
+      "rear_quarter_left": "Aile arrière gauche",
+      "rear_quarter_right": "Aile arrière droite",
+      "mirror_left": "Rétroviseur gauche",
+      "mirror_right": "Rétroviseur droit",
+      "side_window_left": "Vitre latérale gauche",
+      "side_window_right": "Vitre latérale droite",
+      "rocker_panel_left": "Bas de caisse gauche",
+      "rocker_panel_right": "Bas de caisse droit",
+      "wheel_front_left": "Roue avant gauche",
+      "wheel_front_right": "Roue avant droite",
+      "wheel_rear_left": "Roue arrière gauche",
+      "wheel_rear_right": "Roue arrière droite"
+    },
+    "zoneEstimate": {
+      "repairLines": "Chiffrage de la zone",
+      "includedIn": "Déjà chiffré avec : {zones}",
+      "included": "Inclus",
+      "notPriced": "Non chiffré",
+      "notPricedHint": "Emplacement trop imprécis pour être chiffré."
+    },
+    "estimate": {
+      "title": "Chiffrage de référence",
+      "simulatedBadge": "Simulé",
+      "intro": "Tarifs inventés mais cohérents : prix des pièces selon la gamme de la marque, taux horaires T1 à T3 du garage, peinture, ingrédients et TVA {vat}. Le même dossier donne toujours le même chiffrage.",
+      "vehicle": "Véhicule",
+      "vehicleUnknown": "Marque non lue : gamme généraliste",
+      "yearUnknown": "année inconnue",
+      "tier": {
+        "economy": "Gamme économique",
+        "generalist": "Gamme généraliste",
+        "premium": "Gamme premium",
+        "luxury": "Gamme luxe"
+      },
+      "garage": {
+        "dealer": "Concessionnaire de la marque",
+        "approved": "Carrossier agréé"
+      },
+      "rates": "Taux horaires HT : T1 {t1} · T2 {t2} · T3 {t3} · peinture {paint} · ingrédients {ingredients}/h",
+      "labourLevel": {
+        "T1": "T1 dépose-repose",
+        "T2": "T2 tôlerie",
+        "T3": "T3 structure"
+      },
+      "lineLabour": "{hours} h {level}",
+      "linePaint": "peinture {hours} h",
+      "parts": "Pièces",
+      "labour": "Main-d’œuvre",
+      "paint": "Peinture",
+      "ingredients": "Ingrédients peinture",
+      "fees": "Frais annexes",
+      "exclVat": "Total HT",
+      "vat": "TVA ({rate})",
+      "total": "Total TTC",
+      "deductible": "Franchise",
+      "deductibleUnknown": "Franchise non trouvée dans le dossier",
+      "net": "Net à indemniser",
+      "feeCodes": {
+        "towing": "Remorquage",
+        "adas_calibration": "Calibrage des aides à la conduite (ADAS)",
+        "geometry": "Contrôle de géométrie",
+        "air_conditioning": "Recharge de climatisation"
+      },
+      "workload": "{labour} h de main-d’œuvre, {paint} h de peinture · immobilisation estimée {days} jours",
+      "quote": "Devis garage {amount} : écart de {variance} avec la référence",
+      "quoteStatus": {
+        "aligned": "Devis cohérent : retenu pour l’indemnisation",
+        "justification_required": "Écart à justifier : demander le détail des postes",
+        "independent_appraisal": "Écart important : expertise indépendante"
+      },
+      "noQuote": "Aucun devis garage dans le dossier : la référence sert de base.",
+      "basis": {
+        "reference": "Base : chiffrage de référence",
+        "quote": "Base : devis garage"
+      },
+      "totalLoss": "Valeur estimée du véhicule {value} · réparations à {ratio} de cette valeur",
+      "totalLossStatus": {
+        "repairable": "Réparable",
+        "review": "À vérifier : proche de la valeur du véhicule",
+        "economic_total_loss": "Véhicule économiquement irréparable (VEI)"
+      },
+      "unpriced": "{count, plural, one {# zone non chiffrée} other {# zones non chiffrées}} : emplacement trop imprécis"
+    }
   },
   "labs": {
     "noAbnormalResults": "Aucun résultat biologique anormal trouvé.",
@@ -1112,7 +1217,12 @@
       "OverallDamageSeverity": "Sévérité globale des dommages",
       "DamageAreas": "Zones endommagées",
       "ConstatAmiable": "Constat amiable",
-      "Vehicule": "Véhicule"
+      "Vehicule": "Véhicule",
+      "VehicleMake": "Marque du véhicule",
+      "VehicleModel": "Modèle du véhicule",
+      "VehicleYear": "Année de mise en circulation",
+      "EstimateTotal": "Total du devis garage",
+      "Deductible": "Franchise"
     },
     "formatLabels": {
       "refDossier": "Réf. dossier",
@@ -2395,7 +2505,7 @@
     "fraudIndicatorsDetected": "{count} indicateur(s) de fraude potentiel(s) détecté(s).",
     "estimatedCost": "Coût estimé",
     "keyframesLabel": "images clés",
-    "recommendedLabel": "Recommandé",
+    "recommendedAmount": "Recommandé : <strong>{amount}</strong>",
     "sentiment": {
       "viewMore": "Voir {count, plural, =1 {1 autre recommandation} other {# autres recommandations}}"
     },
@@ -2418,12 +2528,6 @@
         "general": "Généralités",
         "damage": "Dommages",
         "estimate": "Devis"
-      },
-      "description": {
-        "noPoliceReport": "Aucun rapport de police ni déclaration d'accident",
-        "hitAndRun": "pour un délit de fuite sur une route publique",
-        "noWitness": "Aucune information fournie par un tiers ou un témoin",
-        "urgentLanguage": "Langage urgent et émotionnel dans la communication"
       }
     },
     "analysisFailed": "Échec de l’analyse IA",
@@ -3276,15 +3380,15 @@
           },
           {
             "title": "3. Traitement IA multimodal",
-            "detail": "① Extraction → lit les deux emails PDF\n② Analyse multimodale → analyse la photo du dégât déposée séparément\n③ Faites défiler l’aperçu Auto jusqu’au schéma du véhicule. Ouvrez une zone pour comparer la réparation proposée avec la photo et la déclaration. Gauche et droite se lisent depuis le siège conducteur.\n\nLes pièces jointes mentionnées dans les emails ne sont pas intégrées aux PDF. La demande d'attestation scolaire est distincte du sinistre auto."
+            "detail": "① Extraction → lit les deux emails PDF\n② Analyse multimodale → analyse la photo du dégât déposée séparément\n③ Faites défiler l’aperçu Auto jusqu’au schéma du véhicule. Ouvrez une zone pour comparer la réparation proposée et ses pièces chiffrées avec la photo et la déclaration. Gauche et droite se lisent depuis le siège conducteur.\n\nLes pièces jointes mentionnées dans les emails ne sont pas intégrées aux PDF. La demande d'attestation scolaire est distincte du sinistre auto."
           },
           {
             "title": "4. Résultats & responsabilité",
-            "detail": "• Responsabilité → à établir à partir du constat signé et des circonstances\n• Réparations → estimation photographique provisoire, à valider par un expert\n• IRSA → vérifier l'applicabilité ; aucune répartition automatique sans tiers documenté\n• Indicateurs de fraude → comparer déclaration et photo ; une pièce manquante ne prouve pas une fraude"
+            "detail": "• Responsabilité → à établir à partir du constat signé et des circonstances\n• Réparations → chiffrage de référence simulé des pièces endommagées (pièces, main-d'œuvre, peinture, TVA, franchise). Sans informations véhicule, il applique des tarifs généralistes ; à valider par un expert\n• IRSA → vérifier l'applicabilité ; aucune répartition automatique sans tiers documenté\n• Indicateurs de fraude → comparer déclaration et photo ; une pièce manquante ne prouve pas une fraude"
           },
           {
             "title": "5. Ask IQ — Questions auto",
-            "detail": "Questions suggérées :\n\n→ \"La franchise tous risques s'applique-t-elle ici ?\"\n→ \"Le véhicule est-il réparable économiquement ?\"\n→ \"Quelle est la procédure de recours contre le tiers ?\""
+            "detail": "Questions suggérées :\n\n→ \"La franchise tous risques s'applique-t-elle ici ?\"\n→ \"Comment le chiffrage des réparations est-il calculé ?\"\n→ \"Le véhicule est-il réparable économiquement ?\"\n→ \"Quelle est la procédure de recours contre le tiers ?\""
           },
           {
             "title": "6. Décision sinistre auto",

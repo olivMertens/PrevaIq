@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import threading
 import uuid
 from datetime import datetime, UTC
 from pathlib import Path
@@ -277,6 +278,19 @@ async def startup_event():
             _remediate_external_references(settings.app.storage_root)
     except Exception as e:
         logger.warning("Customer 360 auto-seed failed (non-fatal): %s", e)
+
+    # Claims analyzed before the claim profile existed get one in the background: their
+    # guarantee labels, coverage tasks, Aurora and Web IQ read its declared perils.
+    def _backfill_profiles() -> None:
+        try:
+            from app.claim_profile import backfill_claim_profiles
+
+            backfill_claim_profiles(settings)
+        except Exception as error:  # noqa: BLE001 - never blocks the API
+            logger.warning("Claim profile backfill failed: %s", error)
+
+    if os.getenv("CLAIM_PROFILE_BACKFILL", "true").lower() not in {"0", "false", "no"}:
+        threading.Thread(target=_backfill_profiles, name="claim-profile-backfill", daemon=True).start()
 
     from app.agents.runtime import warmup_chat
 
@@ -4593,7 +4607,8 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
             "STRICT RULES:\n"
             "- Return 3 to 4 short suggestions (at most 12 words), as questions or direct commands.\n"
             "- Make them application-specific using the supplied labels, tasks, status and persona.\n"
-            "- Match the insurance line to the persona. For automotive_claims use only motor insurance terms (CG Auto), never home insurance or IRSI.\n"
+            "- Match the insurance line to the persona. For automotive_claims use only motor insurance terms (CG Auto), never home insurance or IRSI; "
+            "one suggestion may ask about the reference repair estimate (parts, labour, garage quote check, payout).\n"
             "- Each suggestion must cover a distinct angle (coverage, evidence, fraud, recovery, compliance).\n"
             "- Professional tone. Keep acronyms (CG, AVB, IRSI, HCSF, Cat-Nat, LTV, SIU) unchanged; "
             "translate every other term, including labels quoted from the context.\n"
@@ -4640,11 +4655,6 @@ async def generate_chat_suggestions(app_id: str, body: dict | None = None):
             if not isinstance(s, str):
                 continue
             s = s.strip().strip('"').strip()
-            if app_md.persona == "automotive_claims" and re.search(
-                r"\b(?:habitation|IRSI|CIDE-COP|home(?:owners?)? insurance|household insurance|Hausratversicherung|Wohngebäudeversicherung)\b",
-                s, re.IGNORECASE,
-            ):
-                continue
             if not s or s.lower() in seen:
                 continue
             seen.add(s.lower())

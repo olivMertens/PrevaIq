@@ -206,7 +206,9 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `POST` | `/api/mortgage/applications/{id}/property-deep-dive` | Run property deep dive |
 | **Claims** | | |
 | `POST` | `/api/claims/submit` | Submit a claim with files |
-| `GET` | `/api/claims/{id}/assessment` | Get claim assessment |
+| `GET` | `/api/claims/{id}/assessment` | Get claim assessment (motor amounts from the repair cost reference) |
+| `GET` | `/api/claims/{id}/repair-estimate` | Simulated repair cost reference of a motor claim: parts, labour, paint, fees, VAT, quote check, payout |
+| `POST` | `/api/claims/repair-estimate` | Price damage zones of a vehicle (make, year, country, zones or part codes) without a stored claim |
 | `POST` | `/api/claims/policies/search` | Search claims policies |
 | **Chat and RAG** | | |
 | `POST` | `/api/applications/{id}/chat` | Send a chat message with context |

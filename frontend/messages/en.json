@@ -226,7 +226,112 @@
       "repair": "Repair",
       "replace": "Replacement"
     },
-    "assessmentNote": "Left and right are from the driver’s seat. Compare the findings with the photos and statement. Estimates are provisional."
+    "assessmentNote": "Left and right are from the driver’s seat. Compare the findings with the photos and statement. Amounts come from the simulated reference estimate.",
+    "repairParts": {
+      "front_bumper": "Front bumper",
+      "rear_bumper": "Rear bumper",
+      "grille": "Grille",
+      "hood": "Hood",
+      "trunk_lid": "Trunk lid",
+      "roof": "Roof panel",
+      "windshield": "Windshield",
+      "rear_window": "Rear window",
+      "rear_panel": "Rear panel",
+      "front_crossmember": "Front end carrier",
+      "radiator": "Radiator",
+      "airbag": "Airbag",
+      "headlight_left": "Left headlight",
+      "headlight_right": "Right headlight",
+      "tail_light_left": "Left tail light",
+      "tail_light_right": "Right tail light",
+      "front_fender_left": "Front left fender",
+      "front_fender_right": "Front right fender",
+      "front_door_left": "Front left door",
+      "front_door_right": "Front right door",
+      "rear_door_left": "Rear left door",
+      "rear_door_right": "Rear right door",
+      "rear_quarter_left": "Rear left quarter panel",
+      "rear_quarter_right": "Rear right quarter panel",
+      "mirror_left": "Left mirror",
+      "mirror_right": "Right mirror",
+      "side_window_left": "Left side window",
+      "side_window_right": "Right side window",
+      "rocker_panel_left": "Left rocker panel",
+      "rocker_panel_right": "Right rocker panel",
+      "wheel_front_left": "Front left wheel",
+      "wheel_front_right": "Front right wheel",
+      "wheel_rear_left": "Rear left wheel",
+      "wheel_rear_right": "Rear right wheel"
+    },
+    "zoneEstimate": {
+      "repairLines": "Zone estimate",
+      "includedIn": "Already priced with: {zones}",
+      "included": "Included",
+      "notPriced": "Not priced",
+      "notPricedHint": "Location too vague to price."
+    },
+    "estimate": {
+      "title": "Reference repair estimate",
+      "simulatedBadge": "Simulated",
+      "intro": "Invented but consistent prices: part prices follow the make's range, garage hourly rates T1 to T3, paint, paint materials and VAT {vat}. The same claim always gets the same estimate.",
+      "vehicle": "Vehicle",
+      "vehicleUnknown": "Make not read: mainstream range",
+      "yearUnknown": "year unknown",
+      "tier": {
+        "economy": "Budget range",
+        "generalist": "Mainstream range",
+        "premium": "Premium range",
+        "luxury": "Luxury range"
+      },
+      "garage": {
+        "dealer": "Brand dealer",
+        "approved": "Approved body shop"
+      },
+      "rates": "Hourly rates excl. VAT: T1 {t1} · T2 {t2} · T3 {t3} · paint {paint} · paint materials {ingredients}/h",
+      "labourLevel": {
+        "T1": "T1 remove and refit",
+        "T2": "T2 panel work",
+        "T3": "T3 structural"
+      },
+      "lineLabour": "{hours} h {level}",
+      "linePaint": "paint {hours} h",
+      "parts": "Parts",
+      "labour": "Labour",
+      "paint": "Paint",
+      "ingredients": "Paint materials",
+      "fees": "Related costs",
+      "exclVat": "Total excl. VAT",
+      "vat": "VAT ({rate})",
+      "total": "Total incl. VAT",
+      "deductible": "Deductible",
+      "deductibleUnknown": "No deductible found in the claim",
+      "net": "Net payout",
+      "feeCodes": {
+        "towing": "Towing",
+        "adas_calibration": "Driver-assistance (ADAS) calibration",
+        "geometry": "Wheel alignment check",
+        "air_conditioning": "Air-conditioning recharge"
+      },
+      "workload": "{labour} h labour, {paint} h paint · estimated {days} days off the road",
+      "quote": "Garage quote {amount}: {variance} away from the reference",
+      "quoteStatus": {
+        "aligned": "Quote consistent: used for the payout",
+        "justification_required": "Gap to justify: ask for the itemised quote",
+        "independent_appraisal": "Large gap: independent appraisal"
+      },
+      "noQuote": "No garage quote in the claim: the reference is the basis.",
+      "basis": {
+        "reference": "Basis: reference estimate",
+        "quote": "Basis: garage quote"
+      },
+      "totalLoss": "Estimated vehicle value {value} · repairs at {ratio} of it",
+      "totalLossStatus": {
+        "repairable": "Repairable",
+        "review": "To check: close to the vehicle value",
+        "economic_total_loss": "Economic total loss"
+      },
+      "unpriced": "{count, plural, one {# zone not priced} other {# zones not priced}}: location too vague"
+    }
   },
   "labs": {
     "noAbnormalResults": "No abnormal lab results found.",
@@ -1112,7 +1217,12 @@
       "OverallDamageSeverity": "Overall damage severity",
       "DamageAreas": "Damaged areas",
       "ConstatAmiable": "Accident report",
-      "Vehicule": "Vehicle"
+      "Vehicule": "Vehicle",
+      "VehicleMake": "Vehicle make",
+      "VehicleModel": "Vehicle model",
+      "VehicleYear": "First registration year",
+      "EstimateTotal": "Garage quote total",
+      "Deductible": "Deductible"
     },
     "formatLabels": {
       "refDossier": "File ref.",
@@ -2395,7 +2505,7 @@
     "fraudIndicatorsDetected": "{count} potential fraud indicator(s) detected.",
     "estimatedCost": "Estimated cost",
     "keyframesLabel": "keyframes",
-    "recommendedLabel": "Recommended",
+    "recommendedAmount": "Recommended: <strong>{amount}</strong>",
     "sentiment": {
       "viewMore": "View {count, plural, =1 {1 more recommendation} other {# more recommendations}}"
     },
@@ -2418,12 +2528,6 @@
         "general": "General",
         "damage": "Damage",
         "estimate": "Estimate"
-      },
-      "description": {
-        "noPoliceReport": "No police report or accident statement",
-        "hitAndRun": "for a hit-and-run on a public road",
-        "noWitness": "No third-party or witness information provided",
-        "urgentLanguage": "Urgent and emotional language in the communication"
       }
     },
     "analysisFailed": "AI analysis failed",
@@ -3276,15 +3380,15 @@
           },
           {
             "title": "3. Multimodal AI processing",
-            "detail": "① Extraction engine → extracts the two email PDFs\n② Multimodal analysis → analyzes the separately uploaded damage photo\n③ Scroll down the Auto overview to the damage map. Open an area to compare the proposed repair with the photo and statement. Left and right are from the driver’s seat.\n\nAttachments mentioned in the emails are not embedded in these PDFs. The school-insurance request is separate from the auto claim."
+            "detail": "① Extraction engine → extracts the two email PDFs\n② Multimodal analysis → analyzes the separately uploaded damage photo\n③ Scroll down the Auto overview to the damage map. Open an area to compare the proposed repair and its priced parts with the photo and statement. Left and right are from the driver’s seat.\n\nAttachments mentioned in the emails are not embedded in these PDFs. The school-insurance request is separate from the auto claim."
           },
           {
             "title": "4. Results & liability",
-            "detail": "• Liability → remains to be established from the signed accident report and circumstances\n• Repairs → provisional photo-based estimate, subject to expert review\n• IRSA → check applicability; no automatic allocation without a documented third party\n• Fraud indicators → compare the declaration with the photo; missing evidence is not proof of fraud"
+            "detail": "• Liability → remains to be established from the signed accident report and circumstances\n• Repairs → simulated reference estimate of the damaged parts (parts, labour, paint, VAT, deductible). Without vehicle details it uses generalist rates; subject to expert review\n• IRSA → check applicability; no automatic allocation without a documented third party\n• Fraud indicators → compare the declaration with the photo; missing evidence is not proof of fraud"
           },
           {
             "title": "5. Ask IQ — Auto questions",
-            "detail": "Suggested questions:\n\n→ \"Does the comprehensive deductible apply here?\"\n→ \"Is the vehicle economically repairable?\"\n→ \"What is the recovery procedure against the third party?\""
+            "detail": "Suggested questions:\n\n→ \"Does the comprehensive deductible apply here?\"\n→ \"How is the repair estimate calculated?\"\n→ \"Is the vehicle economically repairable?\"\n→ \"What is the recovery procedure against the third party?\""
           },
           {
             "title": "6. Auto claim decision",

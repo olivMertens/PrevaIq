@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import {
   ClaimAssessmentResponse,
   MediaItem,
@@ -19,10 +19,12 @@ import {
 import type { ApplicationMetadata } from '@/lib/types';
 import { useToast } from '@/lib/ToastProvider';
 import { isWorkbenchSystem } from '@/lib/brand';
+import { applicationCurrency, formatAmount, parseAmount } from '@/lib/currency';
 
 export default function useAutomotiveClaimData(applicationId: string) {
   const { addToast } = useToast();
   const t = useTranslations('claims');
+  const locale = useLocale();
   const [assessment, setAssessment] = useState<ClaimAssessmentResponse | null>(null);
   const [application, setApplication] = useState<ApplicationMetadata | null>(null);
   const [mediaItems, setMediaItems] = useState<MediaItem[]>([]);
@@ -47,10 +49,7 @@ export default function useAutomotiveClaimData(applicationId: string) {
         getClaimMedia(applicationId),
         getApplication(applicationId),
       ]);
-      setAssessment(assessmentData && {
-        ...assessmentData,
-        damage_areas: assessmentData.damage_areas.filter(area => !area.from_filename),
-      });
+      setAssessment(assessmentData);
       setApplication(appData);
       setMediaItems(mediaData.media_items);
 
@@ -149,10 +148,13 @@ export default function useAutomotiveClaimData(applicationId: string) {
 
   // Compute estimated amount from LLM outputs (claims engine returns 0 as default)
   const estimatedAmount = (() => {
-    // Priority 1: claims engine payout_recommendation
+    // Priority 1: repair cost reference, net of the deductible (also the payout recommendation)
+    const reference = assessment?.repair_estimate?.settlement?.net;
+    if (reference && reference > 0) return reference;
+    // Priority 2: claims engine payout_recommendation
     const payoutAmt = assessment?.payout_recommendation?.recommended_amount;
     if (payoutAmt && payoutAmt > 0) return payoutAmt;
-    // Priority 2: LLM damage estimate from application metadata
+    // Priority 3: LLM damage estimate from application metadata
     const llm = (application as unknown as Record<string, unknown>)?.llm_outputs as Record<string, Record<string, { parsed?: Record<string, unknown> }>> | undefined;
     if (llm) {
       for (const section of Object.values(llm)) {
@@ -167,7 +169,7 @@ export default function useAutomotiveClaimData(applicationId: string) {
         }
       }
     }
-    // Priority 3: extracted fields
+    // Priority 4: extracted fields
     const ef = application?.extracted_fields || {};
     for (const [k, val] of Object.entries(ef)) {
       if (k.toLowerCase().includes('montant')) {
@@ -194,7 +196,7 @@ export default function useAutomotiveClaimData(applicationId: string) {
     const fmtDate = (d: Date) => `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1).toString().padStart(2, '0')}`;
     const dateSinistre = getField(['DateSinistre', 'date_sinistre']);
     const nature = getField(['NatureSinistre', 'CauseOfLoss']);
-    const vehicule = getField(['vehicule', 'MarqueVehicule']);
+    const vehicule = getField(['Vehicule', 'vehicule', 'MarqueVehicule']);
     const montant = getField(['MontantEstime', 'montant_facture', 'montant_devis', 'MontantTotal']);
     const dateDecl = getField(['DateDeclaration']);
     const dateClot = getField(['DateCloture']);
@@ -223,7 +225,10 @@ export default function useAutomotiveClaimData(applicationId: string) {
     }
 
     if (montant) {
-      const formatted = !isNaN(Number(montant.replace(/[€\s,]/g, '').replace(',', '.'))) ? montant : montant;
+      const amount = parseAmount(montant);
+      const formatted = Number.isFinite(amount) && amount > 0
+        ? formatAmount(amount, applicationCurrency(application), locale, { maximumFractionDigits: 0 })
+        : montant;
       events.push({ date: fmtDate(createdDate), type: t('timeline.estimation', { amount: formatted }), desc: t('timeline.estimationDesc'), impact: 'neutral', sort: createdDate.getTime() });
     }
 

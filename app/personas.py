@@ -2750,11 +2750,24 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
 # (autoClaimsImageAnalyzer) and the vision-model fallback both return these fields,
 # so every consumer reads the same contract. Bump AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION
 # whenever the schema changes: the analyzer is replaced on its next use.
-AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "3"
+AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "4"
 
 _VEHICLE_ZONES = [
     "front", "front_left", "front_right", "left_side", "right_side",
     "rear", "rear_left", "rear_right",
+]
+
+# Damaged part codes, with the vehicle's own side: the photo analysis and the visual damage
+# analysis name them, and the repair cost reference (app/claims/repair_costs.py) prices them.
+VEHICLE_PARTS = [
+    "front_bumper", "rear_bumper", "grille", "hood", "trunk_lid", "roof", "windshield",
+    "rear_window", "rear_panel", "front_crossmember", "radiator", "airbag",
+    "headlight_left", "headlight_right", "tail_light_left", "tail_light_right",
+    "front_fender_left", "front_fender_right", "front_door_left", "front_door_right",
+    "rear_door_left", "rear_door_right", "rear_quarter_left", "rear_quarter_right",
+    "mirror_left", "mirror_right", "side_window_left", "side_window_right",
+    "rocker_panel_left", "rocker_panel_right", "wheel_front_left", "wheel_front_right",
+    "wheel_rear_left", "wheel_rear_right",
 ]
 
 AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
@@ -2823,6 +2836,15 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
                             "trunk lid, right rear quarter panel, front right door, left front fender, "
                             "headlight, mirror, wheel, windshield."
                         ),
+                    },
+                    "parts": {
+                        "type": "array",
+                        "description": (
+                            "The visibly damaged parts as codes, with the vehicle's own side "
+                            "(driver seated, facing forward): a pushed-in rear bumper and a broken "
+                            "right tail light are rear_bumper and tail_light_right."
+                        ),
+                        "items": {"type": "string", "enum": VEHICLE_PARTS},
                     },
                     "damageTypes": {
                         "type": "array",
@@ -3028,6 +3050,7 @@ Focus on:
 - Estimated repair complexity
 - Safety-related damage (airbags, structural)
 - CRITICAL: Use vehicle reference frame (driver seated in vehicle), never mirrored photo/viewer perspective. Keep left/right exact (example: damage visible on the right side of a rear-view photo is rear_right, not rear_left).
+- Do not price the damage: PrevaIQ prices the listed parts with its repair cost reference.
 
 Return STRICT JSON:
 
@@ -3039,8 +3062,8 @@ Return STRICT JSON:
       "damage_type": "dent | scratch | crack | shattered | crushed | missing_part",
       "severity": "minor | moderate | severe",
       "components": ["List of affected components"],
-      "repair_method": "PDR | Panel Repair | Panel Replace | etc.",
-      "estimated_cost_range": "$X - $Y"
+      "parts": ["Damaged part codes, vehicle side included, from: """ + " | ".join(VEHICLE_PARTS) + """"],
+      "repair_method": "PDR | Panel Repair | Panel Replace | etc."
     }
   ],
   "overall_severity": "Minor | Moderate | Heavy | Total Loss",
@@ -3072,15 +3095,15 @@ Return STRICT JSON:
   "line_item_analysis": [
     {
       "item": "Line item description",
-      "quoted_price": "$X",
-      "market_rate": "$Y",
+      "quoted_price": "number in the claim currency",
+      "market_rate": "number in the claim currency",
       "variance": "+X% | -X% | OK",
       "flag": "none | review | concern"
     }
   ],
   "labor_rate_analysis": {
-    "quoted_rate": "$X/hr",
-    "market_rate": "$Y/hr",
+    "quoted_rate": "number per hour, in the claim currency",
+    "market_rate": "number per hour, in the claim currency",
     "acceptable": true | false
   },
   "recommendations": ["List of recommendations"],
@@ -3230,28 +3253,28 @@ Return STRICT JSON:
 {
   "summary": "Settlement recommendation summary.",
   "claim_valuation": {
-    "repair_estimate": "$X",
-    "validated_amount": "$X (after adjustments)",
+    "repair_estimate": "number in the claim currency",
+    "validated_amount": "number in the claim currency (after adjustments)",
     "adjustments": [
-      {"type": "Labor rate adjustment | Betterment | etc.", "amount": "$X"}
+      {"type": "Labor rate adjustment | Betterment | etc.", "amount": "number in the claim currency"}
     ]
   },
   "policy_application": {
     "coverage_type": "Collision | Comprehensive | etc.",
-    "policy_limit": "$X",
-    "deductible": "$X",
-    "applicable_limit": "$X"
+    "policy_limit": "number in the claim currency",
+    "deductible": "number in the claim currency",
+    "applicable_limit": "number in the claim currency"
   },
   "liability_impact": {
     "insured_liability": "X%",
-    "reduction_amount": "$X (if comparative)"
+    "reduction_amount": "number in the claim currency (if comparative)"
   },
   "payout_recommendation": {
-    "gross_amount": "$X",
-    "less_deductible": "$X",
-    "less_liability_reduction": "$X",
-    "net_payout": "$X",
-    "payout_range": {"min": "$X", "max": "$Y"}
+    "gross_amount": "number in the claim currency",
+    "less_deductible": "number in the claim currency",
+    "less_liability_reduction": "number in the claim currency",
+    "net_payout": "number in the claim currency",
+    "payout_range": {"min": "number in the claim currency", "max": "number in the claim currency"}
   },
   "policy_rules_applied": ["List of policy rules that informed this recommendation"],
   "adjuster_notes": "Additional notes for the reviewing adjuster",

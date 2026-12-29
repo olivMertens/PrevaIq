@@ -12,6 +12,13 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from .brands import DEFAULT_BRAND
+from .claim_profile import (
+    CLAIM_PERSONAS,
+    claim_perils,
+    ensure_claim_profile,
+    fraud_mentioned,
+    repeat_loss_declared,
+)
 from .config import Settings
 from .content_understanding_client import (
     ContentUnderstandingError,
@@ -1975,6 +1982,11 @@ def _llm_extract_fields(
             '  "NomAssure": "string (nom complet du conducteur/assuré)",\n'
             '  "NumeroContrat": "string (numéro de contrat ou police auto)",\n'
             '  "Vehicule": "string (marque, modèle, immatriculation)",\n'
+            '  "VehicleMake": "string (marque du véhicule assuré, ex: BMW, null si non indiquée)",\n'
+            '  "VehicleModel": "string (modèle du véhicule assuré, ex: Série 3 320d)",\n'
+            '  "VehicleYear": "string (année de première mise en circulation, YYYY, null si non indiquée)",\n'
+            '  "EstimateTotal": "string (total TTC du devis de réparation du garage, null sans devis)",\n'
+            '  "Deductible": "string (montant de la franchise indiqué dans les documents, null sinon)",\n'
             '  "DateSinistre": "string (DD/MM/YYYY)",\n'
             '  "LieuSinistre": "string (lieu de l\'accident)",\n'
             '  "Ville": "string (commune du lieu de l\'accident, sans adresse)",\n'
@@ -2744,23 +2756,16 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 unique.append(lbl)
         return unique
 
-    cause = _fv("NatureSinistre", "CauseOfLoss").lower()
-    desc = _fv("DescriptionSinistre", "Description").lower()
-    combined = f"{cause} {desc}"
+    # Declared perils, coded by the claim profile (app/claim_profile.py): no keyword lists.
+    perils = claim_perils(app_md)
     is_property = persona in _PROPERTY_PERSONAS
-    damage = combined if is_property or persona == "automotive_claims" else ""
+    damage_claim = is_property or persona == "automotive_claims"
     # Swiss claims: no French conventions (IRSI) nor Cat-Nat regime, amounts in CHF.
     jurisdiction = application_jurisdiction(app_md)
     swiss = jurisdiction.country == "CH"
 
-    # 1. Guarantee labels (from nature/cause) ----------------------------------
-    import re
-
-    if is_property and re.search(
-        r"dégâts? des eaux|dde|fuite|infiltration|inondation"
-        r"|wasserschaden|leitungswasser|überschwemmung|hochwasser",
-        combined,
-    ):
+    # 1. Guarantee labels (from the declared perils) ------------------------------
+    if is_property and "water_damage" in perils:
         if not swiss:
             labels.append(
                 {
@@ -2782,9 +2787,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "emerald",
             }
         )
-    if re.search(
-        r"tempête|grêle|neige|\bvent\b|ouragan|tornade|hagel|sturm|unwetter|gewitter", damage
-    ):
+    if damage_claim and perils & {"storm", "hail", "snow_ice"}:
         labels.append(
             {
                 "key": "garantie_tempete",
@@ -2794,7 +2797,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "sky",
             }
         )
-    if re.search(r"\bvol\b|cambriolage|effraction|vandalisme|diebstahl|einbruch", damage):
+    if damage_claim and perils & {"theft", "vandalism"}:
         labels.append(
             {
                 "key": "garantie_vol",
@@ -2804,7 +2807,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "purple",
             }
         )
-        if re.search(r"récidive|antécédent", combined):
+        if repeat_loss_declared(app_md):
             labels.append(
                 {
                     "key": "recidive",
@@ -2814,7 +2817,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                     "color": "rose",
                 }
             )
-    if re.search(r"incendie|\bfeu\b|explosion|fumée|brand|feuer", damage):
+    if damage_claim and "fire" in perils:
         labels.append(
             {
                 "key": "garantie_incendie",
@@ -2824,7 +2827,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "orange",
             }
         )
-    if re.search(r"bris de glace|vitre|fenêtre|vitrage|glasbruch|verglasung|schaufenster", damage):
+    if damage_claim and "glass_breakage" in perils:
         labels.append(
             {
                 "key": "bris_glace",
@@ -2834,7 +2837,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "cyan",
             }
         )
-    if is_property and re.search(r"responsabilité civile|\brc\b|tiers|voisin", combined):
+    if is_property and "third_party_liability" in perils:
         labels.append(
             {
                 "key": "rc_habitation",
@@ -2844,14 +2847,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "color": "indigo",
             }
         )
-    if (
-        is_property
-        and not swiss
-        and re.search(
-            r"cat.?nat|catastrophe naturelle|séisme|mouvement de terrain|sécheresse|avalanche|submersion|crue",
-            combined,
-        )
-    ):
+    if is_property and not swiss and perils & {"natural_disaster", "flood"}:
         labels.append(
             {
                 "key": "regime_catnat",
@@ -2864,11 +2860,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
     if (
         is_property
         and swiss
-        and re.search(
-            r"elementar|hagel|sturm|unwetter|hochwasser|überschwemmung|lawine|erdrutsch"
-            r"|steinschlag|felssturz|schneedruck|grêle|tempête|inondation|crue|avalanche",
-            combined,
-        )
+        and perils & {"natural_disaster", "flood", "hail", "storm", "snow_ice"}
     ):
         labels.append(
             {
@@ -2880,7 +2872,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
                 "tooltip": "Régime suisse des dommages naturels (pas de Cat-Nat)",
             }
         )
-    if re.search(r"fraude|suspect", combined):
+    if fraud_mentioned(app_md):
         labels.append(
             {
                 "key": "fraude_suspectee",
@@ -3112,8 +3104,6 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
     Tasks replace hardcoded checklists with dynamic items derived
     from the actual analysis output.
     """
-    import re
-
     tasks: List[Dict[str, Any]] = []
     ef = app_md.extracted_fields or {}
     fa = app_md.fraud_analysis
@@ -3235,7 +3225,6 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
 
         return tasks
 
-    cause = _fv("NatureSinistre", "CauseOfLoss").lower()
     montant_str = _fv("MontantEstime", "TotalIncurred", "MontantTotal")
     montant_num = parse_amount(montant_str) or 0.0
     tiers = _fv("TiersImplique", "ThirdPartyInvolved").lower()
@@ -3254,13 +3243,10 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
             "life_health_claims": "CG Santé",
         }.get(persona, "du contrat")
 
-    def _cause_has(*words: str) -> bool:
-        return damage_claim and any(word in cause for word in words)
+    perils = claim_perils(app_md) if damage_claim else frozenset()
 
-    # Task 1: Verify coverage
-    if is_property and _cause_has(
-        "dde", "dégât", "fuite", "inondation", "wasserschaden", "leitungswasser"
-    ):
+    # Task 1: Verify coverage of the declared peril (claim profile)
+    if is_property and "water_damage" in perils:
         tasks.append(
             {
                 "key": "verify_dde_coverage",
@@ -3270,16 +3256,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
                 "due_offset_days": 0,
             }
         )
-    elif _cause_has(
-        "tempête",
-        "grêle",
-        "hagel",
-        "sturm",
-        "unwetter",
-        "hochwasser",
-        "überschwemmung",
-        "elementar",
-    ):
+    elif perils & {"storm", "hail", "snow_ice", "flood", "natural_disaster"}:
         tasks.append(
             {
                 "key": "verify_tempete_coverage",
@@ -3293,7 +3270,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
                 "due_offset_days": 0,
             }
         )
-    elif _cause_has("vol", "cambriolage", "diebstahl", "einbruch"):
+    elif perils & {"theft", "vandalism"}:
         tasks.append(
             {
                 "key": "verify_vol_coverage",
@@ -3303,7 +3280,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
                 "due_offset_days": 0,
             }
         )
-    elif _cause_has("incendie", "brand", "feuer"):
+    elif "fire" in perils:
         tasks.append(
             {
                 "key": "verify_incendie_coverage",
@@ -3438,7 +3415,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
             )
 
     # Task 7: Cat-Nat verification (French regime only)
-    if is_property and not swiss and re.search(r"cat.?nat|catastrophe|séisme|inondation", cause):
+    if is_property and not swiss and perils & {"natural_disaster", "flood"}:
         wi = {}
         if fa and isinstance(fa, dict):
             wi = fa.get("web_intelligence") or fa.get("overall_assessment", {}).get(
@@ -3772,16 +3749,29 @@ def run_underwriting_prompts(
             )
             context = batch_summaries_context if deep_dive else document_context
             jobs.append(_PromptJob(section, subsection, prompt, context))
-    results = _run_analysis_prompts(
-        settings,
-        [section for section, _ in sections_to_process],
-        jobs,
-        budget=budget,
-        max_parallel=max_parallel_prompts,
-        additional_context=policy_context,
-        underwriting_policies=underwriting_policies,
-        language=language,
-    )
+    # The claim profile (declared perils, read by the nano model) runs beside the prompts:
+    # the labels and tasks built after the analysis read it.
+    profile_pool = None
+    if persona in CLAIM_PERSONAS:
+        profile_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="claim-profile")
+        profile_future = profile_pool.submit(
+            contextvars.copy_context().run, ensure_claim_profile, app_md, settings
+        )
+    try:
+        results = _run_analysis_prompts(
+            settings,
+            [section for section, _ in sections_to_process],
+            jobs,
+            budget=budget,
+            max_parallel=max_parallel_prompts,
+            additional_context=policy_context,
+            underwriting_policies=underwriting_policies,
+            language=language,
+        )
+    finally:
+        if profile_pool is not None:
+            profile_future.result()
+            profile_pool.shutdown(wait=True)
 
     # Merge results with existing outputs if doing partial re-analysis
     if sections_to_run and app_md.llm_outputs:
