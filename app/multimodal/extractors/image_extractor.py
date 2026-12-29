@@ -198,9 +198,13 @@ class ImageExtractor:
             if isinstance(components, str):
                 components = [c.strip() for c in components.split(",")]
             
+            damage_types = item.get("damageTypes")
             areas.append(DamageArea(
                 location=item.get("location", "Unknown"),
-                damage_type=item.get("damageType") or item.get("damage_type", "Unknown"),
+                damage_type=(
+                    damage_types[0] if isinstance(damage_types, list) and damage_types
+                    else item.get("damageType") or item.get("damage_type", "Unknown")
+                ),
                 severity=item.get("severity", "Unknown"),
                 components=components if isinstance(components, list) else [],
                 description=item.get("description"),

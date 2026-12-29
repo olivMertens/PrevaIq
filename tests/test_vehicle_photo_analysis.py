@@ -1,0 +1,161 @@
+"""Structured vehicle photo analysis: Content Understanding analyzer and vision fallback."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from app import content_understanding_client as cu_client
+from app import vehicle_photo_analysis as photos
+from app.config import ContentUnderstandingSettings
+
+
+def _string(value: str) -> dict:
+    return {"type": "string", "valueString": value}
+
+
+def _cu_payload() -> dict:
+    area = {
+        "location": _string("Rear-Right"),
+        "damageTypes": {"type": "array", "valueArray": [_string("dent"), _string("rust")]},
+        "severity": _string("moderate"),
+        "impactHeight": _string("low"),
+        "forceDirection": _string("sideways"),
+        "components": {"type": "array", "valueArray": [_string("rear bumper")]},
+        "paintTransfer": _string("grey"),
+        "description": _string("Rear bumper pushed in."),
+    }
+    fields = {
+        "Viewpoint": _string("rear_right"),
+        "DamageDetected": {"type": "boolean", "valueBoolean": True},
+        "DamageAreas": {
+            "type": "array",
+            "valueArray": [{"type": "object", "valueObject": area}],
+        },
+        "Unexpected": _string("ignored"),
+    }
+    return {"result": {"contents": [{"kind": "document", "fields": fields}]}}
+
+
+def test_content_understanding_result_is_unwrapped_and_coerced_to_the_schema() -> None:
+    analysis = photos.from_content_understanding(_cu_payload(), "autoClaimsImageAnalyzer")
+
+    fields = analysis["fields"]
+    assert analysis["source"] == "content-understanding"
+    assert fields["Viewpoint"] == "rear_right"
+    assert fields["DamageDetected"] is True
+    assert "Unexpected" not in fields
+    [area] = fields["DamageAreas"]
+    # Codes are normalized, unknown codes dropped or mapped to "unknown".
+    assert area["location"] == "rear_right"
+    assert area["damageTypes"] == ["dent"]
+    assert area["forceDirection"] == "unknown"
+    assert area["components"] == ["rear bumper"]
+    assert photos.from_content_understanding({"result": {"contents": [{}]}}, "a") is None
+
+
+@pytest.mark.parametrize(
+    ("language", "heading", "dent"),
+    [
+        ("fr", "# Analyse photo : clio.jpg", "enfoncement (`dent`)"),
+        ("de-CH", "# Fotoanalyse: clio.jpg", "Delle (`dent`)"),
+    ],
+)
+def test_photo_page_is_written_in_one_language(language, heading, dent) -> None:
+    analysis = photos.from_content_understanding(_cu_payload(), "autoClaimsImageAnalyzer")
+    analysis["language"] = language
+
+    markdown = photos.render_markdown(analysis, "clio.jpg")
+
+    assert markdown.startswith(heading)
+    assert dent in markdown
+
+
+def test_summary_lists_every_damage_type_with_the_physics() -> None:
+    analysis = photos.from_content_understanding(_cu_payload(), "autoClaimsImageAnalyzer")
+    analysis["fields"]["DamageAreas"][0]["damageTypes"] = ["dent", "scratch"]
+
+    summary = photos.damage_summary_text(analysis)
+
+    assert summary.startswith("vue = rear_right")
+    assert "zone rear_right (dent; scratch; moderate; hauteur low" in summary
+    assert "transfert : grey" in summary
+
+
+def test_vision_answer_that_is_not_json_is_kept_as_text() -> None:
+    settings = SimpleNamespace(openai=SimpleNamespace(model_name="m"), brand_name="PrevaIQ")
+    with patch.object(photos, "chat_completion", return_value={"content": "Bumper dented"}):
+        markdown, analysis = photos.describe_with_vision_model(settings, b"jpeg", "a.jpg", "fr")
+
+    assert analysis is None
+    assert markdown == "# Analyse photo : a.jpg\n\nBumper dented"
+
+
+def test_vision_damage_types_given_as_text_are_split_and_ordered() -> None:
+    """Measured: the vision model sometimes returns the types as one string, which was lost."""
+    answer = (
+        '{"DamageAreas": [{"location": "rear right", "damageTypes": "scratch, dent, scratch"}]}'
+    )
+    settings = SimpleNamespace(openai=SimpleNamespace(model_name="m"), brand_name="PrevaIQ")
+    with patch.object(photos, "chat_completion", return_value={"content": answer}):
+        markdown, analysis = photos.describe_with_vision_model(settings, b"jpeg", "a.jpg", "fr")
+
+    [area] = analysis["fields"]["DamageAreas"]
+    assert area["location"] == "rear_right"
+    assert area["damageTypes"] == ["dent", "scratch"]
+    assert markdown.startswith("# Analyse photo : a.jpg")
+
+
+@pytest.fixture
+def cu_settings():
+    cu_client._IMAGE_ANALYZER_STATE.clear()
+    yield ContentUnderstandingSettings(
+        endpoint="https://cu.example", api_key=None, analyzer_id="prebuilt-layout"
+    )
+    cu_client._IMAGE_ANALYZER_STATE.clear()
+
+
+def _ensure(settings) -> bool:
+    return cu_client.ensure_image_analyzer(settings, "photos", {"fields": {}}, "3", "Photos")
+
+
+def test_analyzer_with_the_current_schema_version_is_not_replaced(cu_settings) -> None:
+    current = {"status": "ready", "tags": {"schemaVersion": "3"}}
+    with (
+        patch.object(cu_client, "get_analyzer", return_value=current),
+        patch.object(cu_client, "_put_image_analyzer") as put,
+    ):
+        assert _ensure(cu_settings) and _ensure(cu_settings)
+    put.assert_not_called()
+
+
+def test_outdated_analyzer_is_replaced_and_polled(cu_settings) -> None:
+    outdated = {"status": "ready", "tags": {"schemaVersion": "2"}}
+    accepted = SimpleNamespace(
+        ok=True, status_code=201, headers={"operation-location": "https://cu.example/op"}
+    )
+    with (
+        patch.object(cu_client, "get_analyzer", return_value=outdated),
+        patch.object(cu_client, "_get_auth_token_and_headers", return_value=("t", {})),
+        patch.object(cu_client.requests, "put", return_value=accepted) as put,
+        patch.object(cu_client, "_poll_operation") as poll,
+    ):
+        assert _ensure(cu_settings)
+
+    assert put.call_args.kwargs["params"]["allowReplace"] == "true"
+    body = put.call_args.kwargs["json"]
+    assert body["baseAnalyzerId"] == "prebuilt-image"
+    assert body["tags"] == {"schemaVersion": "3"}
+    poll.assert_called_once()
+
+
+def test_failed_provisioning_falls_back_without_retrying_each_photo(cu_settings) -> None:
+    with (
+        patch.object(cu_client, "get_analyzer", return_value=None),
+        patch.object(cu_client, "_put_image_analyzer", side_effect=RuntimeError("403")) as put,
+    ):
+        assert not _ensure(cu_settings)
+        assert not _ensure(cu_settings)
+    put.assert_called_once()

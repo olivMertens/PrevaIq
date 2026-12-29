@@ -990,22 +990,22 @@ def get_image_descriptions(application_id: str) -> str:
     if not app_md:
         return f"Application {application_id} introuvable."
 
-    # Extract image descriptions from markdown_pages
+    # Image pages hold the vision description (structured for vehicle photos).
     image_descriptions = []
-    if app_md.markdown_pages:
-        for page in app_md.markdown_pages:
-            if page.get("file", "").lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp")):
-                markdown = page.get("markdown", "")
-                # Extract content after "# Image Analysis:" or "# Analyse photo:"
-                if "# Image Analysis:" in markdown or "# Analyse photo:" in markdown:
-                    description = markdown.split("#", 1)[-1].strip()
-                    image_descriptions.append(
-                        {
-                            "file": page.get("file"),
-                            "page_number": page.get("page_number"),
-                            "description": description[:500],  # Truncate to 500 chars
-                        }
-                    )
+    for page in app_md.markdown_pages or []:
+        if not str(page.get("file", "")).lower().endswith(
+            (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
+        ):
+            continue
+        description = str(page.get("markdown") or "").strip()
+        if description:
+            image_descriptions.append(
+                {
+                    "file": page.get("file"),
+                    "page_number": page.get("page_number"),
+                    "description": description[:2500],
+                }
+            )
 
     if not image_descriptions:
         return "Aucune description d'image trouvée pour cette application."
@@ -1407,10 +1407,24 @@ def get_damage_areas_multimodal(application_id: str) -> str:
                         }
                     )
 
+    photo_readings = [
+        (page.get("file"), page["image_analysis"])
+        for page in app_md.markdown_pages or []
+        if isinstance(page, dict) and isinstance(page.get("image_analysis"), dict)
+    ]
+
     if not damage_areas and not app_md.markdown_pages:
         return "Aucune donnée multimodal de dommage trouvée."
 
     parts = ["## Données multimodales — Dommages\n"]
+
+    if photo_readings:
+        from ..vehicle_photo_analysis import damage_summary_text
+
+        parts.append("### Zones relevées sur les photos (repère du véhicule, conducteur assis)")
+        for filename, reading in photo_readings[:10]:
+            parts.append(f"- {filename} : {damage_summary_text(reading)}")
+        parts.append("")
 
     # Damage areas summary
     if damage_areas:
@@ -2042,7 +2056,7 @@ async def _fraud_orchestrator(
         if isinstance(prompt_group, dict) and isinstance(prompt_group.get("system_prompt"), str):
             prompt_group["system_prompt"] += "\n\n" + language_instruction(language)
 
-    decl_text = declaration_text or app_md.document_markdown or ""
+    decl_text = declaration_text or _declaration_source_text(app_md)
     if not decl_text:
         decl_text = "Déclaration non disponible."
 
@@ -2191,7 +2205,7 @@ async def _fraud_orchestrator(
                 settings,
                 fraud_settings,
                 prompts,
-                image_analyses=reasoning_images,
+                image_analyses=_with_extraction_damage(reasoning_images, app_md),
                 declaration_text=decl_text,
                 claim_type=app_md.persona or "sinistre",
                 reasoning_effort=reasoning_effort,
@@ -2263,7 +2277,7 @@ def _fraud_orchestrator_sync(
         if isinstance(prompt_group, dict) and isinstance(prompt_group.get("system_prompt"), str):
             prompt_group["system_prompt"] += "\n\n" + language_instruction(language)
 
-    decl_text = declaration_text or app_md.document_markdown or ""
+    decl_text = declaration_text or _declaration_source_text(app_md)
     if not decl_text:
         decl_text = "Déclaration non disponible."
 
@@ -2422,7 +2436,7 @@ def _fraud_orchestrator_sync(
                 settings,
                 fraud_settings,
                 prompts,
-                image_analyses=reasoning_images,
+                image_analyses=_with_extraction_damage(reasoning_images, app_md),
                 declaration_text=decl_text,
                 claim_type=app_md.persona or "sinistre",
                 reasoning_effort=reasoning_effort,
@@ -2743,6 +2757,82 @@ def _images_for_reasoning(image_analyses: list, fraud_settings) -> list:
     ]
 
 
+_VISIBLE_DAMAGE_LABELS = (
+    ("subject", "objet"),
+    ("viewpoint", "vue"),
+    ("zones", "zones"),
+    ("parts", "pièces"),
+    ("damage_types", "types"),
+    ("impact_height", "hauteur"),
+    ("force_direction", "sens de la déformation"),
+    ("transfer_marks", "traces de transfert"),
+    ("debris", "débris"),
+    ("severity", "gravité"),
+    ("summary", "résumé"),
+)
+
+
+def _visible_damage_text(visible_damage: Any) -> str:
+    """Phase 1 damage description in the text the text-only phase 2 model reasons on."""
+    if not isinstance(visible_damage, dict):
+        return "non décrits par l'analyse vision"
+    parts = []
+    for key, label in _VISIBLE_DAMAGE_LABELS:
+        value = visible_damage.get(key)
+        if isinstance(value, list):
+            value = ", ".join(str(item) for item in value if item not in (None, ""))
+        if value not in (None, ""):
+            parts.append(f"{label} = {value}")
+    return "; ".join(parts) or "non décrits par l'analyse vision"
+
+
+def _with_extraction_damage(image_analyses: list, app_md) -> list:
+    """Attach to each photo the structured reading made at extraction (same file), if any."""
+    readings = {
+        page.get("file"): page["image_analysis"]
+        for page in getattr(app_md, "markdown_pages", None) or []
+        if isinstance(page, dict) and isinstance(page.get("image_analysis"), dict)
+    }
+    return [
+        {**image, "extraction_damage": readings[image.get("filename")]}
+        if isinstance(image, dict) and image.get("filename") in readings
+        else image
+        for image in image_analyses
+    ]
+
+
+_MEDIA_EXTENSIONS = (
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".mp4",
+    ".mov",
+    ".avi",
+    ".webm",
+)
+
+
+def _declaration_source_text(app_md) -> str:
+    """Claim text written by people (forms, e-mails, accident report), without photo descriptions.
+
+    The photo descriptions come from the same images that phase 2 checks: using them as the
+    declaration would make the check circular. Dossiers stored without pages keep the markdown.
+    """
+    pages = getattr(app_md, "markdown_pages", None) or []
+    if not pages:
+        return getattr(app_md, "document_markdown", None) or ""
+    return "\n\n".join(
+        page["markdown"]
+        for page in pages
+        if isinstance(page, dict)
+        and page.get("markdown")
+        and not str(page.get("file", "")).lower().endswith(_MEDIA_EXTENSIONS)
+    )
+
+
 def _analyze_single_image(
     settings,
     fraud_settings,
@@ -2855,7 +2945,21 @@ def _cross_check_declaration(
             )
             image_descriptions.append(
                 f"- {fname} : authenticité {score}, {quality}. Indicateurs : {indicator_summary}"
+                f"\n  Dommages visibles : {_visible_damage_text(img.get('visible_damage'))}"
             )
+            reading = img.get("extraction_damage")
+            if isinstance(reading, dict):
+                from ..vehicle_photo_analysis import damage_summary_text
+
+                source = (
+                    "Azure Content Understanding"
+                    if reading.get("source") == "content-understanding"
+                    else "modèle de vision"
+                )
+                image_descriptions.append(
+                    f"  Relevé structuré de l'extraction ({source}) : "
+                    f"{damage_summary_text(reading)}"
+                )
     image_desc_text = (
         "\n".join(image_descriptions)
         if image_descriptions

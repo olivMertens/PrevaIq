@@ -122,6 +122,44 @@ def test_photos_skip_unusable_analyzers_and_use_gpt_vision(tmp_path, persona, cu
     assert backends == ["gpt-vision-fallback"] * 2
 
 
+_VEHICLE_READING = {
+    "source": "content-understanding",
+    "language": "en",
+    "fields": {"Viewpoint": "rear_right", "DamageAreas": [{"location": "rear_right"}]},
+}
+
+
+@pytest.mark.parametrize("analyzer_ready", [True, False])
+def test_vehicle_photo_reading_stays_on_its_page(tmp_path, analyzer_ready):
+    payload = {"result": {"contents": [{"fields": {"Viewpoint": {"valueString": "rear_right"}}}]}}
+    with (
+        patch("app.processing.load_file_content", return_value=b"jpeg"),
+        patch("app.processing.vehicle_photo_analysis.ensure_analyzer", return_value=analyzer_ready),
+        patch("app.processing.analyze_image", return_value=payload),
+        patch(
+            "app.processing.vehicle_photo_analysis.from_content_understanding",
+            return_value=_VEHICLE_READING,
+        ),
+        patch(
+            "app.processing.vehicle_photo_analysis.describe_with_vision_model",
+            return_value=("# Photo analysis: photo", _VEHICLE_READING),
+        ),
+        patch("app.processing._llm_extract_fields", return_value={}) as key_facts,
+        patch("app.processing.save_application_metadata"),
+    ):
+        result = run_content_understanding_for_files(
+            _settings(tmp_path), _photo_case("automotive_claims")
+        )
+
+    assert [page["image_analysis"] for page in result.markdown_pages] == [_VEHICLE_READING] * 2
+    # The photo fields stay out of the Key Facts, which are still extracted.
+    assert not any(":" in name for name in result.extracted_fields)
+    key_facts.assert_called_once()
+    backends = [item["extraction_backend"] for item in result.extraction_provenance["files"]]
+    expected = "content-understanding" if analyzer_ready else "gpt-vision-fallback"
+    assert backends == [expected] * 2
+
+
 # These would need to be imported from actual modules after implementing
 # For now, create test stubs that verify the pipeline logic
 

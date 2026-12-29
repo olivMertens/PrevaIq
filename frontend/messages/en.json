@@ -2996,6 +2996,15 @@
     },
     "close": "Close",
     "field": "Field",
+    "discrepancyField": {
+      "damage_type": "Damage type",
+      "location": "Location",
+      "severity": "Severity",
+      "timeline": "Timeline",
+      "affected_items": "Affected items",
+      "cause": "Cause",
+      "impact_physics": "Impact physics"
+    },
     "analysisFailed": "Fraud analysis failed",
     "provenance": {
       "reportLine": "Provenance (C2PA)",

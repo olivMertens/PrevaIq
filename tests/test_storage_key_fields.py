@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 
 from app.claims.api import _extract_damage_areas_from_metadata
 from app.storage import (
@@ -208,6 +209,39 @@ def test_visual_damage_cost_ranges_and_explicit_confidence() -> None:
     assert [area["estimated_cost"] for area in areas] == [1500, 1250.5, 0]
     assert [area["confidence"] for area in areas] == [None, 0, 0.875]
     assert areas[2]["description"] == "dent"
+
+
+def test_photo_readings_link_zones_to_their_photo_and_add_missing_ones() -> None:
+    reading = {
+        "fields": {
+            "DamageAreas": [
+                {"location": "rear_right", "damageTypes": ["dent"], "severity": "moderate"},
+                {"location": "windshield", "damageTypes": ["shattered"], "severity": "minor"},
+                {"location": "unknown", "damageTypes": ["scratch"], "severity": "minor"},
+            ]
+        }
+    }
+    app_md = ApplicationMetadata(
+        id="claim-4",
+        created_at="2026-01-01T00:00:00Z",
+        external_reference=None,
+        status="completed",
+        files=[],
+        llm_outputs={"damage_areas": [{"location": "Rear-Right", "severity": "severe"}]},
+        markdown_pages=[
+            {"file": "constat.pdf", "markdown": "Constat"},
+            {"file": "clio.jpg", "markdown": "# Photo analysis", "image_analysis": reading},
+        ],
+    )
+
+    areas = _extract_damage_areas_from_metadata(app_md, "claim-4")
+
+    photo_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, "claim-4/clio.jpg"))
+    assert [area["location"] for area in areas] == ["Rear-Right", "windshield"]
+    # The analysis keeps its own severity and gains the photo the zone was read on.
+    assert areas[0]["severity"] == "severe"
+    assert [area["source_media_id"] for area in areas] == [photo_id, photo_id]
+    assert areas[1]["description"] == "shattered"
 
 
 def test_extract_damage_areas_falls_back_to_evidence_filename() -> None:

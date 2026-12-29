@@ -177,8 +177,10 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
         component_text = ", ".join(str(c) for c in components if c)
     else:
         component_text = str(components or "").strip()
+    damage_types = raw_dict.get("damageTypes")
     damage_type = (
         raw_dict.get("damage_type") or raw_dict.get("damageType")
+        or (", ".join(str(t) for t in damage_types if t) if isinstance(damage_types, list) else None)
         or raw_dict.get("type") or raw_dict.get("nature")
     )
     repair = raw_dict.get("repair_method") or raw_dict.get("recommended_repair") or raw_dict.get("reparation")
@@ -225,6 +227,32 @@ def _collect_damage_candidates(node: Any) -> list[Any]:
     return candidates
 
 
+def _location_key(location: Any) -> str:
+    return str(location).strip().lower().replace("-", "_").replace(" ", "_")
+
+
+def _photo_damage_areas(app_metadata, claim_id: str) -> list[dict]:
+    """Damage zones read on each photo at extraction, linked to the photo they come from."""
+    areas: list[dict] = []
+    for page in app_metadata.markdown_pages or []:
+        reading = page.get("image_analysis") if isinstance(page, dict) else None
+        if not isinstance(reading, dict):
+            continue
+        filename = str(page.get("file") or "")
+        # Same identifier as the claim's media list (_get_media_from_files).
+        media_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}/{filename}"))
+        for index, raw in enumerate((reading.get("fields") or {}).get("DamageAreas") or []):
+            area = _normalize_damage_area(raw, claim_id, index)
+            if not area:
+                continue
+            area["area_id"] = str(
+                uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}-photo-{filename}-{index}")
+            )
+            area["source_media_id"] = media_id
+            areas.append(area)
+    return areas
+
+
 def _extract_damage_areas_from_metadata(app_metadata, claim_id: str) -> list[dict]:
     damage_areas: list[dict] = []
     seen: set[str] = set()
@@ -257,6 +285,23 @@ def _extract_damage_areas_from_metadata(app_metadata, claim_id: str) -> list[dic
                 except json.JSONDecodeError:
                     pass
         add_candidates(value if isinstance(value, list) else [value])
+
+    # Zones read on the photos: they link the analysis zones to their photo, and add the
+    # zones the analysis left out.
+    photo_areas = _photo_damage_areas(app_metadata, claim_id)
+    photo_by_location: dict[str, dict] = {}
+    for area in photo_areas:
+        photo_by_location.setdefault(_location_key(area["location"]), area)
+    for area in damage_areas:
+        photo = photo_by_location.get(_location_key(area["location"]))
+        if photo and not area.get("source_media_id"):
+            area["source_media_id"] = photo["source_media_id"]
+    covered = {_location_key(area["location"]) for area in damage_areas}
+    for area in photo_areas:
+        location = _location_key(area["location"])
+        if location not in covered and location != "unknown":
+            covered.add(location)
+            damage_areas.append(area)
 
     if not damage_areas:
         for file_index, stored_file in enumerate(app_metadata.files or []):

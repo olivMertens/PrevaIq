@@ -17,7 +17,8 @@ PrevaIQ supports insurance workbenches, agents, and demo scenarios for claims, u
 
 - **Multimodal input**: documents, damage photos, and videos with vision analysis.
 - **Damage assessment**: scroll through the Auto overview to the vehicle diagram. Left and right refer to the seated driver's perspective. Open a marker or damage card to see the proposed repair and, when explicitly linked, its source photo. The overview excludes filename-only hints and shows confidence only when provided. A cost range contributes its lower bound, not a binding estimate.
-- **Statement comparison**: the initial analysis checks the extracted account against the damage descriptions. The separate fraud analysis can cross-check image findings against the supplied declaration or extracted dossier text. A photo alone cannot corroborate a missing statement.
+- **Statement comparison**: the initial analysis checks the extracted account against the damage descriptions. The separate fraud analysis can cross-check image findings against the supplied declaration or the dossier's written documents (forms, e-mails, accident report); the photo descriptions themselves are never used as the declaration. A photo alone cannot corroborate a missing statement.
+- **Impact physics**: the vision step describes each photo's visible damage (zones from the driver's seat, parts, impact height, direction of deformation, paint transfer and its colour, debris). The text-only cross-check reasons on that description and reports an `impact_physics` discrepancy when it contradicts the declared cause or the other vehicle's impact zone. A fact the description does not report is unverifiable, not inconsistent.
 - **Key facts provenance**: when the document analyzer extracts no field (for example a photo-only case), the LLM reads the case text and its fields are marked **AI-inferred** instead of a 0% score. Facts the case does not state (amicable report, third party) stay empty.
 - **Weather and web checks**: Aurora and Web IQ appear for an auto claim only when the declaration names a weather event (hail, storm, flood, black ice…); Web IQ also covers fire and theft. An ordinary collision shows only the claim location.
 - **Auto fraud checks**: photo authenticity, vehicle valuation checks, and staging detection.
@@ -109,6 +110,17 @@ not analyzer-verified confidence.
 - **Bounded fallback**: permanent CU request errors are not retried as transient
   failures; rejected image analyzers are remembered for that run. Optional targeted
   Mistral re-extraction keeps the better result within the stage budget.
+- **Vehicle damage photos** (`app/vehicle_photo_analysis.py`): the Content Understanding
+  analyzer `autoClaimsImageAnalyzer` and the vision-model fallback return the same schema
+  (`AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA` in `app/personas.py`). Zones, damage types,
+  impact height and force direction are codes from closed lists, in the vehicle's own
+  reference frame (driver seated). Each photo page keeps its reading as `image_analysis`;
+  the reading feeds the damage diagram (zones linked to their photo), the chat tools and
+  the fraud declaration cross-check as a second, independent reading. Photo fields stay
+  out of the case Key Facts. Images carry no confidence score.
+- **Measured on the three demo photos**: Content Understanding found the damaged zone,
+  impact height and force direction more reliably than a direct vision call. The vision
+  fallback reasons at medium effort because low effort sometimes mirrored left and right.
 
 ## Souscr'IA connector
 

@@ -2996,6 +2996,15 @@
     },
     "close": "Schließen",
     "field": "Feld",
+    "discrepancyField": {
+      "damage_type": "Schadensart",
+      "location": "Schadensort",
+      "severity": "Schwere",
+      "timeline": "Zeitlicher Ablauf",
+      "affected_items": "Betroffene Gegenstände",
+      "cause": "Ursache",
+      "impact_physics": "Physik des Aufpralls"
+    },
     "analysisFailed": "Betrugsanalyse fehlgeschlagen",
     "provenance": {
       "reportLine": "Herkunft (C2PA)",

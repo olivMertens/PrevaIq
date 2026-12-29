@@ -1122,6 +1122,80 @@ def ensure_custom_analyzer_exists(
         ) from e
 
 
+# Image analyzers verified or provisioned by this process: id -> (ready, checked_at).
+_IMAGE_ANALYZER_STATE: Dict[str, tuple[bool, float]] = {}
+_IMAGE_ANALYZER_RETRY_SECONDS = 600
+
+
+def ensure_image_analyzer(
+    settings: ContentUnderstandingSettings,
+    analyzer_id: str,
+    field_schema: Dict[str, Any],
+    schema_version: str,
+    description: str,
+) -> bool:
+    """Create or replace a custom image analyzer whose schema version differs.
+
+    The version is stored in the analyzer tags. A process checks each analyzer once and,
+    after a failure, waits ``_IMAGE_ANALYZER_RETRY_SECONDS`` before trying again; callers
+    fall back to another extraction path meanwhile. Returns whether the analyzer is ready.
+    """
+    state = _IMAGE_ANALYZER_STATE.get(analyzer_id)
+    if state and (state[0] or time.monotonic() - state[1] < _IMAGE_ANALYZER_RETRY_SECONDS):
+        return state[0]
+    ready = False
+    try:
+        existing = get_analyzer(settings, analyzer_id)
+        current = ((existing or {}).get("tags") or {}).get("schemaVersion")
+        if existing and current == schema_version and existing.get("status") == "ready":
+            ready = True
+        else:
+            logger.info(
+                "Provisioning image analyzer %s (schema %s -> %s)",
+                analyzer_id,
+                current or "missing",
+                schema_version,
+            )
+            _put_image_analyzer(settings, analyzer_id, field_schema, schema_version, description)
+            ready = True
+    except Exception as exc:  # noqa: BLE001 - the caller falls back to the vision model
+        logger.warning("Image analyzer %s is not usable: %s", analyzer_id, str(exc)[:600])
+    _IMAGE_ANALYZER_STATE[analyzer_id] = (ready, time.monotonic())
+    return ready
+
+
+def _put_image_analyzer(
+    settings: ContentUnderstandingSettings,
+    analyzer_id: str,
+    field_schema: Dict[str, Any],
+    schema_version: str,
+    description: str,
+) -> None:
+    body: Dict[str, Any] = {
+        "description": description,
+        "baseAnalyzerId": "prebuilt-image",
+        "tags": {"schemaVersion": schema_version},
+        # Confidence and grounding are not available for images.
+        "config": {"returnDetails": False},
+        "fieldSchema": field_schema,
+    }
+    if settings.completion_deployment:
+        body["models"] = {"completion": settings.completion_deployment}
+    _, headers = _get_auth_token_and_headers(settings)
+    headers["Content-Type"] = "application/json"
+    resp = requests.put(
+        f"{settings.endpoint.rstrip('/')}/contentunderstanding/analyzers/{analyzer_id}",
+        params={"api-version": settings.api_version, "allowReplace": "true"},
+        headers=headers,
+        json=body,
+        timeout=60,
+    )
+    _raise_for_status_with_detail(resp, context=f"PUT image analyzer {analyzer_id}")
+    if resp.headers.get("operation-location"):
+        _poll_operation(resp, headers, timeout_seconds=180)
+    logger.info("Image analyzer %s ready (schema %s)", analyzer_id, schema_version)
+
+
 def _is_rate_limit_error(exc: Exception) -> bool:
     """Check if an exception is caused by a rate limit (429/TPM quota)."""
     err_str = str(exc).lower()
