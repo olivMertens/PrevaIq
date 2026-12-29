@@ -43,7 +43,7 @@ PrevaIQ supports insurance workbenches, agents, and demo scenarios for claims, u
 - **Unified view**: cross-persona customer profile with realistic demo profiles.
 - **Risk correlations**: cross-product pattern detection.
 
-## Agent Framework (Microsoft Agent Framework 1.24)
+## Agent Framework
 
 - **In-process agents** run in the API container on Azure OpenAI through the **Responses** API (`OpenAIChatClient`) with `reasoning effort=low`. Set `AGENTS_OPENAI_API=chat_completions` to roll back to Chat Completions.
 - **ChatAgent** provides conversational assistance with tools such as `search_policies`, `get_application_summary`, `get_glossary`, `query_fabric_data`, and `analyze_image_fraud`. UI badges reflect the tools actually called.
@@ -51,7 +51,7 @@ PrevaIQ supports insurance workbenches, agents, and demo scenarios for claims, u
 - **AnalysisAgent** performs prompt-based analysis with dynamic section selection.
 - **Multi-agent workflows** in `app/agents/workflows.py`: Express `[Extract ∥ Policy] -> Decision`, Complete `[Extract ∥ Analysis ∥ Fraud ∥ Policy] -> Risk`, and Fraud `[FraudDetector ∥ WebIntelligence] -> CrossChecker`. The case context is read once without an LLM; each agent has a timeout and branch-level degradation.
 - **HITL learning loop** stores reviewer corrections as few-shot examples in pgvector and injects relevant examples dynamically.
-- **Dependencies**: `agent-framework-core>=1.24` and `agent-framework-openai>=1.18`. Do not depend on the `agent-framework` metapackage.
+- **Dependencies**: `agent-framework-core>=1.29.0,<2.0` and `agent-framework-openai>=1.19.1,<2.0`. Do not depend on the `agent-framework` metapackage.
 
 ## Fraud detection
 

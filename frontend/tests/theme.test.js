@@ -96,12 +96,12 @@ test('every account appearance label exists in all locales and deployment copies
     const labels = require(`../messages/${locale}.json`).appearance;
     for (const key of ['title', 'light', 'dark']) assert.equal(typeof labels[key], 'string', `${locale}.${key}`);
   }
-  const read = relative => fs.readFileSync(path.resolve(__dirname, '..', relative), 'utf8');
+  const read = (...parts) => fs.readFileSync(path.resolve(__dirname, '..', ...parts), 'utf8');
   assert.match(read('Dockerfile'), /COPY .*theme\.cjs/);
-  assert.match(read('..\\infra\\deploy.ps1'), /Copy-Item "\$FrontendDir\\theme\.cjs"/);
-  const layout = read('src\\app\\layout.tsx');
+  assert.match(read('..', 'infra', 'deploy.ps1'), /Copy-Item "\$FrontendDir\\theme\.cjs"/);
+  const layout = read('src', 'app', 'layout.tsx');
   assert.match(layout, /cookies\(\)/);
   assert.match(layout, /data-app-theme=\{theme\}/);
   assert.match(layout, /<ThemeProvider initialTheme=\{theme\}>/);
-  assert.match(read('src\\components\\UserMenu.tsx'), /<ThemeToggle menu/);
+  assert.match(read('src', 'components', 'UserMenu.tsx'), /<ThemeToggle menu/);
 });

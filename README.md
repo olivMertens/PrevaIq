@@ -7,7 +7,7 @@
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-black.svg)](frontend/README.md)
 [![Content Understanding GA](https://img.shields.io/badge/Content%20Understanding-2025--11--01%20GA-0078D4.svg)](docs/features.md#content-understanding--markitdown-ingestion)
-[![Agent Framework](https://img.shields.io/badge/Microsoft-Agent%20Framework%201.24-6366f1.svg)](docs/features.md#agent-framework-microsoft-agent-framework-124)
+[![Agent Framework](https://img.shields.io/badge/Microsoft-Agent%20Framework%201.29-6366f1.svg)](docs/features.md#agent-framework)
 [![i18n](https://img.shields.io/badge/i18n-EN%20%C2%B7%20FR%20%C2%B7%20DE%20%C2%B7%20DE--CH-blue.svg)](docs/features.md#internationalisation)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -36,10 +36,27 @@ The video is kept for documentation only and is excluded from deployment images.
 
 ## Screenshots
 
-The captures use the local source frontend with existing fictitious DEMO data,
-the English locale and light mode. Some views are cropped to omit account metadata.
-They show saved case results, without re-running analysis or forecasts; policy
-quotations keep their source language.
+### Auto claims: from a photo to a review
+
+![Auto Claims overview showing the damaged door, repair estimates and a missing document flagged for review](docs/images/auto.png)
+
+This local UI example uses the [parking-impact photo](assets/demo-prevaiq/automotive-claims/parking-impact/)
+and a simulated assessment, not a live model result. The missing repair estimate
+is a prompt to check the file, **not a finding of fraud**. The handler can request
+evidence, run a separate fraud analysis or record a decision. Weather stays in
+**Weather & map** unless there is saved evidence or a retrieval error.
+
+<details>
+<summary>Try the full scenario: account menu → Demo guide → Auto Claims → Upload documents</summary>
+
+![Demo guide listing the two PDFs and the photo for the parking-impact scenario](docs/images/auto-guide.png)
+
+</details>
+
+### Property claims and Customer 360
+
+These English, light-mode captures show saved fictitious cases. Policy quotations
+keep their source language. Some views are cropped to omit account metadata.
 
 | Property claims dashboard | Claim overview and next actions |
 |---|---|
@@ -58,6 +75,7 @@ observed weather, evidence of the loss, or proof of a successful Azure model cal
 
 - **Traceable extraction**: Content Understanding GA when a usable analyzer is available, MarkItDown for office formats, and explicit layout/LLM or GPT vision fallbacks. Provenance distinguishes model-inferred fields from analyzer confidence; fallback output requires review.
 - **Bounded orchestration**: time, token and re-extraction budgets; only executable prompt steps run, not persona descriptions or metadata. Express, Complete and Fraud Investigation workflows run independent branches in parallel — no open-ended agent loop.
+- **Optional intent routing**: [Azure OpenAI v1 and Decisions](docs/architecture.md) can route an Auto-mode chat question to policy lookup or analysis. This requires a separate GPT-6 Luna deployment and is off by default. It does not determine coverage or payment.
 - **Fraud detection**: image authenticity, declaration-versus-evidence consistency, policy RAG (pgvector) and optional web checks, merged into a risk score and an SIU recommendation.
 - **Assisted decision**: next best action (straight-through, human review, escalation, SIU) with a confidence level and a draft customer message.
 - **Human-in-the-loop learning**: handler corrections are embedded and reused as few-shot examples on similar cases.
@@ -108,6 +126,8 @@ uv run python -m uvicorn api_server:app --reload --port 8000   # API → http://
 ```
 
 Deploy to Azure with Bicep or Terraform, then `infra/deploy.ps1`: see [docs/deployment.md](docs/deployment.md).
+For an existing deployment, [compare the running image tags with the public default branch](docs/deployment.md#compare-the-public-source-with-running-images).
+This checks Git ancestry, not binary equivalence.
 
 ### Validation
 
@@ -182,7 +202,9 @@ research and sample-data assets.
 
 C'est un projet de démonstration : l'assureur, les clients et les dossiers sont fictifs. L'interface existe en anglais, français, allemand et allemand suisse ; les scénarios incluent des documents français et suisses, conservés dans leur langue d'origine. Les analyses traduites restent distinctes des pièces sources.
 
-Les captures montrent l'interface actuelle et des résultats enregistrés. La météo illustrée est une **simulation explicitement autorisée**, pas une observation ni une inférence Azure attestée. Les budgets bornent les traitements ; la réanalyse conserve les décisions et les résultats météo. Les champs déduits par LLM et les erreurs imposent une revue. La télémétrie, les alertes et la protection Blob améliorent l'exploitation, mais les tâches ne disposent pas encore d'une file distribuée durable. Un reliquat de traduction subsiste pour l'ancienneté Client 360. La décision finale reste humaine.
+La [capture Auto](#auto-claims-from-a-photo-to-a-review) illustre un choc en stationnement avec une photo de démonstration et une évaluation simulée. L’absence de devis appelle une vérification, pas une conclusion de fraude. Pour retrouver les deux PDF et la photo, ouvrez le guide de démo depuis le menu du compte et choisissez le scénario Auto.
+
+Les autres captures montrent des dossiers fictifs enregistrés. La météo illustrée est une **simulation explicitement autorisée**, pas une observation ni une inférence Azure attestée. La réanalyse conserve les décisions et les résultats météo. Le routage facultatif des questions par Decisions est désactivé par défaut. La décision finale reste humaine.
 
 La documentation détaillée est en anglais, dans le dossier [docs](docs/).
 
