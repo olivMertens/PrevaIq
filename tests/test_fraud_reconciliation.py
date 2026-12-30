@@ -17,14 +17,17 @@ import pytest
 
 from app import openai_client
 from app.agents.tools import (
+    _analyze_single_image,
     _assess_overall_fraud,
     _cross_check_declaration,
     _declaration_source_text,
     _fraud_risk_band,
     _reconcile_fraud_assessment,
     _safe_float,
+    _visible_damage_text,
     _with_extraction_damage,
 )
+from app.claims.api import _vehicle_observations
 
 
 def _sample() -> dict:
@@ -404,6 +407,54 @@ def test_cross_check_keeps_two_vehicles_separate_in_both_readings(monkeypatch) -
         and "zone right_side (red streak under the seat)" in text
     )
     assert "autre véhicule : red car — white traces on front bumper" in text
+
+
+def test_phase_one_sides_come_from_the_image_facts(monkeypatch) -> None:
+    """Measured on the Niort photo: phase 1 named the Clio's rear-right corner rear left."""
+    answer = {
+        "authenticity_score": 0.9,
+        "visible_damage": {
+            "subject": "Clio bleue",
+            "front_in_photo": "right",
+            "viewpoint": "rear_left",
+            "zones": [
+                {
+                    "description": "coin arrière avec le feu",
+                    "face": "rear",
+                    "face_position": "visible_side_corner",
+                    "location": "rear_left",
+                }
+            ],
+            "summary": "Feu arrière brisé.",
+            "other_vehicles": [
+                {
+                    "subject": "208 grise",
+                    "front_in_photo": "Left",
+                    "zones": [
+                        {"face": "front", "face_position": "visible_side_corner", "location": None}
+                    ],
+                }
+            ],
+        },
+    }
+    monkeypatch.setattr(
+        openai_client, "chat_completion", lambda *_a, **_k: {"content": json.dumps(answer)}
+    )
+    fraud_settings = SimpleNamespace(vision_deployment_name="v", vision_model_name="v")
+    result = _analyze_single_image(
+        SimpleNamespace(openai=SimpleNamespace()), fraud_settings, {}, b"png", "scene.png",
+        "automotive_claims", "01/12/2026",
+    )
+
+    damage = result["visible_damage"]
+    assert damage["viewpoint"] == "rear_right"
+    text = _visible_damage_text(damage)
+    assert "vue = arrière droit; zones = arrière droit (coin arrière avec le feu)" in text
+    assert "autre véhicule : objet = 208 grise; zones = avant gauche" in text
+    assert _vehicle_observations(damage, "en") == [
+        "Clio bleue — rear right (coin arrière avec le feu) — Feu arrière brisé.",
+        "208 grise — front left",
+    ]
 
 
 def test_declaration_source_excludes_photo_descriptions() -> None:

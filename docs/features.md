@@ -124,13 +124,32 @@ not analyzer-verified confidence.
   analyzer `autoClaimsImageAnalyzer` and the vision-model fallback return the same schema
   (`AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA` in `app/personas.py`). Zones, damage types,
   impact height and force direction are codes from closed lists, in the vehicle's own
-  reference frame (driver seated). Each photo page keeps its reading as `image_analysis`;
+  reference frame (driver seated). Left and right are not asked directly: the model reports
+  image facts (`FrontInPhoto`, and per damage its `face` and `facePosition`) and
+  `orient_fields` derives the vehicle's side from them. The flank shown is the one on
+  the side the front points to, and the corner of the front or rear face next to it is on
+  the same side. Content Understanding also reports `FlankInPhoto`, where the flank lies
+  next to the visible end face: when it contradicts `FrontInPhoto` (`sides_contradict`),
+  that photo alone is read once more by the vision model, whose reading is kept
+  (`sides_reread_by` in the extraction provenance). The fraud photo reading (phase 1)
+  reports the same facts as `FrontInPhoto`, `face` and `facePosition`. Each photo page
+  keeps its reading as `image_analysis`;
   the reading feeds the damage diagram (zones linked to their photo), the chat tools and
   the fraud declaration cross-check as a second, independent reading. Photo fields stay
   out of the case Key Facts. Images carry no confidence score.
 - **Measured on the three demo photos**: Content Understanding found the damaged zone,
-  impact height and force direction more reliably than a direct vision call. The vision
-  fallback reasons at medium effort because low effort sometimes mirrored left and right.
+  impact height and force direction more reliably than a direct vision call.
+- **Sides, measured on seven demo photos, two runs each**: asked directly, Content
+  Understanding, the vision fallback and the fraud reading mirrored front and three-quarter
+  views (Niort's rear-right corner read rear left on every run). With the image facts, the
+  main vehicle's side was right in 24 of 24 extraction readings and 14 of 14 fraud readings.
+  On the corrected Constaquick `degats-a.jpg`, though, Content Understanding put the
+  Clio's front on the wrong side in 2 of 3 readings and its flank on Niort's: each time its
+  two facts contradicted each other. With the check and the vision re-read, the main
+  vehicle's side was right in 14 of 14 readings (Niort and the Issy overview re-read).
+  Other vehicles stay less reliable: the red car of Chauray came out front left instead of
+  front right in both readings.
+  The fraud reading runs at medium effort: low effort got the facts wrong in 2 of 21 readings.
 
 ## Souscr'IA connector
 

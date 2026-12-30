@@ -16,6 +16,7 @@ simulated. All people, vehicles, contracts and addresses are fictitious.
 Requires Node 24+, a Constaquick checkout with its ``node_modules`` and Playwright for Python::
 
     python scripts/generate_constaquick_envois.py --constaquick ../constaquick
+    python scripts/generate_constaquick_envois.py --constaquick ../constaquick --only camille-durand-issy
 """
 
 from __future__ import annotations
@@ -642,6 +643,12 @@ def main() -> int:
     parser.add_argument("--constaquick", type=Path, required=True, help="Constaquick checkout")
     parser.add_argument("--api-port", type=int, default=3391)
     parser.add_argument("--web-port", type=int, default=5391)
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        choices=[send.slug for send in SENDS],
+        help="regenerate only these sends; the others keep their files, reference and manifest entry",
+    )
     args = parser.parse_args()
     checkout = args.constaquick.resolve()
     if not (checkout / "server" / "envoi.ts").is_file() or not (checkout / "node_modules").is_dir():
@@ -649,6 +656,13 @@ def main() -> int:
     for port in (args.api_port, args.web_port):
         if not _free(port):
             parser.error(f"port {port} is busy")
+    kept: dict[str, dict[str, Any]] = {}
+    if args.only:
+        previous = json.loads((OUTPUT / "manifest.json").read_text(encoding="utf-8"))
+        kept = {d["id"]: d for d in previous["declarations"] if d["id"] not in args.only}
+        missing = [s.slug for s in SENDS if s.slug not in args.only and s.slug not in kept]
+        if missing:
+            parser.error(f"no previous manifest entry for {', '.join(missing)}")
 
     from playwright.sync_api import sync_playwright
 
@@ -666,6 +680,9 @@ def main() -> int:
             _wait(base)
             browser = p.chromium.launch(headless=True)
             for send in SENDS:
+                if send.slug in kept:
+                    entries.append(kept[send.slug])
+                    continue
                 env = _environment(PORT=str(args.api_port), PREVAIQ_HORLOGE=send.sent_at)
                 server = [node, "--import", clock.as_uri(), "--import", "./server/telemetry.ts"]
                 with _process(server + ["server/index.ts"], checkout, env):

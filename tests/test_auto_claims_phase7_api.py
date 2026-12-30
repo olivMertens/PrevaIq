@@ -131,34 +131,81 @@ class TestClaimSubmission:
 # ============================================================================
 
 class TestUploadEndpoint:
-    """Tests for file upload endpoint."""
+    """Tests for the evidence upload endpoint."""
 
     def test_upload_endpoint_exists(self, test_client):
         """Upload endpoint exists."""
         response = test_client.post("/api/claims/test-claim/upload")
         assert response.status_code == 422  # Missing files
 
-    @patch("app.claims.api.detect_media_type")
-    def test_upload_detects_media_type(
-        self, mock_detect, test_client, sample_jpeg_bytes, tmp_path, monkeypatch
-    ):
-        """T089: Upload detects and returns media type."""
-        monkeypatch.setenv("UW_APP_STORAGE_ROOT", str(tmp_path))  # keep uploads out of data/
-        mock_detection = MagicMock()
-        mock_detection.is_supported = True
-        mock_detection.mime_type = "image/jpeg"
-        mock_detection.media_type = MagicMock(value="image")
-        mock_detect.return_value = mock_detection
+    @pytest.fixture
+    def motor_case(self, tmp_path, monkeypatch):
+        """A processed motor claim in local storage holding one extracted photo."""
+        from app.storage import StoredFile, new_metadata, save_application_metadata
+
+        monkeypatch.setattr("app.storage._get_provider", lambda: None)
+        settings = MagicMock()
+        settings.app.storage_root = str(tmp_path)
+        settings.app.public_files_base_url = None
+        monkeypatch.setattr("app.claims.api.load_settings", lambda: settings)
+        photo = tmp_path / "scene.png"
+        photo.write_bytes(b"\x89PNG scene")
+        app_md = new_metadata(str(tmp_path), "motor-1", [])
+        app_md.persona = "automotive_claims"
+        app_md.status = "completed"
+        app_md.files = [StoredFile(filename="scene.png", path=str(photo), extracted=True)]
+        save_application_metadata(str(tmp_path), app_md)
+        return tmp_path
+
+    def test_upload_skips_duplicates_and_keeps_existing_files(self, test_client, motor_case):
+        from app.storage import load_application
 
         response = test_client.post(
-            "/api/claims/test-claim/upload",
-            files={"files": ("photo.jpg", sample_jpeg_bytes, "image/jpeg")},
+            "/api/claims/motor-1/upload",
+            files=[
+                ("files", ("copie.png", b"\x89PNG scene", "image/png")),
+                ("files", ("scene.png", b"\x89PNG other", "image/png")),
+                ("files", ("constat.pdf", b"%PDF-1.4 constat", "application/pdf")),
+                ("files", ("constat-bis.pdf", b"%PDF-1.4 constat", "application/pdf")),
+            ],
         )
 
         assert response.status_code == 200
-        data = response.json()
-        assert len(data) == 1
-        assert data[0]["media_type"] == "image"
+        body = response.json()
+        assert [(f["filename"], f["media_type"]) for f in body["added"]] == [
+            ("scene-2.png", "image"),
+            ("constat.pdf", "document"),
+        ]
+        assert body["duplicates"] == [
+            {"filename": "copie.png", "duplicate_of": "scene.png"},
+            {"filename": "constat-bis.pdf", "duplicate_of": "constat.pdf"},
+        ]
+        case = load_application(str(motor_case), "motor-1")
+        assert [(f.filename, f.extracted) for f in case.files] == [
+            ("scene.png", True),
+            ("scene-2.png", False),
+            ("constat.pdf", False),
+        ]
+        assert case.status == "uploaded"
+        assert (motor_case / "scene.png").read_bytes() == b"\x89PNG scene"
+
+    @pytest.mark.parametrize(
+        ("claim", "filename", "status"),
+        [("motor-1", "script.exe", 400), ("missing", "photo.png", 404)],
+    )
+    def test_upload_rejects_unsupported_files_and_unknown_claims(
+        self, test_client, motor_case, claim, filename, status
+    ):
+        from app.storage import load_application
+
+        response = test_client.post(
+            f"/api/claims/{claim}/upload", files={"files": (filename, b"data")}
+        )
+
+        assert response.status_code == status
+        assert [f.filename for f in load_application(str(motor_case), "motor-1").files] == [
+            "scene.png"
+        ]
 
 
 # ============================================================================

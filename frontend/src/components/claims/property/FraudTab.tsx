@@ -12,6 +12,8 @@ interface FraudTabProps {
   result: FraudAnalysisResponse | null;
   running: boolean;
   progress: number;
+  /** The result predates the case's current files or content. */
+  stale?: boolean;
   onOpenReport: () => void;
   onRun: () => void;
 }
@@ -24,7 +26,7 @@ const BAND_STYLE: Record<string, string> = {
 };
 
 /** Fraud verdict, reasons and concordance; the full report (and re-run) stays one click away. */
-export default function FraudTab({ result, running, progress, onOpenReport, onRun }: FraudTabProps) {
+export default function FraudTab({ result, running, progress, stale = false, onOpenReport, onRun }: FraudTabProps) {
   const t = useTranslations('caseCockpit.fraudTab');
   const tFraud = useTranslations('fraudAnalysis');
   const locale = useLocale();
@@ -55,6 +57,9 @@ export default function FraudTab({ result, running, progress, onOpenReport, onRu
 
   return (
     <div className="space-y-5 text-sm">
+      {stale && (
+        <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">{t('stale')}</p>
+      )}
       <div className={clsx('rounded-lg border p-3', BAND_STYLE[band] ?? BAND_STYLE.LOW)}>
         <p className="font-semibold">
           {tFraud.has(`risk.${band}`) ? tFraud(`risk.${band}`) : band} · {Math.round((assessment.risk_score || 0) * 100)}%

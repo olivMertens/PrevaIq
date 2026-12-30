@@ -2773,12 +2773,70 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
 # (autoClaimsImageAnalyzer) and the vision-model fallback both return these fields,
 # so every consumer reads the same contract. Bump AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION
 # whenever the schema changes: the analyzer is replaced on its next use.
-AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "6"
+AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "8"
 
 _VEHICLE_ZONES = [
     "front", "front_left", "front_right", "left_side", "right_side",
     "rear", "rear_left", "rear_right",
 ]
+
+# Image facts the application turns into the vehicle's own sides
+# (app/vehicle_photo_analysis.py orient_fields): models mirror left and right when asked for
+# them directly, but read reliably where the front is and where damage sits in the image.
+_FRONT_IN_PHOTO = {
+    "type": "string",
+    "enum": ["left", "right", "toward_camera", "away_from_camera", "unknown"],
+    "enumDescriptions": {
+        "left": (
+            "The front end (headlights, grille, a two-wheeler's front wheel and handlebar) is "
+            "the left end of the vehicle in the image, also when only the rear is visible and "
+            "the hidden front lies to the left."
+        ),
+        "right": "The front end is the right end of the vehicle in the image, visible or hidden.",
+        "toward_camera": (
+            "Only when the front faces the camera straight on and neither flank is visible; a "
+            "three-quarter view showing a flank is left or right."
+        ),
+        "away_from_camera": (
+            "Only when the rear faces the camera straight on and neither flank is visible; a "
+            "three-quarter view showing a flank is left or right."
+        ),
+        "unknown": "Close-up or interior: the vehicle's ends cannot be told.",
+    },
+}
+_DAMAGE_FACE = {
+    "type": "string",
+    "enum": ["front", "rear", "side", "top", "unknown"],
+    "enumDescriptions": {
+        "front": "Front bumper and its corners, grille, headlights, a two-wheeler's front fairing.",
+        "rear": "Rear bumper and its corners, tailgate or trunk face, tail lights, rear plate.",
+        "side": (
+            "Doors, wings, quarter panels, sills, wheels, mirrors; a two-wheeler's side "
+            "fairing, engine cover, footrest or lever."
+        ),
+        "top": "Roof, hood, trunk lid or windshield.",
+        "unknown": "Close-up of a panel whose place on the vehicle cannot be seen.",
+    },
+}
+_FACE_POSITION = {
+    "type": "string",
+    "enum": ["visible_side_corner", "far_corner", "middle", "photo_left", "photo_right", "unknown"],
+    "description": (
+        "Image fact for damage on the front or rear face: where it sits across that face. "
+        "unknown for damage on a side or the top."
+    ),
+    "enumDescriptions": {
+        "visible_side_corner": (
+            "Three-quarter view: on the corner of the face next to the flank (doors, wings, "
+            "wheels) visible in the photo."
+        ),
+        "far_corner": "Three-quarter view: on the opposite corner, away from the visible flank.",
+        "middle": "Across the middle of the face.",
+        "photo_left": "Straight-on view, no flank visible: on the left of the face in the image.",
+        "photo_right": "Straight-on view, no flank visible: on the right of the face in the image.",
+        "unknown": "The damage is not on the front or rear face, or its place cannot be seen.",
+    },
+}
 
 # Damaged part codes, with the vehicle's own side: the photo analysis and the visual damage
 # analysis name them, and the repair cost reference (app/claims/repair_costs.py) prices them.
@@ -2807,12 +2865,11 @@ VEHICLE_PARTS = list(dict.fromkeys(CAR_PARTS + MOTORCYCLE_PARTS))
 AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
     "name": "AutomotiveClaimsImageFields",
     "description": (
-        "Vehicle damage photo assessment for a motor claims handler. Left and right are always "
-        "the vehicle's own sides, as seen by a driver seated in it facing forward, never the "
-        "photographer's: seen from behind, the vehicle's right side is on the right of the "
-        "photo; seen from the front, it is on the left of the photo; seen from the side, the "
-        "visible side is the vehicle's right side when its front points to the right of the "
-        "photo and its left side when its front points to the left of the photo. Describe "
+        "Vehicle damage photo assessment for a motor claims handler. Left and right are the "
+        "vehicle's own sides, as seen by a driver seated in it facing forward. The application "
+        "derives them from image facts, so report those facts exactly as the photo shows "
+        "them, without converting them: FrontInPhoto, and for each damaged zone its face and "
+        "facePosition. Never write left or right in free-text values. Describe "
         "only what is visible and never infer damage hidden from view. For a scooter or motorcycle "
         "use the seated rider's sides. Record observable scrapes on contact points separately "
         "from suspected hidden damage. Never assign car panels, doors or bumpers to two-wheelers. "
@@ -2821,6 +2878,30 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
         "the insured or prove involvement. Never pool damage or infer a trajectory from parked positions."
     ),
     "fields": {
+        "FrontInPhoto": {
+            **_FRONT_IN_PHOTO,
+            "method": "classify",
+            "description": (
+                "Image fact, not the vehicle's frame: where the main vehicle's front end is in "
+                "the photo."
+            ),
+        },
+        "FlankInPhoto": {
+            "type": "string",
+            "method": "classify",
+            "description": (
+                "Image fact, checked against FrontInPhoto: in the main vehicle's outline, where "
+                "its flank (doors, side windows, wheels along its length) appears compared with "
+                "its visible end face (headlights and grille, or tail lights and rear plate)."
+            ),
+            "enum": ["photo_left", "photo_right", "none", "unknown"],
+            "enumDescriptions": {
+                "photo_left": "The flank extends to the left of the visible end face.",
+                "photo_right": "The flank extends to the right of the visible end face.",
+                "none": "Only an end face, or only the flank, is visible.",
+                "unknown": "Close-up or interior: the outline cannot be told.",
+            },
+        },
         "Viewpoint": {
             "type": "string",
             "method": "classify",
@@ -2857,6 +2938,11 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
             "items": {
                 "type": "object",
                 "properties": {
+                    "face": {
+                        **_DAMAGE_FACE,
+                        "description": "Face of the vehicle the damage is on.",
+                    },
+                    "facePosition": _FACE_POSITION,
                     "location": {
                         "type": "string",
                         "description": (
@@ -2871,9 +2957,9 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
                         "type": "array",
                         "items": {"type": "string"},
                         "description": (
-                            "Damaged parts in English, with their side: rear bumper, right tail light, "
-                            "trunk lid, right rear quarter panel, front right door, left front fender, "
-                            "headlight, mirror, wheel, windshield."
+                            "Damaged parts in English, without left or right (location and parts "
+                            "carry the side): rear bumper, tail light, trunk lid, rear quarter "
+                            "panel, front door, front fender, headlight, mirror, wheel, windshield."
                         ),
                     },
                     "parts": {
@@ -2954,7 +3040,10 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
                     },
                     "description": {
                         "type": "string",
-                        "description": "One factual sentence describing only what is visible.",
+                        "description": (
+                            "One factual sentence describing only what is visible, without "
+                            "left or right."
+                        ),
                     },
                 },
             },
@@ -2995,11 +3084,35 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
                         "type": "string",
                         "description": "Type, colour, position in the photo and legible identifiers only.",
                     },
+                    "frontInPhoto": {
+                        **_FRONT_IN_PHOTO,
+                        "description": "Image fact: where this vehicle's front is in the photo.",
+                    },
+                    "damageFace": {
+                        **_DAMAGE_FACE,
+                        "enum": _DAMAGE_FACE["enum"] + ["none"],
+                        "enumDescriptions": {
+                            **_DAMAGE_FACE["enumDescriptions"],
+                            "none": "No visible damage.",
+                        },
+                        "description": "Face of this vehicle's main visible damage.",
+                    },
+                    "damagePosition": _FACE_POSITION,
+                    "damageLocation": {
+                        "type": "string",
+                        "description": (
+                            "Zone of this vehicle's main visible damage in its own frame (driver "
+                            "seated, facing forward); none when no damage is visible."
+                        ),
+                        "enum": _VEHICLE_ZONES
+                        + ["roof", "hood", "trunk", "windshield", "none", "unknown"],
+                    },
                     "observations": {
                         "type": "string",
                         "description": (
-                            "Visible side in this vehicle's own frame, damage, parts, impact height, "
-                            "paint transfer colours and limits of visibility. No assumption of liability."
+                            "Damage, parts, impact height, paint transfer colours and limits of "
+                            "visibility, without left or right (damageLocation carries the side). "
+                            "No assumption of liability."
                         ),
                     },
                 },

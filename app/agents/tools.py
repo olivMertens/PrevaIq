@@ -2909,14 +2909,32 @@ def _visible_damage_text(visible_damage: Any) -> str:
 
 
 def _damage_subject_text(visible_damage: dict) -> str:
+    from ..vehicle_photo_analysis import vehicle_zone_label
+
     parts = []
     for key, label in _VISIBLE_DAMAGE_LABELS:
         value = visible_damage.get(key)
+        if key == "viewpoint" and isinstance(value, str):
+            value = vehicle_zone_label(value, "fr")
+        elif key == "zones" and isinstance(value, list):
+            value = [zone_text(zone, "fr") for zone in value]
         if isinstance(value, list):
             value = ", ".join(str(item) for item in value if item not in (None, ""))
         if value not in (None, ""):
             parts.append(f"{label} = {value}")
     return "; ".join(parts) or "non décrits par l'analyse vision"
+
+
+def zone_text(zone: Any, language: str) -> str:
+    """A phase 1 damage zone: its vehicle zone label, then the model's own words."""
+    from ..vehicle_photo_analysis import vehicle_zone_label
+
+    if not isinstance(zone, dict):
+        return "" if zone in (None, "") else str(zone)
+    location = zone.get("location")
+    label = vehicle_zone_label(location, language) if location not in (None, "", "unknown") else ""
+    description = str(zone.get("description") or "").strip()
+    return f"{label} ({description})" if label and description else label or description
 
 
 def _with_extraction_damage(image_analyses: list, app_md) -> list:
@@ -2989,17 +3007,51 @@ def _analyze_single_image(
     raw = chat_completion(
         settings.openai,
         messages,
-        max_tokens=2000,
+        # Reasoning shares this budget; at medium effort the extraction reading needs up to
+        # 10,000 tokens.
+        max_tokens=10000,
         temperature=0.0,
         deployment_override=fraud_settings.vision_deployment_name,
         model_override=fraud_settings.vision_model_name,
+        reasoning_effort=reasoning_effort,
         response_format="json_object",
     )
 
     content = raw.get("content", "")
     if not content:
         return {"error": "Réponse vide du modèle de vision", "parse_error": True}
-    return _parse_json_robust(content)
+    result = _parse_json_robust(content)
+    _orient_visible_damage(result.get("visible_damage") if isinstance(result, dict) else None)
+    return result
+
+
+def _orient_visible_damage(damage: Any) -> None:
+    """Derive each vehicle's sides from the image facts of phase 1, as at extraction."""
+    from ..vehicle_photo_analysis import oriented_viewpoint, oriented_zone
+
+    if not isinstance(damage, dict):
+        return
+    others = damage.get("other_vehicles")
+    for vehicle in [damage, *(others if isinstance(others, list) else [])]:
+        if not isinstance(vehicle, dict):
+            continue
+        front = _code_value(vehicle.get("front_in_photo"))
+        viewpoint = _code_value(vehicle.get("viewpoint"))
+        if oriented_viewpoint(front, viewpoint) != viewpoint:
+            vehicle["viewpoint"] = oriented_viewpoint(front, viewpoint)
+        zones = vehicle.get("zones")
+        for zone in zones if isinstance(zones, list) else []:
+            if isinstance(zone, dict):
+                zone["location"] = oriented_zone(
+                    front,
+                    _code_value(zone.get("face")),
+                    _code_value(zone.get("face_position")),
+                    _code_value(zone.get("location")),
+                )
+
+
+def _code_value(value: Any) -> Any:
+    return value.strip().lower() if isinstance(value, str) else value
 
 
 def _cross_check_declaration(

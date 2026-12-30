@@ -125,6 +125,34 @@ def test_photos_skip_unusable_analyzers_and_use_gpt_vision(tmp_path, persona, cu
     assert backends == ["gpt-vision-fallback"] * 2
 
 
+def test_files_added_later_are_numbered_after_the_existing_pages(tmp_path):
+    claim = _photo_case("life_health_claims")
+    claim.files = [
+        StoredFile(filename="facture.pdf", path="facture.pdf", extracted=True),
+        StoredFile(filename="ajout.jpg", path="ajout.jpg"),
+    ]
+    claim.markdown_pages = [
+        {"file": "facture.pdf", "page_number": number, "markdown": f"page {number}"}
+        for number in (1, 2)
+    ]
+    claim.document_markdown = "page 1\n\npage 2"
+    with (
+        patch("app.processing.load_file_content", return_value=b"jpeg"),
+        patch("app.processing._gpt_vision_describe_image", return_value="# Photo"),
+        patch("app.processing._llm_extract_fields", return_value={}),
+        patch("app.processing.save_application_metadata"),
+    ):
+        result = run_content_understanding_for_files(_settings(tmp_path), claim)
+
+    assert [(page["file"], page["page_number"]) for page in result.markdown_pages] == [
+        ("facture.pdf", 1),
+        ("facture.pdf", 2),
+        ("ajout.jpg", 3),
+    ]
+    assert result.document_markdown.startswith("page 1\n\npage 2")
+    assert [stored.extracted for stored in result.files] == [True, True]
+
+
 _VEHICLE_READING = {
     "source": "content-understanding",
     "language": "en",
@@ -161,6 +189,52 @@ def test_vehicle_photo_reading_stays_on_its_page(tmp_path, analyzer_ready):
     backends = [item["extraction_backend"] for item in result.extraction_provenance["files"]]
     expected = "content-understanding" if analyzer_ready else "gpt-vision-fallback"
     assert backends == [expected] * 2
+
+
+_CONTRADICTORY_READING = {
+    "source": "content-understanding",
+    "fields": {"FrontInPhoto": "left", "FlankInPhoto": "photo_right", "Viewpoint": "rear_left"},
+}
+_VISION_READING = {
+    "source": "vision-model",
+    "fields": {"FrontInPhoto": "right", "FlankInPhoto": "photo_right", "Viewpoint": "rear_right"},
+}
+
+
+@pytest.mark.parametrize("vision_works", [True, False])
+def test_photo_whose_cu_sides_contradict_is_read_once_by_the_vision_model(tmp_path, vision_works):
+    payload = {"result": {"contents": [{"fields": {"Viewpoint": {"valueString": "rear_left"}}}]}}
+    vision = (
+        {"return_value": ("# Photo", _VISION_READING)}
+        if vision_works
+        else {"side_effect": RuntimeError("vision down")}
+    )
+    with (
+        patch("app.processing.load_file_content", return_value=b"jpeg"),
+        patch("app.processing.vehicle_photo_analysis.ensure_analyzer", return_value=True),
+        patch("app.processing.analyze_image", return_value=payload),
+        patch(
+            "app.processing.vehicle_photo_analysis.from_content_understanding",
+            return_value=_CONTRADICTORY_READING,
+        ),
+        patch(
+            "app.processing.vehicle_photo_analysis.describe_with_vision_model", **vision
+        ) as reread,
+        patch("app.processing._llm_extract_fields", return_value={}),
+        patch("app.processing.save_application_metadata"),
+    ):
+        result = run_content_understanding_for_files(
+            _settings(tmp_path), _photo_case("automotive_claims")
+        )
+
+    assert reread.call_count == 2
+    kept = _VISION_READING if vision_works else _CONTRADICTORY_READING
+    assert [page["image_analysis"] for page in result.markdown_pages] == [kept] * 2
+    files = result.extraction_provenance["files"]
+    assert [item["extraction_backend"] for item in files] == ["content-understanding"] * 2
+    assert [item.get("sides_reread_by") for item in files] == (
+        ["gpt-5.4-mini"] * 2 if vision_works else [None] * 2
+    )
 
 
 # These would need to be imported from actual modules after implementing

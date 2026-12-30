@@ -7,8 +7,8 @@
   "declarations": [
     {
       "id": "camille-durand-issy",
-      "reference": "CQ-20261215-78KED3",
-      "sentAt": "2026-12-15T08:44:08.168Z",
+      "reference": "CQ-20261215-96WJVZ",
+      "sentAt": "2026-12-15T08:44:12.015Z",
       "arrival": "inbox",
       "declarant": {
         "name": "Camille Durand",
@@ -29,8 +29,8 @@
       },
       "acknowledgement": {
         "insurer": "PrevaIQ Assurances",
-        "caseNumber": "SIN-2026-465688",
-        "receivedAt": "2026-12-15T08:44:08.168Z",
+        "caseNumber": "SIN-2026-252116",
+        "receivedAt": "2026-12-15T08:44:12.015Z",
         "received": [
           "Déclaration d’accident du 15 décembre 2026",
           "2 véhicules",
@@ -60,10 +60,10 @@
       "pages": 5,
       "files": [
         {
-          "path": "constaquick/camille-durand-issy/Constaquick-CQ-20261215-78KED3.pdf",
-          "name": "Constaquick-CQ-20261215-78KED3.pdf",
+          "path": "constaquick/camille-durand-issy/Constaquick-CQ-20261215-96WJVZ.pdf",
+          "name": "Constaquick-CQ-20261215-96WJVZ.pdf",
           "kind": "declaration",
-          "sha256": "3a4d60965d0d838b7f31345008011b146bf0b5e2a310ba0f1b7f210409d4003d"
+          "sha256": "173bd907cbabebed1d9a397bef4fcb65fb91cb45a4ba79afd1054b76ed598746"
         },
         {
           "path": "constaquick/camille-durand-issy/vue-ensemble.jpg",
@@ -75,7 +75,7 @@
           "path": "constaquick/camille-durand-issy/degats-a.jpg",
           "name": "degats-a.jpg",
           "kind": "photo",
-          "sha256": "ed9355b9b30bd373f6c9b4215e0e6d5f8cf31471bc28ee0ae6ae3853c680231b"
+          "sha256": "99a7d6cd49be5e62ea2a87e201fbb95e71613dba83bc6b5d00c9ac35a5e684bf"
         },
         {
           "path": "constaquick/camille-durand-issy/vehicule-b.jpg",

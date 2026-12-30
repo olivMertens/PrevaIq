@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { ApplicationListItem, ApplicationMetadata } from '@/lib/types';
 import type { CaseView } from '@/lib/caseUrl';
 import { getApplication, type FraudAnalysisResponse } from '@/lib/api';
-import { ANALYSIS_SECTIONS, claimCommunicationStatus, claimExternalChecks, claimViewForDetail, savedClaimFraud } from '@/lib/claimsWorkspace';
+import { ANALYSIS_SECTIONS, claimCommunicationStatus, claimExternalChecks, claimViewForDetail, fraudResultIsStale, savedClaimFraud } from '@/lib/claimsWorkspace';
 import { useToast } from '@/lib/ToastProvider';
 import { formatAmount, isCurrencyCode } from '@/lib/currency';
 import { useApplicationCurrency } from '@/lib/CurrencyProvider';
@@ -54,7 +54,16 @@ export default function AutomotiveClaimsWorkspace({
   const [result, setResult] = useState<FraudAnalysisResponse | null>(null);
   const saved = savedClaimFraud(application);
   const fraud = result ?? saved;
-  const data = useAutomotiveClaimData(application.id, fraud?.overall_assessment);
+  const stale = fraudResultIsStale(application, fraud);
+  const onCaseUpdate = useCallback((app: ApplicationMetadata) => {
+    setResult(null); // the saved result, flagged when the new files make it stale
+    onApplicationUpdate(app);
+  }, [onApplicationUpdate]);
+  const data = useAutomotiveClaimData(application.id, {
+    fraud: fraud?.overall_assessment,
+    analysisLanguage: application.analysis_language,
+    onCaseUpdate,
+  });
   const { assessment, fetchClaimData } = data;
   const estimate = assessment?.repair_estimate;
   const reference = useApplicationCurrency(application);
@@ -120,7 +129,7 @@ export default function AutomotiveClaimsWorkspace({
           {estimate && <RepairEstimatePanel estimate={estimate} />}
         </div>;
       case 'fraud':
-        return <FraudTab result={fraud} running={status.isLoading} progress={status.progress} onOpenReport={() => setFraudOpen(true)} onRun={start} />;
+        return <FraudTab result={fraud} running={status.isLoading} progress={status.progress} stale={stale} onOpenReport={() => setFraudOpen(true)} onRun={start} />;
       case 'comparison':
         return <MotorStatementComparison key={`${application.id}-${locale}`} current={application} applications={applications} />;
       case 'web':
@@ -142,10 +151,10 @@ export default function AutomotiveClaimsWorkspace({
   };
   const controls = (
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={status.isLoading} onClick={fraud ? () => setFraudOpen(true) : start}
+      <button type="button" disabled={status.isLoading} onClick={fraud && !stale ? () => setFraudOpen(true) : start}
         className="inline-flex items-center gap-2 rounded-lg border border-purple-200 bg-purple-50 px-3 py-2 text-sm font-medium text-purple-900 disabled:opacity-50">
         <ShieldCheck className="h-4 w-4" aria-hidden />
-        {status.isLoading ? t('kpi.analyzing', { progress: status.progress }) : fraud ? t('fraudTab.openReport') : t('fraudTab.run')}
+        {status.isLoading ? t('kpi.analyzing', { progress: status.progress }) : stale ? t('fraudTab.rerun') : fraud ? t('fraudTab.openReport') : t('fraudTab.run')}
       </button>
       <button type="button" onClick={() => open('comparison')}
         className="inline-flex items-center gap-2 rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-medium text-teal-900">

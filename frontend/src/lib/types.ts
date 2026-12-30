@@ -443,6 +443,8 @@ export interface ApplicationMetadata {
   } | null;
   // Fraud analysis
   fraud_analysis?: Record<string, unknown> | null;
+  // False when the files or extracted content changed since the fraud analysis ran
+  fraud_analysis_current?: boolean | null;
   // Country and currency detected by the backend from the extracted fields
   jurisdiction?: { country: 'FR' | 'CH'; currency: CurrencyCode };
   // External checks that fit the declared event; place = municipality Web IQ would search

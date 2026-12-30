@@ -1564,39 +1564,30 @@ export async function submitClaim(data: ClaimSubmitRequest): Promise<ClaimSubmit
 }
 
 /**
- * Upload files to a claim
+ * Add evidence files to a claim. Files whose content the claim already holds come back
+ * in `duplicates`; the added files are extracted by startProcessing().
  */
-export interface FileUploadResponse {
+export interface ClaimUploadResponse {
   claim_id: string;
-  uploaded_files: Array<{
-    file_id: string;
-    filename: string;
-    content_type: string;
-    size: number;
-    status: string;
-  }>;
-  processing_status: string;
+  added: Array<{ filename: string; media_type: string; size_bytes: number }>;
+  duplicates: Array<{ filename: string; duplicate_of: string }>;
 }
 
-export async function uploadClaimFiles(claimId: string, files: File[]): Promise<FileUploadResponse> {
+export async function uploadClaimFiles(claimId: string, files: File[]): Promise<ClaimUploadResponse> {
   const formData = new FormData();
   files.forEach((file) => {
     formData.append('files', file);
   });
 
   // Use relative path to go through Next.js proxy
-  const response = await fetch(`/api/claims/${claimId}/upload`, {
+  const response = await fetch(`/api/claims/${encodeURIComponent(claimId)}/upload`, {
     method: 'POST',
     body: formData,
   });
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new APIError(
-      response.status,
-      errorData.detail || `Upload failed: ${response.status}`,
-      errorData
-    );
+    throw new APIError(response.status, getApiErrorMessage(errorData, `HTTP ${response.status}`), errorData);
   }
 
   return response.json();
@@ -1791,8 +1782,9 @@ export interface ClaimAssessmentResponse {
   updated_at: string | null;
 }
 
-export async function getClaimAssessment(claimId: string): Promise<ClaimAssessmentResponse> {
-  return apiFetch<ClaimAssessmentResponse>(`/api/claims/${claimId}/assessment`);
+export async function getClaimAssessment(claimId: string, locale?: string): Promise<ClaimAssessmentResponse> {
+  const params = new URLSearchParams({ language: resolveLocale(locale) });
+  return apiFetch<ClaimAssessmentResponse>(`/api/claims/${encodeURIComponent(claimId)}/assessment?${params.toString()}`);
 }
 
 /**

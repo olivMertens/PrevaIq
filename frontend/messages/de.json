@@ -1587,8 +1587,12 @@
     },
     "automotive": {
       "loadFailed": "Daten nicht geladen",
-      "uploadSuccess": "Dateien erfolgreich hochgeladen",
+      "uploadSuccess": "{count, plural, one {# Datei hinzugefügt} other {# Dateien hinzugefügt}}: Extraktion und Analyse neu gestartet",
       "uploadFailed": "Upload von Dateien fehlgeschlagen",
+      "uploadDuplicates": "Bereits in der Akte, nicht hinzugefügt: {files}",
+      "uploadUnsupported": "Dateityp für diese Akte nicht unterstützt",
+      "uploadBusy": "Die Akte wird gerade verarbeitet: Versuchen Sie es nach Abschluss der Analyse erneut",
+      "uploadProcessingFailed": "Die Analyse der hinzugefügten Dateien ist fehlgeschlagen",
       "decisionSaved": "Entscheidung „{decision}gespeichert",
       "decisionSaveFailed": "Fehlgeschlagen, um die Entscheidung zu retten",
       "declaredClaim": "Kfz-Antrag gemeldet",
@@ -4290,6 +4294,7 @@
     },
     "fraudTab": {
       "rerun": "Analyse erneut starten",
+      "stale": "Diese Analyse deckt den aktuellen Stand der Akte nicht ab (seitdem hinzugefügte Dateien oder Teilanalyse): Führen Sie sie erneut aus, um sie einzubeziehen.",
       "none": "Noch keine Betrugsanalyse.",
       "run": "Betrugsanalyse starten",
       "openReport": "Vollständigen Bericht öffnen",
