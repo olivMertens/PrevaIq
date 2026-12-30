@@ -69,12 +69,12 @@ export function buildPropertySignals(input: PropertySignalInput, t: TranslateFn,
 
   const declaration = fraud?.declaration_verification;
   if (declaration && declaration.overall_consistent === false) {
-    const score = Math.round((declaration.consistency_score ?? 0) * 100);
+    const score = declaration.consistency_score == null ? null : Math.round(declaration.consistency_score * 100);
     raw.push({
       theme: 'statement',
-      severity: score < 50 ? 'critical' : 'warning',
+      severity: score != null && score < 50 ? 'critical' : 'warning',
       title: tc('signals.statementMismatch'),
-      detail: tc('signals.statementMismatchDetail', { score }),
+      detail: score == null ? '' : tc('signals.statementMismatchDetail', { score }),
       sources: ['declarationCheck'],
       tab: 'fraud',
     });

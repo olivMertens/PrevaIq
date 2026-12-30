@@ -32,6 +32,12 @@ function component(relativePath, locale = 'en', stubs = {}) {
     };
     if (name === '@/lib/ToastProvider') return { useToast: () => ({ addToast() {} }) };
     if (name === './decisionStyles') return decisions;
+    if (name === './FraudDeclarationCheck' || name === '../FraudDeclarationCheck') {
+      return component(path.join('claims', 'FraudDeclarationCheck.tsx'), locale, {
+        './fraudDiscrepancy': load('fraudDiscrepancy.ts', path.join(srcDir, 'components', 'claims')),
+      });
+    }
+    if (name === './VehicleOutline') return component(path.join('claims', 'VehicleOutline.tsx'), locale, { '@/lib/brand': load('brand.ts', libDir) });
     if (name === '../claims/sentimentTone') return load('sentimentTone.ts', path.join(srcDir, 'components', 'claims'));
     if (name === '@/lib/brand') return { brand: { primary: '#17395C' } };
     if (name.startsWith('@/lib/')) return load(`${name.slice('@/lib/'.length)}.ts`, libDir);
@@ -82,6 +88,20 @@ test('fields read by the LLM fallback are marked AI-inferred instead of 0 % conf
   assert.match(html, /Déduit par IA/);
   assert.match(html, /93%/);
   assert.doesNotMatch(html, />0%</);
+});
+
+test('motor case facts distinguish the insured from the claimant and reuse translated claim references', () => {
+  const { getFieldLabel } = load('propertyClaimHelpers.ts', path.join(srcDir, 'components', 'claims', 'property'));
+  for (const locale of ['fr', 'en', 'de']) {
+    const t = createTranslator({ locale, messages: messages(locale), namespace: 'claims',
+      onError: error => assert.fail(error.message) });
+    assert.equal(getFieldLabel('InsuredName', t), t('fields.NomAssure'));
+    assert.notEqual(getFieldLabel('Claimant', t), getFieldLabel('InsuredName', t));
+    assert.equal(getFieldLabel('NumeroSinistre', t), getFieldLabel('ClaimNumber', t));
+    assert.equal(getFieldLabel('ReferenceDossier', t), t('formatLabels.refDossier'));
+    assert.notEqual(getFieldLabel('CauseOfLoss', t), 'CauseOfLoss');
+    assert.equal(getFieldLabel('ExtraField', t), 'ExtraField');
+  }
 });
 
 test('auto damage labels cover the vehicle frame and repair codes in all locales', () => {
@@ -211,11 +231,247 @@ test('a missing settlement and a zero payout both override old claim amounts', (
   }
 });
 
+test.describe('motor assessments', () => {
+    const { motorClaimDisplay, motorVehicleName } = load('motorEstimate.ts', libDir);
+    const { damageLocation, damagePoint, damageSummary } = load('damageDisplay.ts', libDir);
+    const commonParts = ['fairing_left', 'fairing_right', 'mirror_left', 'mirror_right', 'fork', 'front_mudguard', 'headlight',
+      'tail_light', 'wheel_front', 'wheel_rear', 'exhaust', 'front_fairing', 'rear_fairing', 'windshield'];
+    const motorcycleParts = ['handlebar', 'lever_left', 'lever_right', 'footrest_left', 'footrest_right', 'engine_cover_left',
+      'engine_cover_right', 'fuel_tank', 'pannier_left', 'pannier_right', 'frame'];
+    const motorArea = (location, index) => ({
+      area_id: `zone${index}`, location, severity: 'moderate', estimated_cost: 9999, source_media_id: 'photo', confidence: null,
+    });
+    const motorEstimate = {
+      vehicle: { type: 'motorcycle', make: 'Honda', model: 'CB500F', generation: '2022–2023', source: 'document', year: 2023, tier: null },
+      priced: true, garage: null, settlement: null, currency: 'EUR', vat_rate: 0.2, unpriced_areas: [],
+      totals: { parts: 100, labour: 50, paint: 0, ingredients: 0, fees: 50, excl_vat: 200, vat: 40, total: 240 },
+      fees: [{ code: 'towing', total_excl_vat: 30 }, { code: 'geometry', total_excl_vat: 20 }],
+    };
+
+    test('the displayed total includes fees and the catalogue does not repeat the model', () => {
+      const Panel = component(path.join('claims', 'RepairEstimatePanel.tsx'), 'fr');
+      const estimate = {
+        ...motorEstimate, vehicle: { ...motorEstimate.vehicle, generation: 'CB500F' },
+        totals: { ...motorEstimate.totals, damage: 180 }, settlement: { net: 90, basis: 'reference' },
+      };
+      const state = motorClaimDisplay({ repair_estimate: estimate });
+      assert.equal(state.totalEstimate, 240);
+      const html = renderToStaticMarkup(React.createElement(Panel, { estimate }));
+      assert.equal(html.split('CB500F').length - 1, 1);
+      assert.equal(motorVehicleName({ make: 'Renault', model: 'Clio', generation: 'Clio V' }), 'Renault Clio V');
+      assert.equal(motorVehicleName({ make: 'BMW', model: '320d G20', generation: 'G20' }), 'BMW 320d G20');
+    });
+
+    test('an appraisal leaves the reference visible but does not label it as a payout', () => {
+      const estimate = { ...motorEstimate, settlement: { net: 90, basis: 'reference' },
+        quote: { amount: 480, variance: 1, status: 'independent_appraisal', rule: 'PAY-001-C' } };
+      assert.equal(motorClaimDisplay({ repair_estimate: estimate }).needsReview, true);
+      for (const locale of ['en', 'fr', 'de']) {
+        const Panel = component(path.join('claims', 'RepairEstimatePanel.tsx'), locale);
+        const html = renderToStaticMarkup(React.createElement(Panel, { estimate }));
+        const labels = messages(locale).damage.estimate;
+        assert.ok(html.includes(labels.referenceNet) && html.includes(labels.quoteStatus.independent_appraisal));
+        assert.ok(!html.includes(labels.net));
+      }
+    });
+
+    test('two-wheeler maps localise every priced part, preserve left/right, and link numbered controls to cards', () => {
+      for (const locale of ['fr', 'en', 'de']) {
+        const t = createTranslator({ locale, messages: messages(locale), namespace: 'damage' });
+        const Viewer = component(path.join('claims', 'DamageViewer.tsx'), locale, {
+          '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({ currency: 'EUR' }) },
+          './RepairLines': repairLines(locale),
+        });
+        const maps = [];
+        for (const type of ['motorcycle', 'scooter']) {
+          const parts = type === 'motorcycle' ? [...commonParts, ...motorcycleParts] : commonParts;
+          const areas = [...parts, 'fairing_left'].map(motorArea);
+          const html = renderToStaticMarkup(React.createElement(Viewer, {
+            damageAreas: areas, vehicleType: type, totalEstimate: 0, images: [], onOpenImage() {},
+          }));
+          assert.ok(html.includes(t(`vehicleTypes.${type}`)));
+          assert.equal((html.match(/aria-controls=/g) ?? []).length, areas.length);
+          for (const [, id] of html.matchAll(/aria-controls="([^"]+)"/g)) assert.ok(html.includes(`id="${id}"`));
+          const outline = html.match(/<svg aria-hidden="true" viewBox="0 0 240 440".*?<\/svg>/)?.[0];
+          assert.ok(outline);
+          maps.push(outline);
+          for (const area of areas) {
+            const part = area.location;
+            const [x, y] = damagePoint(type, area);
+            assert.ok(x > 0 && x < 240 && y > 0 && y < 440);
+            if (part.endsWith('_left')) assert.ok(x < 120);
+            if (part.endsWith('_right')) assert.ok(x > 120);
+            assert.ok(t.has(`repairParts.${part}`));
+            assert.ok(html.includes(`title="${damageLocation(part, t)}:`));
+          }
+          assert.doesNotMatch(html, /damage\.|repairParts\.|NaN/);
+        }
+        assert.notEqual(maps[0], maps[1]);
+        for (const method of ['inspect', 'unknown']) assert.equal(damageSummary({ repair_method: method }, t), t(`terms.${method}`));
+      }
+      assert.equal(damagePoint('scooter', { location: 'fuel_tank' }), undefined);
+      assert.equal(damagePoint('motorcycle', { location: 'rear_left_door' }), undefined);
+      assert.deepEqual(damagePoint('motorcycle', { location: 'left', parts: ['lever_left'] }), damagePoint('motorcycle', { location: 'lever_left' }));
+    });
+
+    test('contact points keep vehicle-relative corners, refine door locations and withhold conflicting sides', () => {
+      const [x, y] = damagePoint('scooter', { location: 'rear_right', parts: ['fairing_right'] });
+      assert.ok(x > 120 && y > 220);
+      assert.deepEqual(damagePoint('suv', { location: 'left_side', parts: ['front_door_left'] }),
+        damagePoint('suv', { location: 'front_left_door' }));
+      assert.equal(damagePoint('motorcycle', { location: 'right_side', parts: ['engine_cover_left'] }), undefined);
+      assert.equal(damagePoint('car', { location: 'rear_right', parts: ['tail_light_left'] }), undefined);
+      assert.deepEqual(damagePoint('car', { location: 'front', parts: ['headlight_left', 'headlight_right'] }),
+        damagePoint('car', { location: 'front' }));
+    });
+
+    test('unknown or conflicting identity hides the model, tariffs, diagram, zone costs and stale payout', () => {
+      const Panel = component(path.join('claims', 'RepairEstimatePanel.tsx'), 'fr');
+      const Viewer = component(path.join('claims', 'DamageViewer.tsx'), 'fr', {
+        '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({ currency: 'EUR' }) },
+        './RepairLines': repairLines('fr'),
+      });
+      for (const [type, reasons] of [['unknown', []], ['sedan', ['vehicle_conflict']], ['car', ['unknown_vehicle']]]) {
+        const estimate = { ...motorEstimate, vehicle: { ...motorEstimate.vehicle, type }, priced: type !== 'unknown',
+          review_reasons: reasons, settlement: { net: 9888 } };
+        const state = motorClaimDisplay({ repair_estimate: estimate, total_estimated_damage: 9999,
+          payout_recommendation: { recommended_amount: 7777 }, damage_areas: [motorArea('rear', 1)] });
+        assert.equal(state.vehicleType, 'unknown');
+        assert.equal(state.needsReview, true);
+        assert.equal(state.estimatedAmount, null);
+        assert.equal(state.totalEstimate, null);
+        assert.equal(state.damageAreas[0].estimated_cost, null);
+        const html = renderToStaticMarkup(React.createElement(Panel, { estimate })) +
+          renderToStaticMarkup(React.createElement(Viewer, { ...state, images: [], onOpenImage() {} }));
+        assert.ok(html.includes(messages('fr').damage.estimate.reason[reasons[0] ?? 'unknown_vehicle']));
+        assert.doesNotMatch(html, /€|NaN|Honda|CB500F|aria-controls|T1|Berline/);
+      }
+    });
+
+    test('partial estimates show only priced costs, no deductible, quote verdict, auto approval or net', () => {
+      for (const locale of ['fr', 'en', 'de']) {
+        const Panel = component(path.join('claims', 'RepairEstimatePanel.tsx'), locale);
+        const labels = messages(locale).damage.estimate;
+        for (const reason of [null, 'inspection_required', 'incompatible_parts', 'incomplete_damage', 'unassigned_vehicle', 'side_conflict']) {
+          const estimate = { ...motorEstimate, review_reasons: reason ? [reason] : [],
+            quote: { amount: 8888, status: 'aligned', variance: 0 }, zones: [
+              { area_id: 'zone1', priced: false, total: 0 },
+              { area_id: 'zone0', priced: true, total: 180, lines: [{ part: 'lever_left' }] },
+            ] };
+          const input = { repair_estimate: estimate, payout_recommendation: { recommended_amount: 9000 },
+            damage_areas: ['left', 'frame'].map(motorArea) };
+          const state = motorClaimDisplay(input);
+          assert.equal(state.needsReview, true);
+          assert.equal(state.estimatedAmount, null);
+          assert.equal(state.damageAreas[0].estimated_cost, 180);
+          assert.equal(state.damageAreas[0].source_media_id, 'photo');
+          assert.equal(state.damageAreas[1].estimated_cost, null);
+          if (reason) assert.equal(motorClaimDisplay({ ...input, repair_estimate: { ...estimate, settlement: { net: 800 } } }).estimatedAmount, null);
+          const html = renderToStaticMarkup(React.createElement(Panel, { estimate }));
+          for (const expected of ['240', '2022–2023', labels.source.document, labels.subtotal, labels.review, labels.feeCodes.geometry, labels.feeCodes.towing]) {
+            assert.ok(html.includes(expected), expected);
+          }
+          assert.ok(!html.includes(labels.net) && !html.includes(labels.deductible) && !html.includes(labels.quoteStatus.aligned));
+          assert.doesNotMatch(html, /NaN|T1 [0-9]|damage\.estimate/);
+        }
+      }
+      const legacy = motorClaimDisplay({ payout_recommendation: { recommended_amount: 0 } });
+      assert.equal(legacy.vehicleType, 'car');
+      assert.equal(legacy.estimatedAmount, 0);
+      assert.equal(legacy.needsReview, false);
+      const approvedAmount = { payout_recommendation: { recommended_amount: 150 } };
+      assert.equal(motorClaimDisplay(approvedAmount, { orchestration: { review: { status: 'needs_review' } } }).needsReview, true);
+      assert.equal(motorClaimDisplay(approvedAmount, { extraction_provenance: { review_required: true } }).needsReview, true);
+      assert.equal(motorClaimDisplay(approvedAmount, null, { siu_referral_recommended: true }).needsReview, true);
+      assert.equal(motorClaimDisplay({ ...approvedAmount, fraud_indicators: [{ severity: 'high' }] }).needsReview, true);
+    });
+
+    test('a pending motor review blocks both forms of approval, even after selection', async () => {
+      for (const decision of ['approve', 'approve_with_conditions']) {
+        const submissions = [];
+        const state = [decision];
+        const Footer = component('UnderwritingDecisionFooter.tsx', 'en', {
+          '@/lib/api': { submitApplicationDecision: (...args) => submissions.push(args) },
+          react: { useState: initial => [state.length ? state.shift() : initial, empty] },
+        });
+        const labels = messages('en').decisions;
+        const buttons = elements(Footer({ applicationId: 'motor', hasBlockingFindings: true, blockConditionalApproval: true }))
+          .filter(node => node.type === 'button');
+        const find = key => buttons.find(button => React.Children.toArray(button.props.children).includes(labels[key]));
+        assert.equal(find(decision).props.disabled, true);
+        assert.equal(find('defer').props.disabled, false);
+        assert.equal(find('submitDecision').props.disabled, true);
+        await find('submitDecision').props.onClick();
+        assert.deepEqual(submissions, []);
+      }
+    });
+
+    test('fraud report displays the damage to each vehicle separately', () => {
+      const Panel = component(path.join('claims', 'FraudAnalysisPanel.tsx'), 'fr', {
+        '@/lib/api': {}, '../ConfidenceIndicator': empty, './ProvenanceBadge': empty, './fraudDiscrepancy': {},
+      });
+      const html = renderToStaticMarkup(React.createElement(Panel, {
+        applicationId: 'auto', variant: 'headless', open: true, savedResult: {
+          application_id: 'auto', analysis_timestamp: '2026-07-07T09:40:00Z',
+          image_analyses: [{ filename: 'scene.png', vehicle_observations: ['Moto : carter rayé', 'Fourgon : porte enfoncée'] }],
+          declaration_verification: {
+            overall_consistent: true, consistency_score: 0.85, discrepancies: [],
+            visual_observations: { cause_indicators: 'Chute compatible. Côté droit non visible.' },
+          },
+        },
+      }));
+      assert.ok(html.includes(messages('fr').fraudAnalysis.vehicleObservations));
+      assert.match(html, /<li>Moto : carter rayé<\/li><li>Fourgon : porte enfoncée<\/li>/);
+      assert.ok(html.includes('Chute compatible. Côté droit non visible.'));
+    });
+
+    test('a question is not a 0% match and can coexist with an independent contradiction', () => {
+      const Panel = component(path.join('claims', 'FraudAnalysisPanel.tsx'), 'fr', {
+        '@/lib/api': {}, '../ConfidenceIndicator': empty, './ProvenanceBadge': empty, './fraudDiscrepancy': {},
+      });
+      const labels = messages('fr').fraudAnalysis;
+      const question = 'De quel véhicule parlez-vous ?';
+      const render = (consistent, discrepancies) => renderToStaticMarkup(React.createElement(Panel, {
+        applicationId: 'auto', variant: 'headless', open: true, savedResult: {
+          application_id: 'auto', analysis_timestamp: '2026-07-07T09:40:00Z', image_analyses: [],
+          declaration_verification: {
+            overall_consistent: consistent, consistency_score: null, discrepancies, clarification_questions: [question],
+          },
+        },
+      }));
+      const unresolved = render(null, []);
+      assert.ok(unresolved.includes(labels.declarationUnresolved) && unresolved.includes(labels.clarificationQuestions));
+      assert.ok(unresolved.includes(question) && !unresolved.includes(labels.declarationInconsistent));
+      assert.doesNotMatch(unresolved, />0%/);
+      const mixed = render(false, [{ field: 'location', declared: 'Portes intactes', observed: 'Porte enfoncée' }]);
+      assert.ok(mixed.includes(labels.declarationInconsistent) && mixed.includes(question));
+      assert.match(mixed, /Portes intactes.*Porte enfoncée/);
+      assert.doesNotMatch(mixed, />0%/);
+    });
+
+    test('fraud findings depend on explicit web status, not apology words in evidence', () => {
+      const Panel = component(path.join('claims', 'FraudAnalysisPanel.tsx'), 'en', {
+        '@/lib/api': {}, '../ConfidenceIndicator': empty, './ProvenanceBadge': empty, './fraudDiscrepancy': {},
+      });
+      const render = (web) => renderToStaticMarkup(React.createElement(Panel, {
+        applicationId: 'auto', variant: 'headless', open: true, savedResult: {
+          application_id: 'auto', image_analyses: [], web_intelligence: web, analysis_timestamp: '2026-12-01T12:00:00Z',
+        },
+      }));
+      const evidence = { overall_assessment: 'Witness said sorry after the collision.', event_verified: false, confidence: 0 };
+      assert.match(render(evidence), /Witness said sorry/);
+      assert.doesNotMatch(render({ ...evidence, skipped: 'not_relevant' }), /Witness said sorry/);
+      const error = render({ ...evidence, error: 'service_error' });
+      assert.ok(error.includes(messages('en').fraudAnalysis.webVerificationUnavailable));
+      assert.doesNotMatch(error, /Witness said sorry/);
+    });
+});
+
 test('claims use six ordered business views and every detail has one primary destination', () => {
   assert.deepEqual(workspace.CLAIM_VIEWS, ['overview', 'documents', 'analysis', 'customer', 'weather', 'timeline']);
   assert.deepEqual(workspace.ANALYSIS_SECTIONS, ['summary', 'cover', 'fraud', 'web']);
   const expected = {
-    summary: 'analysis', cover: 'analysis', fraud: 'analysis', web: 'analysis',
+    summary: 'analysis', cover: 'analysis', fraud: 'analysis', web: 'analysis', comparison: 'analysis',
     evidence: 'documents', customer: 'customer', timeline: 'timeline', data: 'data', pipeline: 'pipeline',
   };
   for (const [detail, view] of Object.entries(expected)) assert.equal(workspace.claimViewForDetail(detail), view);
@@ -446,6 +702,78 @@ test('case analysis mounts just one section', () => {
   }
 });
 
+test('comparison offers only other ready motor claims and requires an explicit action', () => {
+  const Compare = component(path.join('claims', 'MotorStatementComparison.tsx'), 'fr', {
+    '@/lib/api': { compareClaimStatements: () => assert.fail('Unexpected comparison') },
+  });
+  const current = {id: 'clio', persona: 'automotive_claims', status: 'completed', file_count: 2};
+  const rejected = [
+    current, {...current, id: 'house', persona: 'habitation_claims'}, {...current, id: 'none', file_count: 0},
+    {...current, id: 'wait', processing_status: 'analyzing'}, {...current, id: 'failed', status: 'error'},
+  ];
+  const render = applications => renderToStaticMarkup(React.createElement(Compare, {current, applications}));
+  assert.ok(render(rejected).includes(messages('fr').caseCockpit.comparison.empty));
+  const html = render([...rejected, {...current, id: '208', key_fields: {Claimant: 'Luc', NumeroSinistre: 'SIN-27'}}]);
+  assert.deepEqual([...html.matchAll(/<option value="([^"]*)"/g)].map(match => match[1]), ['', '208']);
+  assert.match(html, /Luc · SIN-27/);
+  assert.match(html, /<button[^>]+disabled/);
+});
+
+test('changing drivers cancels stale comparisons and keeps quotes with the right author', async () => {
+  const current = {id: 'clio', persona: 'automotive_claims', status: 'completed', key_fields: {InsuredName: 'Maëlle'}};
+  const applications = [current, {...current, id: '208', key_fields: {DriverName: 'Luc'}},
+    {...current, id: 'pcx', key_fields: {InsuredName: 'Léa'}}];
+  const state = [], calls = [], request = {current: null};
+  let index;
+  const Compare = component(path.join('claims', 'MotorStatementComparison.tsx'), 'fr', {
+    react: {
+      ...React, useEffect: empty, useRef: () => request,
+      useState(initial) {
+        const key = index++;
+        if (!(key in state)) state[key] = initial;
+        return [state[key], value => { state[key] = value; }];
+      },
+    },
+    '@/lib/api': {
+      compareClaimStatements: (id, other, locale, signal) => new Promise(resolve => {
+        calls.push({id, other, locale, signal, resolve});
+      }),
+    },
+  });
+  const view = () => {
+    index = 0;
+    return Compare({current, applications});
+  };
+  const control = tag => elements(view()).find(node => node.type === tag).props;
+  const select = value => control('select').onChange({target: {value}});
+  const observations = [{topic: 'movement', status: 'conflict', first: ['il etait arreté'],
+    second: ['ma 208 avançait'], reading: 'À quel instant ?'}];
+  const result = {match: 'possible', anchors: [], observations};
+  select('208');
+  assert.equal(calls.length, 0);
+  const stale = control('button').onClick();
+  assert.ok(control('button').disabled);
+  select('pcx');
+  assert.ok(calls[0].signal.aborted);
+  const different = control('button').onClick();
+  calls[1].resolve({...result, match: 'incompatible'});
+  await different;
+  calls[0].resolve(result);
+  await stale;
+  const unmatched = renderToStaticMarkup(view());
+  assert.ok(unmatched.includes(messages('fr').caseCockpit.comparison.match.incompatible));
+  assert.doesNotMatch(unmatched, /ma 208 avançait/);
+  select('208');
+  const compared = control('button').onClick();
+  const {id, other, locale} = calls[2];
+  assert.deepEqual([id, other, locale], ['clio', '208', 'fr']);
+  calls[2].resolve(result);
+  await compared;
+  assert.match(renderToStaticMarkup(view()), /Maëlle<\/figcaption>.*il etait arreté.*Luc<\/figcaption>.*ma 208 avançait/);
+  select('pcx');
+  assert.doesNotMatch(renderToStaticMarkup(view()), /ma 208 avançait/);
+});
+
 test('case tabs support arrows, Home, End and roving focus', () => {
   const Tabs = component(path.join('case', 'CaseTabs.tsx'), 'en', {
     react: {...React, useRef: () => ({current: {}})},
@@ -543,4 +871,52 @@ test('customer message body and subject are editable drafts, not an automatic se
   assert.equal(state[2].body, 'Reviewed draft');
   nodes.find(node => node.type === 'input').props.onChange({ target: { value: 'Reviewed subject' } });
   assert.equal(state[2].subject, 'Reviewed subject');
+});
+
+test('Constaquick inbox: live sends wait for the simulation and the two Niort drivers are matched', () => {
+  const inbox = load('constaquickInbox.ts', libDir);
+  const manifest = JSON.parse(fs.readFileSync(path.join(srcDir, '..', 'public', 'demo', 'constaquick', 'manifest.json'), 'utf8'));
+  const byId = Object.fromEntries(manifest.declarations.map(d => [d.id, d]));
+  const live = manifest.declarations.filter(d => d.arrival === 'live').map(d => d.id);
+  assert.deepEqual(live, ['luc-gautier-niort']);
+  assert.ok(!inbox.receivedDeclarations(manifest, new Set()).some(d => d.arrival === 'live'));
+  assert.equal(inbox.nextLiveDeclaration(manifest, new Set()).id, 'luc-gautier-niort');
+  const all = inbox.receivedDeclarations(manifest, new Set(live));
+  assert.equal(all[0].id, 'luc-gautier-niort', 'the simulated arrival comes first');
+  assert.deepEqual(all.slice(1).map(d => d.id), ['camille-durand-issy', 'maelle-verdier-niort']);
+  assert.equal(inbox.nextLiveDeclaration(manifest, new Set(live)), undefined);
+  assert.deepEqual(inbox.sameAccident(byId['maelle-verdier-niort'], all).map(d => d.id), ['luc-gautier-niort']);
+  assert.deepEqual(inbox.sameAccident(byId['camille-durand-issy'], all), []);
+  assert.equal(inbox.caseForReference([{ id: 'app-1', intake: { reference: byId['luc-gautier-niort'].reference } }], byId['luc-gautier-niort'].reference), 'app-1');
+  for (const declaration of manifest.declarations) {
+    for (const file of declaration.files) {
+      const bytes = fs.readFileSync(path.join(srcDir, '..', 'public', 'demo', file.path));
+      assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), file.sha256, file.path);
+    }
+    const intake = inbox.intakeFor(declaration);
+    assert.match(intake.reference, /^CQ-\d{8}-[A-Z0-9]{6}$/);
+    assert.ok(intake.to_complete.every(item => item.section >= 1 && item.section <= 15 && item.label));
+  }
+});
+
+test('the intake banner names the constat boxes once in the UI language, at the Paris send time', () => {
+  const IntakeBanner = component(path.join('claims', 'IntakeBanner.tsx'), 'fr');
+  const intake = {
+    channel: 'constaquick', simulated: true, reference: 'CQ-20260423-ABCDEF', sent_at: '2026-04-23T14:12:05Z',
+    case_number: 'SIN-2026-123456', signatures_on_site: 2,
+    to_complete: [
+      { section: 9, vehicle: 'B', label: 'Conducteur : nom' },
+      { section: 9, vehicle: 'B', label: 'Permis de conduire' },
+      { section: 13, vehicle: null, label: 'Croquis : signaux' },
+    ],
+  };
+  const html = renderToStaticMarkup(React.createElement(IntakeBanner, { intake }));
+  assert.match(html, /Reçu via Constaquick/);
+  assert.match(html, /Envoi simulé/);
+  assert.match(html, /16:12/);
+  assert.equal(html.split('Case 9 B · Conducteur').length - 1, 1);
+  assert.match(html, /Case 13 · Croquis de l’accident/);
+  assert.match(html, /2 signatures à recueillir sur place/);
+  const en = renderToStaticMarkup(React.createElement(component(path.join('claims', 'IntakeBanner.tsx'), 'en'), { intake: { ...intake, to_complete: [] } }));
+  assert.match(en, /No box flagged as incomplete when sent/);
 });

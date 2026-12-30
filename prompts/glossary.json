@@ -344,6 +344,20 @@
       "language": "en",
       "categories": [
         {
+          "id": "french_motor_statements",
+          "name": "French motor statements",
+          "terms": [
+            {"abbreviation": "AVG", "meaning": "Front left (avant gauche), facing forward in the vehicle", "context": "Position of a vehicle part"},
+            {"abbreviation": "AVD", "meaning": "Front right (avant droit), facing forward in the vehicle", "context": "Position of a vehicle part"},
+            {"abbreviation": "ARG", "meaning": "Rear left (arrière gauche), facing forward in the vehicle", "context": "Position of a vehicle part"},
+            {"abbreviation": "ARD", "meaning": "Rear right (arrière droit), facing forward in the vehicle", "context": "Position of a vehicle part"},
+            {"abbreviation": "PC", "meaning": "Bumper (pare-chocs) only in a bodywork context; ask if ambiguous", "context": "PC rayé means scratched bumper"},
+            {"abbreviation": "AR", "meaning": "Rear (arrière) for a part, acknowledgement of receipt for mail", "context": "Feu AR versus courrier avec AR"},
+            {"abbreviation": "VL", "meaning": "Light vehicle (véhicule léger), not necessarily the insured vehicle", "context": "Check which driver is speaking"},
+            {"abbreviation": "2RM", "meaning": "Motorized two-wheeler (deux-roues motorisé)", "context": "Motorcycle or scooter; confirm the model"}
+          ]
+        },
+        {
           "id": "damage",
           "name": "Damage Assessment",
           "terms": [

@@ -190,6 +190,37 @@ def _settings(tmp_path):
     )
 
 
+def test_motor_field_fallback_preserves_a_late_correction_instead_of_photo_prose(tmp_path):
+    claim = ApplicationMetadata(
+        id="app1",
+        created_at="2026-01-01T00:00:00Z",
+        external_reference=None,
+        status="extracted",
+        persona="automotive_claims",
+        files=[
+            StoredFile(filename=name, path=name, extracted=True)
+            for name in ("message.pdf", "scene.png")
+        ],
+    )
+    correction = "rectif : feu ARD, pas ARG"
+    written = "bjr, le feu ARG... " + "suite " * 1500 + correction
+    caption = "Photo : carénage de scooter"
+    claim.markdown_pages = [
+        {"file": "message.pdf", "page_number": 1, "markdown": written},
+        {"file": "scene.png", "page_number": 2, "markdown": caption},
+    ]
+    claim.document_markdown = written + "\n\n" + caption
+    with (
+        patch("app.processing.chat_completion", return_value={"content": "{}"}) as chat,
+        patch("app.processing.save_application_metadata"),
+    ):
+        result = run_content_understanding_for_files(_settings(tmp_path), claim)
+    sent = chat.call_args.args[1][-1]["content"]
+    assert len(sent) <= 8000 and sent.startswith("bjr, le feu ARG")
+    assert sent.endswith(correction) and "passage omis" in sent
+    assert caption not in sent and caption in result.document_markdown
+
+
 def test_files_are_extracted_in_parallel_and_merged_in_upload_order(tmp_path):
     names = [f"doc{i}.docx" for i in range(6)]
     lock = threading.Lock()

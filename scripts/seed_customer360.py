@@ -2,8 +2,8 @@
 """
 Seed Customer 360 data.
 
-Creates 3 customer profiles with realistic cross-persona journey events
-and rich application metadata that populates the persona workbench views.
+Creates the legacy multi-product profiles and the French motor customers with
+journey events and application metadata for the persona workbench views.
 
 Uses save_application_metadata() which delegates to the configured storage
 provider (local filesystem or Azure Blob Storage).
@@ -27,7 +27,9 @@ from app.customer360 import (
     CustomerJourneyEvent,
     CustomerProfile,
     RiskCorrelation,
-    delete_customer,
+    load_customer_journey,
+    load_customer_profile,
+    load_customer_risk_correlations,
     save_customer_journey,
     save_customer_profile,
     save_customer_risk_correlations,
@@ -44,6 +46,7 @@ from app.storage import (
 from scripts.seed_data.underwriting import get_underwriting_apps
 from scripts.seed_data.claims import get_claims_apps
 from scripts.seed_data.mortgage import get_mortgage_apps
+from scripts.seed_data.motor import MOTOR_BY_ID, MOTOR_CLAIMS, MotorClaim, euros, french_date
 
 
 # =============================================================================
@@ -56,9 +59,7 @@ SEED_APP_IDS = [
     # Mortgage (8)
     "app-sc-mtg-001", "app-mw-mtg-001", "app-pp-mtg-001", "app-mtg-004", "app-mtg-005",
     "app-mtg-006", "app-mtg-007", "app-mtg-008",
-    # Automotive claims (8)
-    "app-sc-auto-001", "app-pp-auto-001", "app-auto-003", "app-auto-004", "app-auto-005",
-    "app-auto-006", "app-auto-007", "app-auto-008",
+    *MOTOR_BY_ID,
     # Health claims (8)
     "app-mw-hc-001", "app-hc-002", "app-hc-003", "app-hc-004", "app-hc-005",
     "app-hc-006", "app-hc-007", "app-hc-008",
@@ -123,6 +124,8 @@ def _save_app_from_dict(
         extracted_fields=app_dict.get("extracted_fields"),
         confidence_summary=app_dict.get("confidence_summary"),
         risk_analysis=app_dict.get("risk_analysis"),
+        extraction_provenance=app_dict.get("extraction_provenance"),
+        processing_error=app_dict.get("processing_error"),
     )
     save_application_metadata(storage_root, metadata)
 
@@ -131,9 +134,15 @@ def seed_applications(storage_root: str) -> int:
     """Seed all rich application data. Returns count of apps created."""
     all_apps = get_underwriting_apps() + get_claims_apps() + get_mortgage_apps()
     demo_files = _resolve_demo_files(all_apps)  # fail before touching storage
+    for case in MOTOR_CLAIMS:
+        owner = case.customer
+        previous = load_customer_profile(storage_root, owner.id)
+        if previous and previous.name != owner.name:
+            raise ValueError(f"Conflicting demo customer: {owner.id}")
     _clean_old_seed_apps(storage_root)
     for app_dict in all_apps:
         _save_app_from_dict(storage_root, app_dict, demo_files)
+    seed_motor_customers(storage_root)
     return len(all_apps)
 
 
@@ -163,6 +172,120 @@ def _upload_customers_to_blob(storage_root: str, settings) -> None:
 # =============================================================================
 # Customer profile & journey seeding
 # =============================================================================
+
+
+def motor_journey(case: MotorClaim) -> list[CustomerJourneyEvent]:
+    """Keep a submitted amount distinct from approval, payment and any later recovery."""
+    identity = {
+        "vehicle": case.vehicle.label,
+        "policy_number": case.policy.number,
+        "claim_number": case.number,
+        "loss_date": french_date(case.loss),
+    }
+    amount = {"repair_estimate": euros(case.amount)} if case.amount is not None else {}
+    status = {
+        "error": "error",
+        "under_investigation": "investigating",
+        "pending": "pending",
+        "completed": "in_progress",
+    }[case.status]
+
+    def event(day: str, kind: str, title: str, summary: str, metrics: dict) -> CustomerJourneyEvent:
+        return CustomerJourneyEvent(
+            date=day,
+            persona="automotive_claims",
+            application_id=case.app_id,
+            event_type=kind,
+            title=f"{title} — {case.vehicle.label}",
+            summary=summary,
+            status="closed" if kind == "claim_resolved" else status,
+            risk_level=case.risk,
+            key_metrics={**identity, **metrics},
+        )
+
+    events = [
+        event(
+            case.declaration,
+            "claim_filed",
+            "Déclaration de sinistre",
+            case.summary,
+            {} if case.estimate_received else amount,
+        )
+    ]
+    if case.estimate_received:
+        events.append(
+            event(
+                case.estimate_received,
+                "estimate_received",
+                "Chiffrage reçu",
+                f"Coût des réparations : {amount['repair_estimate']} TTC. "
+                + " ".join(case.warnings),
+                amount,
+            )
+        )
+    if case.closed and case.paid is not None:
+        events.append(
+            event(
+                case.closed,
+                "claim_resolved",
+                "Sinistre réglé",
+                f"Indemnité versée : {euros(case.paid)}.",
+                {**amount, "payout": euros(case.paid)},
+            )
+        )
+    return events
+
+
+def seed_motor_customers(storage_root: str) -> None:
+    """Bootstrap also calls seed_applications directly, without running this script's main."""
+    for case in MOTOR_CLAIMS:
+        owner = case.customer
+        profile = CustomerProfile(
+            id=owner.id,
+            name=owner.name,
+            date_of_birth=owner.born,
+            email=owner.email,
+            phone=owner.phone,
+            address=owner.address,
+            customer_since=owner.since,
+            risk_tier="high" if case.risk == "high" else "low",
+            tags=list(owner.tags),
+            notes="Dossier fictif de démonstration.",
+        )
+        retained = [
+            event
+            for event in load_customer_journey(storage_root, owner.id)
+            if event.application_id != case.app_id
+        ]
+        save_customer_profile(storage_root, profile)
+        save_customer_journey(storage_root, owner.id, retained + motor_journey(case))
+
+    # The old CLI attached the French dossiers to two unrelated Canadian journeys.
+    for customer_id, app_id in (
+        ("CUST-SC-001", "app-sc-auto-001"),
+        ("CUST-PP-003", "app-pp-auto-001"),
+    ):
+        events = load_customer_journey(storage_root, customer_id)
+        retained = [event for event in events if event.application_id != app_id]
+        if len(retained) == len(events):
+            continue
+        save_customer_journey(storage_root, customer_id, retained)
+        stale = {
+            "Consistent Low-Risk Profile",
+            "Multi-Product Risk Accumulation",
+            "Financial Stress Indicators",
+        }
+        correlations = load_customer_risk_correlations(storage_root, customer_id)
+        save_customer_risk_correlations(
+            storage_root,
+            customer_id,
+            [
+                c
+                for c in correlations
+                if c.title not in stale or "automotive_claims" not in c.personas_involved
+            ],
+        )
+
 
 # (keeping _create_application for backward compat but it's no longer the
 #  primary path — rich data comes from seed_data modules)
@@ -293,54 +416,21 @@ def create_sarah_chen(storage_root: str) -> None:
                 "rate": "3.49% fixed",
             },
         ),
-        CustomerJourneyEvent(
-            date="2024-11-18",
-            persona="automotive_claims",
-            application_id="app-sc-auto-001",
-            event_type="claim_filed",
-            title="Auto Claim Filed — Rear-End Collision",
-            summary="Minor rear-end collision at intersection. Other driver at fault (confirmed by police report). Damage to rear bumper and trunk lid.",
-            status="completed",
-            risk_level="low",
-            key_metrics={
-                "claim_type": "Collision",
-                "damage_severity": "Minor",
-                "repair_estimate": "$3,200",
-                "liability": "Other party at fault",
-            },
-        ),
-        CustomerJourneyEvent(
-            date="2024-12-02",
-            persona="automotive_claims",
-            application_id="app-sc-auto-001",
-            event_type="claim_resolved",
-            title="Auto Claim — Settled",
-            summary="Claim settled. $3,200 repair completed at authorized shop. Subrogation initiated against at-fault party's insurer. No injuries reported.",
-            status="closed",
-            risk_level="low",
-            key_metrics={
-                "payout": "$3,200",
-                "fraud_risk": "None",
-                "injuries": "None",
-                "decision": "Approved",
-                "settlement_type": "Direct Repair",
-            },
-        ),
     ]
 
     correlations = [
         RiskCorrelation(
             severity="info",
             title="Consistent Low-Risk Profile",
-            description="Customer maintains a low-risk profile across all product lines — life insurance approved at standard-plus rates, mortgage well within OSFI B-20 limits, and auto claim was a straightforward not-at-fault incident.",
-            personas_involved=["underwriting", "mortgage_underwriting", "automotive_claims"],
+            description="Life insurance approved at standard-plus rates, mortgage well within OSFI B-20 limits.",
+            personas_involved=["underwriting", "mortgage_underwriting"],
         ),
     ]
 
     save_customer_profile(storage_root, profile)
     save_customer_journey(storage_root, customer_id, events)
     save_customer_risk_correlations(storage_root, customer_id, correlations)
-    print(f"  ✓ Created {profile.name} ({customer_id}) — 3 products, 6 events")
+    print(f"  ✓ Created {profile.name} ({customer_id}) — 2 products, 4 events")
 
 
 def create_marcus_williams(storage_root: str) -> None:
@@ -506,40 +596,6 @@ def create_priya_patel(storage_root: str) -> None:
 
     events = [
         CustomerJourneyEvent(
-            date="2025-09-10",
-            persona="automotive_claims",
-            application_id="app-pp-auto-001",
-            event_type="claim_filed",
-            title="Auto Claim Filed — Significant Collision",
-            summary="Major collision on Highway 401. Extensive front-end damage to 2023 BMW X5. Single-vehicle incident — claims to have swerved to avoid debris. Reported 72 hours after incident.",
-            status="in_progress",
-            risk_level="high",
-            key_metrics={
-                "claim_type": "Collision — Single Vehicle",
-                "damage_severity": "Major",
-                "repair_estimate": "$18,500",
-                "vehicle": "2023 BMW X5",
-                "delayed_reporting": "Yes (72hrs)",
-            },
-        ),
-        CustomerJourneyEvent(
-            date="2025-09-25",
-            persona="automotive_claims",
-            application_id="app-pp-auto-001",
-            event_type="investigation_opened",
-            title="Auto Claim — Under Investigation",
-            summary="SIU investigation initiated. Two fraud indicators: (1) inconsistency between reported damage pattern and photos — front-end impact inconsistent with swerve maneuver; (2) 72-hour reporting delay with no police report filed. Damage photos submitted appear to show pre-existing wear on adjacent panels.",
-            status="investigating",
-            risk_level="high",
-            key_metrics={
-                "fraud_risk": "High",
-                "red_flags": "2",
-                "red_flag_details": "Inconsistent damage pattern, delayed reporting",
-                "siu_assigned": "Yes",
-                "decision": "Under Investigation",
-            },
-        ),
-        CustomerJourneyEvent(
             date="2025-10-01",
             persona="underwriting",
             application_id="app-pp-uw-001",
@@ -614,18 +670,6 @@ def create_priya_patel(storage_root: str) -> None:
 
     correlations = [
         RiskCorrelation(
-            severity="critical",
-            title="Multi-Product Risk Accumulation",
-            description="New customer (6 months) with concurrent applications across 3 product lines, all showing elevated risk: auto claim under SIU investigation for fraud indicators, life insurance pending with aviation risk, and mortgage declined for financial overextension. The pattern of simultaneous applications combined with the auto claim investigation warrants a holistic risk review.",
-            personas_involved=["automotive_claims", "underwriting", "mortgage_underwriting"],
-        ),
-        RiskCorrelation(
-            severity="warning",
-            title="Financial Stress Indicators",
-            description="Mortgage declined due to GDS/TDS exceeding limits with variable self-employment income. Combined with a high-value auto claim ($18,500) under investigation, there may be financial pressure that is relevant to the fraud assessment.",
-            personas_involved=["mortgage_underwriting", "automotive_claims"],
-        ),
-        RiskCorrelation(
             severity="info",
             title="Pending Life Insurance — Aviation Risk",
             description="Life insurance application pending aviation medical documentation. This is an isolated risk factor (recreational pilot) not directly correlated with other product risks, but the overall customer risk profile should inform the underwriting decision.",
@@ -636,21 +680,22 @@ def create_priya_patel(storage_root: str) -> None:
     save_customer_profile(storage_root, profile)
     save_customer_journey(storage_root, customer_id, events)
     save_customer_risk_correlations(storage_root, customer_id, correlations)
-    print(f"  ✓ Created {profile.name} ({customer_id}) — 3 products, 6 events")
+    print(f"  ✓ Created {profile.name} ({customer_id}) — 2 products, 4 events")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Seed Customer 360 data")
     parser.add_argument(
         "--storage-root",
-        default="data",
-        help="Storage root directory (default: data)",
+        help="Storage root directory (default: UW_APP_STORAGE_ROOT or data)",
     )
     args = parser.parse_args()
 
     # Initialize storage provider (supports local and Azure Blob)
     from app.storage_providers import init_storage_provider, StorageSettings
     settings = StorageSettings.from_env()
+    args.storage_root = args.storage_root or settings.local_root
+    settings.local_root = args.storage_root
     init_storage_provider(settings)
     print(f"Storage provider: {settings.backend.value}")
 
@@ -677,7 +722,7 @@ def main() -> None:
         _upload_customers_to_blob(args.storage_root, settings)
 
     print()
-    print("Done! 3 customer profiles + 9 rich applications seeded.")
+    print(f"Done! {3 + len(MOTOR_CLAIMS)} profiles + {app_count} rich applications seeded.")
 
 
 if __name__ == "__main__":

@@ -24,7 +24,7 @@ interface ClientSentimentPanelProps {
   /** Claim nature for sensitivity scoring */
   claimNature: string;
   /** Estimated amount */
-  estimatedAmount: number;
+  estimatedAmount: number | null;
   /** Explicit currency of the estimated amount, otherwise the user's reference currency. */
   currency?: CurrencyCode;
   /** Number of days since claim was filed */
@@ -76,24 +76,19 @@ export default function ClientSentimentPanel({
   const tSentiment = useTranslations('clientSentiment');
   const locale = useLocale();
   const { currency: referenceCurrency } = useReferenceCurrency();
-  const formattedAmount = formatAmount(estimatedAmount, currency ?? referenceCurrency, locale, { maximumFractionDigits: 0 });
+  const formattedAmount = estimatedAmount == null ? '' : formatAmount(estimatedAmount, currency ?? referenceCurrency, locale, { maximumFractionDigits: 0 });
   const sentiment = useMemo<SentimentResult>(() => {
     // ── Prefer backend Sentiment Agent result ──
     if (backendSentiment && typeof backendSentiment.score === 'number') {
       const visual = levelToVisual(backendSentiment.level, backendSentiment.score);
-      const factors: SentimentResult['factors'] = (backendSentiment.factors || []).map(f => {
-        const isNeg = /frustrat|stress|élevé|critique|négatif|urgent|prolongé|traumat|insécur/i.test(f);
-        const isPos = /satisf|fidèle|confiance|modéré|acceptable|rapide|positif|serein/i.test(f);
-        return { label: '', impact: isNeg ? 'negative' as const : isPos ? 'positive' as const : 'neutral' as const, detail: f };
-      });
-      const iconMap: Record<string, typeof Phone> = { téléphone: Phone, empathi: Heart, accélér: Clock, proactif: MessageCircle, étapes: UserCheck, standard: TrendingUp };
+      const factors: SentimentResult['factors'] = (backendSentiment.factors || []).map(detail => ({
+        label: '', impact: 'neutral', detail,
+      }));
       const suggestions: SentimentResult['suggestions'] = (backendSentiment.suggestions || []).map(s => {
-        let icon: typeof Phone = MessageCircle;
         let priority: 'high' | 'medium' | 'low' = 'medium';
-        for (const [keyword, ic] of Object.entries(iconMap)) { if (s.toLowerCase().includes(keyword)) { icon = ic; break; } }
         if (backendSentiment.score >= 70) priority = 'high';
         else if (backendSentiment.score < 30) priority = 'low';
-        return { icon, label: s, priority };
+        return { icon: MessageCircle, label: s, priority };
       });
       return { ...visual, level: (backendSentiment.level === 'moderate' ? 'concerned' : backendSentiment.level) as SentimentLevel, score: backendSentiment.score, factors, suggestions, isAI: true };
     }
@@ -104,13 +99,13 @@ export default function ClientSentimentPanel({
     const suggestions: SentimentResult['suggestions'] = [];
 
     // Factor 1: Claim value impact on stress
-    if (estimatedAmount > 10000) {
+    if (estimatedAmount != null && estimatedAmount > 10000) {
       score += 25;
       factors.push({ label: tSentiment('factors.highAmount'), impact: 'negative', detail: tSentiment('factorDetails.highAmount', { amount: formattedAmount }) });
-    } else if (estimatedAmount > 5000) {
+    } else if (estimatedAmount != null && estimatedAmount > 5000) {
       score += 15;
       factors.push({ label: tSentiment('factors.significantAmount'), impact: 'negative', detail: tSentiment('factorDetails.significantAmount', { amount: formattedAmount }) });
-    } else {
+    } else if (estimatedAmount != null) {
       factors.push({ label: tSentiment('factors.moderateAmount'), impact: 'positive', detail: tSentiment('factorDetails.moderateAmount', { amount: formattedAmount }) });
     }
 

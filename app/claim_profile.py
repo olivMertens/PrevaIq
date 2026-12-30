@@ -17,11 +17,12 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Optional
 
+from .claim_narrative import READING_RULES, declaration_excerpt, declaration_source_text
 from .utils import setup_logging
 
 logger = setup_logging()
 
-PROFILE_VERSION = "1"
+PROFILE_VERSION = "2"
 
 PERILS = (
     "collision", "hail", "storm", "flood", "snow_ice", "lightning", "heavy_rain",
@@ -44,8 +45,6 @@ DECLARATION_FIELDS = (
     "DescriptionSinistre", "Description", "IncidentDescription", "WeatherConditions",
     "RoadConditions",
 )  # fmt: skip
-_MARKDOWN_EXCERPT = 4000
-
 _SYSTEM_PROMPT = (
     "You code insurance claim declarations. Read the declaration (any language) and return "
     "only a JSON object with these keys:\n"
@@ -62,7 +61,12 @@ _SYSTEM_PROMPT = (
     'false when weather is absent or explicitly denied ("no rain", "dry road").\n'
     '- "repeat_loss": true when the declaration says the same loss happened before.\n'
     '- "fraud_mentioned": true when the declaration itself mentions suspected fraud.\n'
-    "A denied event is not declared. Return codes only, no prose."
+    '- "has_statement": true when the documents include the claimant’s own account of the '
+    "incident, even an incomplete message. A garage quote, image description, extracted "
+    "summary or insurer reply alone is not a statement.\n"
+    "Prefer the original account over extracted summaries. Do not count a denied, withdrawn, "
+    "hypothetical or unclear cause, or interpret a repetition as another loss. "
+    "Return codes only, no prose.\n" + READING_RULES
 )
 
 
@@ -81,15 +85,27 @@ def _fields_by_name(extracted: Optional[Mapping[str, Any]]) -> dict[str, str]:
 
 
 def declaration_text(app_md: Any) -> str:
-    """What the claimant declared: the declaration fields, else the start of the documents."""
-    values = _fields_by_name(getattr(app_md, "extracted_fields", None))
+    """Keep the actual motor account: extracted fields can omit a later correction."""
+    motor = getattr(app_md, "persona", None) == "automotive_claims"
+    if motor:
+        from .claims.motor_vehicles import document_fields
+
+        values = _fields_by_name(document_fields(app_md))
+    else:
+        values = _fields_by_name(getattr(app_md, "extracted_fields", None))
     lines = [
         f"{name}: {values[name.lower()]}" for name in DECLARATION_FIELDS if values.get(name.lower())
     ]
-    if lines:
-        return "\n".join(lines)
-    markdown = str(getattr(app_md, "document_markdown", None) or "").strip()
-    return markdown[:_MARKDOWN_EXCERPT]
+    fields = "\n".join(lines)
+    if fields and not motor:
+        return fields
+    original = declaration_source_text(app_md).strip()
+    if fields and original:
+        fields = declaration_excerpt(fields, 1000)
+        return declaration_excerpt(
+            f"Extracted fields:\n{fields}\n\nOriginal documents:\n{original}"
+        )
+    return declaration_excerpt(original or fields)
 
 
 def declaration_hash(text: str) -> str:
@@ -107,12 +123,14 @@ def _codes(values: Any, allowed: Iterable[str]) -> list[str]:
 def normalize_profile(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Keep known codes and booleans only, whatever the model returned."""
     perils = _codes(raw.get("perils"), PERILS)
+    statement = raw.get("has_statement")
     return {
         "perils": perils,
         "weather_related": raw.get("weather_related") is True
         or bool(WEATHER_PERILS.intersection(perils)),
         "repeat_loss": raw.get("repeat_loss") is True,
         "fraud_mentioned": raw.get("fraud_mentioned") is True,
+        **({"has_statement": statement} if isinstance(statement, bool) else {}),
     }
 
 
@@ -206,6 +224,19 @@ def repeat_loss_declared(app_md: Any) -> bool:
 
 def fraud_mentioned(app_md: Any) -> bool:
     return _flag(app_md, "fraud_mentioned")
+
+
+def has_statement(app_md: Any) -> bool | None:
+    """Only an explicit answer about the current text can override the filename check."""
+    profile = getattr(app_md, "claim_profile", None)
+    if (
+        not isinstance(profile, dict)
+        or not isinstance(profile.get("has_statement"), bool)
+        or not profile_is_current(app_md)
+        or not declaration_source_text(app_md).strip()
+    ):
+        return None
+    return profile["has_statement"]
 
 
 _BACKFILL_LOCK = Path(tempfile.gettempdir()) / "prevaiq-claim-profile-backfill.lock"

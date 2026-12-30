@@ -86,6 +86,15 @@ def test_application_jurisdiction_reads_extracted_fields() -> None:
     assert application_jurisdiction(SimpleNamespace()).country == "FR"
 
 
+def test_structured_claim_country_takes_precedence_over_other_party_contact_details():
+    app = SimpleNamespace(
+        extracted_fields=_fields(ClaimCountry="FR", AdresseTiers="CH-8400 Winterthur")
+    )
+    assert application_jurisdiction(app) == FRANCE
+    app.extracted_fields = _fields(ClaimCountry="CH", TelephoneTiers="+33 1 23 45 67 89")
+    assert application_jurisdiction(app).currency == "CHF"
+
+
 def test_swiss_language_defaults_to_german() -> None:
     assert swiss_language(None) == "de"
     assert swiss_language("abcd") == "de"

@@ -22,21 +22,9 @@ import { ApplicationListItem } from '@/lib/types';
 import StatusBadge from './StatusBadge';
 import { readableAccent } from '@/lib/brand';
 import CaseTitle from '../case/CaseTitle';
-import { localizeApplicationTitle, localizeClaimSubject } from '@/lib/applicationDisplay';
+import { getInsuredName, localizeApplicationTitle, localizeClaimSubject } from '@/lib/applicationDisplay';
 
 const PAGE_SIZE = 10;
-
-// Extract display name from key_fields
-function getInsuredName(kf?: Record<string, string>): string | null {
-  if (!kf) return null;
-  return (
-    kf.NomAssure || kf.AssuréNom || kf.InsuredName || kf.Assure || kf.Assuré ||
-    kf.NomClient || kf.ClientName || kf.PolicyholderName || kf.NomSouscripteur ||
-    kf.ApplicantName || kf.PatientName || kf.Claimant || kf.ClaimantName ||
-    kf.Conducteur || kf.DriverName || kf.NomConducteur || kf.Borrower ||
-    kf.BorrowerName || kf.BorrowerFullName || kf.Emprunteur || null
-  );
-}
 
 function getClaimType(kf?: Record<string, string>): string | null {
   if (!kf) return null;

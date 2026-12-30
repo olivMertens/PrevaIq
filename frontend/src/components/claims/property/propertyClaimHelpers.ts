@@ -41,6 +41,7 @@ export function getFieldValue(extractedFields: Record<string, unknown>, keys: st
 // Fields belonging to dossier info (personal/policy)
 export const DOSSIER_FIELDS = new Set([
   'NomAssure', 'AssuréNom', 'AssuréPrenom', 'AdresseAssure',
+  'InsuredName', 'Claimant', 'ClaimantName', 'PolicyNumber',
   'EmailAssure', 'TelephoneAssure', 'NumeroContrat', 'NumeroPolice',
   'NumeroSocietaire', 'FormuleContrat', 'NomSouscripteur',
   'DateNaissance', 'Profession', 'NumeroSecuriteSociale',
@@ -63,11 +64,19 @@ export const DOMMAGES_FIELDS = new Set([
 // Get translated label for a field name (t = useTranslations('claims') from caller)
 export type TranslateFn = (key: string, values?: any) => string;
 
-export function getFieldLabel(fieldName: string, t?: TranslateFn): string {
-  if (t) {
-    try { return t(`fields.${fieldName}`); } catch { /* fall through */ }
-  }
-  return fieldName;
+const claimFieldLabels = new Map([
+  ['InsuredName', 'fields.NomAssure'],
+  ['ClaimantName', 'fields.Claimant'],
+  ['ClaimNumber', 'claimNumber'],
+  ['NumeroSinistre', 'claimNumber'],
+  ['ReferenceDossier', 'formatLabels.refDossier'],
+  ['DateOfLoss', 'fields.DateSinistre'],
+  ['PolicyNumber', 'policyNumber'],
+]);
+
+export function getFieldLabel(fieldName: string, t?: TranslateFn & { has?: (key: string) => boolean }): string {
+  const key = claimFieldLabels.get(fieldName) ?? `fields.${fieldName}`;
+  return !t || t.has?.(key) === false ? fieldName : t(key);
 }
 
 // Detect file type from filename

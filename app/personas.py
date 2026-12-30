@@ -2348,6 +2348,14 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
         },
         
         # ===== Vehicle Information =====
+        "ClaimCountry": {
+            "type": "string",
+            "description": "Country of the loss (FR or CH), never the other party's address. Use unknown if not established.",
+            "method": "classify",
+            "enum": ["FR", "CH", "unknown"],
+            "sources": ["document"],
+            "estimateSourceAndConfidence": True
+        },
         "VehicleVIN": {
             "type": "string",
             "description": "Vehicle Identification Number (17 characters).",
@@ -2355,16 +2363,24 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
             "sources": ["document", "image"],
             "estimateSourceAndConfidence": True
         },
+        "VehicleType": {
+            "type": "string",
+            "description": "Insured vehicle only, never the other party. Use unknown if not established.",
+            "method": "classify",
+            "enum": ["car", "hatchback", "sedan", "suv", "motorcycle", "scooter", "unknown"],
+            "sources": ["document"],
+            "estimateSourceAndConfidence": True
+        },
         "VehicleMake": {
             "type": "string",
-            "description": "Vehicle manufacturer (e.g., Toyota, Ford, BMW).",
+            "description": "Insured vehicle manufacturer, not the other party.",
             "method": "extract",
             "sources": ["document", "image"],
             "estimateSourceAndConfidence": True
         },
         "VehicleModel": {
             "type": "string",
-            "description": "Vehicle model name (e.g., Camry, F-150, X5).",
+            "description": "Insured vehicle model and generation if stated (e.g., Clio V, PCX 125).",
             "method": "extract",
             "sources": ["document", "image"],
             "estimateSourceAndConfidence": True
@@ -2385,7 +2401,7 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
         },
         "LicensePlate": {
             "type": "string",
-            "description": "Vehicle license plate number.",
+            "description": "Insured vehicle license plate number, not the other party.",
             "method": "extract",
             "sources": ["document", "image", "video"],
             "estimateSourceAndConfidence": True
@@ -2559,7 +2575,14 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
         # ===== Repair Estimate (Document-Derived) =====
         "EstimateTotal": {
             "type": "string",
-            "description": "Total repair estimate amount.",
+            "description": "Garage repair quote including VAT for the insured vehicle. Not towing, third-party costs or an expert appraisal.",
+            "method": "extract",
+            "sources": ["document"],
+            "estimateSourceAndConfidence": True
+        },
+        "RepairInvoiceTotal": {
+            "type": "string",
+            "description": "Final garage repair invoice including VAT for the insured vehicle, excluding separate towing bills.",
             "method": "extract",
             "sources": ["document"],
             "estimateSourceAndConfidence": True
@@ -2750,7 +2773,7 @@ AUTOMOTIVE_CLAIMS_FIELD_SCHEMA = {
 # (autoClaimsImageAnalyzer) and the vision-model fallback both return these fields,
 # so every consumer reads the same contract. Bump AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION
 # whenever the schema changes: the analyzer is replaced on its next use.
-AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "4"
+AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION = "6"
 
 _VEHICLE_ZONES = [
     "front", "front_left", "front_right", "left_side", "right_side",
@@ -2759,7 +2782,7 @@ _VEHICLE_ZONES = [
 
 # Damaged part codes, with the vehicle's own side: the photo analysis and the visual damage
 # analysis name them, and the repair cost reference (app/claims/repair_costs.py) prices them.
-VEHICLE_PARTS = [
+CAR_PARTS = [
     "front_bumper", "rear_bumper", "grille", "hood", "trunk_lid", "roof", "windshield",
     "rear_window", "rear_panel", "front_crossmember", "radiator", "airbag",
     "headlight_left", "headlight_right", "tail_light_left", "tail_light_right",
@@ -2769,6 +2792,17 @@ VEHICLE_PARTS = [
     "rocker_panel_left", "rocker_panel_right", "wheel_front_left", "wheel_front_right",
     "wheel_rear_left", "wheel_rear_right",
 ]
+SCOOTER_PARTS = [
+    "front_fairing", "rear_fairing", "fairing_left", "fairing_right", "front_mudguard",
+    "headlight", "tail_light", "fork", "wheel_front", "wheel_rear", "exhaust",
+    "mirror_left", "mirror_right", "windshield",
+]
+MOTORCYCLE_PARTS = SCOOTER_PARTS + [
+    "handlebar", "lever_left", "lever_right", "footrest_left", "footrest_right",
+    "fuel_tank", "engine_cover_left", "engine_cover_right", "pannier_left", "pannier_right",
+    "frame",
+]
+VEHICLE_PARTS = list(dict.fromkeys(CAR_PARTS + MOTORCYCLE_PARTS))
 
 AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
     "name": "AutomotiveClaimsImageFields",
@@ -2779,7 +2813,12 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
         "photo; seen from the front, it is on the left of the photo; seen from the side, the "
         "visible side is the vehicle's right side when its front points to the right of the "
         "photo and its left side when its front points to the left of the photo. Describe "
-        "only what is visible and never infer damage hidden from view."
+        "only what is visible and never infer damage hidden from view. For a scooter or motorcycle "
+        "use the seated rider's sides. Record observable scrapes on contact points separately "
+        "from suspected hidden damage. Never assign car panels, doors or bumpers to two-wheelers. "
+        "For a scene with several vehicles, use one main vehicle for ALL fields except OtherVehicles. "
+        "Describe the other vehicles separately there. Framing or proximity does not identify "
+        "the insured or prove involvement. Never pool damage or infer a trajectory from parked positions."
     ),
     "fields": {
         "Viewpoint": {
@@ -2814,7 +2853,7 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
         "DamageAreas": {
             "type": "array",
             "method": "generate",
-            "description": "One entry per visibly damaged zone of the vehicle; empty when no damage is visible.",
+            "description": "Only the main vehicle: one entry per visibly damaged zone; empty when no damage is visible.",
             "items": {
                 "type": "object",
                 "properties": {
@@ -2842,7 +2881,9 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
                         "description": (
                             "The visibly damaged parts as codes, with the vehicle's own side "
                             "(driver seated, facing forward): a pushed-in rear bumper and a broken "
-                            "right tail light are rear_bumper and tail_light_right."
+                            "right tail light are rear_bumper and tail_light_right. On two-wheelers "
+                            "use e.g. fairing_right, wheel_front or fork; a motorcycle's dropped "
+                            "right lever and footrest are lever_right and footrest_right."
                         ),
                         "items": {"type": "string", "enum": VEHICLE_PARTS},
                     },
@@ -2927,18 +2968,48 @@ AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA = {
         "StructuralDamageSuspected": {
             "type": "boolean",
             "method": "generate",
-            "description": "Whether the photo suggests structural damage: deformed pillars, sills or misaligned openings.",
+            "description": "Whether the photo suggests structural damage: deformed pillars, sills, misaligned openings, a bent fork or a distorted two-wheeler frame.",
         },
         "AirbagDeployed": {
             "type": "boolean",
             "method": "generate",
             "description": "Whether a deployed airbag is visible.",
         },
+        "VehicleRole": {
+            "type": "string",
+            "method": "classify",
+            "description": "Only use an explicit annotation identifying the insured or third party. An ordinary photo without such a label is unknown.",
+            "enum": ["insured", "third_party", "unknown"],
+        },
+        "OtherVehicles": {
+            "type": "array",
+            "method": "generate",
+            "description": (
+                "One entry per other vehicle in the accident scene, even if no damage is visible. "
+                "Exclude distant traffic. Empty if only one vehicle. Do not include the main vehicle."
+            ),
+            "items": {
+                "type": "object",
+                "properties": {
+                    "subject": {
+                        "type": "string",
+                        "description": "Type, colour, position in the photo and legible identifiers only.",
+                    },
+                    "observations": {
+                        "type": "string",
+                        "description": (
+                            "Visible side in this vehicle's own frame, damage, parts, impact height, "
+                            "paint transfer colours and limits of visibility. No assumption of liability."
+                        ),
+                    },
+                },
+            },
+        },
         "VehicleType": {
             "type": "string",
             "method": "classify",
-            "description": "Body type of the vehicle.",
-            "enum": ["hatchback", "sedan", "estate", "suv", "van", "pickup", "truck", "motorcycle", "other"],
+            "description": "Body type. Distinguish scooters (step-through floorboard, leg shield) from motorcycles (straddled frame, footrests). Use unknown for an inconclusive close-up.",
+            "enum": ["car", "hatchback", "sedan", "estate", "suv", "van", "pickup", "truck", "motorcycle", "scooter", "other", "unknown"],
         },
         "VehicleColor": {
             "type": "string",
@@ -3045,7 +3116,11 @@ You are an expert automotive claims adjuster analyzing vehicle damage.
 From the extracted damage information and images, provide a comprehensive VISUAL DAMAGE ANALYSIS.
 
 Focus on:
-- All visible damage areas with location and severity
+- All visible damage areas with location and severity. If there are no photos, use only damage explicitly described in the insured's declaration. State that it is declared and not visually verified.
+- Do not code damages that are denied, retracted or merely hypothetical. If damage is reported but the wording leaves the vehicle, part or required side unclear, keep a separate unpriced area with clarification_required=true, location=unknown and parts=[]. State the precise question in the summary. Do not reinterpret the text to match a photo or an estimate.
+- The insured vehicle only: match the registration and keep other parties out of damage_areas. Never attribute an unidentified second vehicle's damage to the insured.
+- When several vehicles share a photo, separate each vehicle's observations. Never assume that the main subject is the insured. If identification is uncertain, request a labelled view instead of combining their parts.
+- Distinguish car, motorcycle and scooter. A two-wheeler has no car doors or bumpers. Code only observed parts, not items merely listed on a quote. Suspected frame, steering or hidden damage requires inspection.
 - Affected vehicle components
 - Estimated repair complexity
 - Safety-related damage (airbags, structural)
@@ -3058,12 +3133,14 @@ Return STRICT JSON:
   "summary": "2-3 sentence overview of total damage.",
   "damage_areas": [
     {
-      "location": "Location on vehicle using vehicle reference frame. Prefer: front_left | front_right | rear_left | rear_right. If side is indeterminate, use: driver_side | passenger_side | front | rear | roof | hood | trunk",
+      "location": "Location in vehicle reference frame. Prefer: front_left | front_right | rear_left | rear_right. Otherwise use a supported broader zone or unknown.",
+      "clarification_required": true | false,
+      "description": "What the source actually establishes, including any unresolved ambiguity",
       "damage_type": "dent | scratch | crack | shattered | crushed | missing_part",
       "severity": "minor | moderate | severe",
       "components": ["List of affected components"],
       "parts": ["Damaged part codes, vehicle side included, from: """ + " | ".join(VEHICLE_PARTS) + """"],
-      "repair_method": "PDR | Panel Repair | Panel Replace | etc."
+      "repair_method": "repair | replace | inspect | unknown"
     }
   ],
   "overall_severity": "Minor | Moderate | Heavy | Total Loss",
@@ -3123,6 +3200,7 @@ Consider:
 - Police report findings
 - Witness statements
 - Damage patterns (point of impact, direction)
+- Follow explicit corrections and time links, not sentence order. Put unresolved material facts in disputed_facts and ask for clarification. Do not assign fault from wording or a missing detail.
 
 Return STRICT JSON:
 
@@ -3205,9 +3283,9 @@ Review all claim information for fraud indicators and red flags.
 
 Look for:
 - Timing anomalies (new policy, recent coverage changes)
-- Damage inconsistencies (damage doesn't match narrative)
+- Damage inconsistencies (an explicit claim contradicted by independent evidence, after resolving negations and corrections)
 - Estimate irregularities (inflated, specific shop insistence)
-- Documentation gaps (no police report, missing info)
+- Missing documents and ambiguous wording belong in investigation_steps as targeted questions, not red_flags or discrepancies. Spelling, grammar, SMS shorthand and disordered narration never raise risk or justify an SIU referral.
 - Pattern indicators (multiple claims, prior loss history)
 
 Return STRICT JSON:

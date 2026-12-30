@@ -1,7 +1,7 @@
 """Create insurance business data tables and seed with demo data.
 
 Creates clients, polices, sinistres, paiements, prets tables in workbenchiq
-schema with coherent data matching the 34 seeded application dossiers.
+schema with coherent data matching the seeded application dossiers.
 Every row cross-references Customer 360 PRV-xxx IDs and app-xxx dossier IDs.
 
 Usage:
@@ -10,14 +10,18 @@ Usage:
 Env vars: POSTGRESQL_HOST, POSTGRESQL_USER, POSTGRESQL_PASSWORD,
           POSTGRESQL_DATABASE, DATABASE_BACKEND=postgresql
 """
+
 from __future__ import annotations
 
 import asyncio
 import sys
+from datetime import date
+from pathlib import Path
 
-sys.path.insert(0, ".")
-from app.database.pool import init_pool, get_pool
-from app.config import load_settings
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from app.database.pool import init_pool, get_pool  # noqa: E402
+from app.config import load_settings  # noqa: E402
+from scripts.seed_data.motor import MOTOR_CLAIMS  # noqa: E402
 
 # ── Table DDL ─────────────────────────────────────────────────────────────
 
@@ -115,33 +119,149 @@ CREATE TABLE IF NOT EXISTS workbenchiq.prets (
 );
 """
 
-# ── Seed: Clients (all PRV-xxx used by dossiers) ─────────────────────────
+# Keep historical SQL IDs so that re-seeding corrects existing rows and payment links.
+_MOTOR_PAYMENT_IDS = {
+    "app-sc-auto-001": ("PAY-001", "PAY-002"),
+    "app-auto-003": ("PAY-003", None),
+    "app-auto-004": ("PAY-004", None),
+    "app-auto-006": ("PAY-005", "PAY-006"),
+    "app-auto-009": ("PAY-AUTO-009", None),
+}
+_MOTOR_STATUS = {
+    "completed": "clos",
+    "under_investigation": "investigation",
+    "pending": "en_cours",
+    "error": "error",
+}
+
+
+def motor_rows() -> dict[str, list[dict]]:
+    """Build related rows from the same insured, contract and settlement as the dossiers."""
+    rows = {"clients": [], "polices": [], "sinistres": [], "paiements": []}
+    for case in MOTOR_CLAIMS:
+        owner, policy = case.customer, case.policy
+        policy_id = owner.id.replace("PRV-", "POL-AUTO-")
+        suffix = "002" if case.app_id == "app-pp-auto-001" else case.app_id[-3:]
+        claim_id = f"SIN-AUTO-{suffix}"
+        rows["clients"].append(
+            dict(
+                client_id=owner.id,
+                nom=owner.last,
+                prenom=owner.first,
+                date_naissance=date.fromisoformat(owner.born),
+                adresse=owner.street,
+                ville=owner.city,
+                code_postal=owner.postcode,
+                telephone=owner.phone,
+                email=owner.email,
+                segment="professionnel" if "professionnel" in owner.tags else "particulier",
+                risk_tier="high" if case.risk == "high" else "low",
+                date_creation=date.fromisoformat(owner.since),
+                tags=list(owner.tags),
+            )
+        )
+        rows["polices"].append(
+            dict(
+                police_id=policy_id,
+                client_id=owner.id,
+                type_police="auto",
+                produit=f"PrevaIQ {policy.product}",
+                numero_contrat=policy.number,
+                date_effet=date.fromisoformat(policy.start),
+                date_expiration=date.fromisoformat(policy.end),
+                prime_annuelle=policy.annual_premium,
+                franchise=policy.deductible,
+                plafond_garantie=policy.limit,
+                statut="active",
+            )
+        )
+        rows["sinistres"].append(
+            dict(
+                sinistre_id=claim_id,
+                police_id=policy_id,
+                client_id=owner.id,
+                application_id=case.app_id,
+                type_sinistre="auto",
+                date_sinistre=date.fromisoformat(case.loss),
+                date_declaration=date.fromisoformat(case.declaration),
+                description=f"{case.number} — {case.vehicle.label}. {case.summary}",
+                montant_reclame=case.amount,
+                montant_accepte=case.amount if case.closed else None,
+                montant_paye=case.paid,
+                statut=_MOTOR_STATUS[case.status],
+                responsabilite=case.liability,
+                taux_responsabilite_assure={"tiers": 0, "assure": 100}.get(case.liability),
+                risque_fraude=case.risk,
+                agent_assignation=case.agent,
+            )
+        )
+        if not case.closed:
+            continue
+        payment_id, recovery_id = _MOTOR_PAYMENT_IDS[case.app_id]
+        for key, kind, day, prefix in (
+            (payment_id, "indemnisation", case.closed, "VIR"),
+            (recovery_id, "recours", case.recovery, "REC"),
+        ):
+            if day:
+                rows["paiements"].append(
+                    dict(
+                        paiement_id=key,
+                        sinistre_id=claim_id,
+                        client_id=owner.id,
+                        montant=case.paid,
+                        type_paiement=kind,
+                        date_paiement=date.fromisoformat(day),
+                        reference=f"{prefix}-{day[:4]}-AUTO-{suffix}",
+                        statut="effectue",
+                    )
+                )
+    return rows
+
+
+async def seed_motor_rows(conn) -> None:
+    # Only correct a legacy row if it belongs to the same demo identity. A collision
+    # must roll back the whole set rather than link a claim to someone else's profile.
+    identity = {
+        "clients": ("nom", "prenom"),
+        "polices": ("client_id", "type_police"),
+        "sinistres": ("client_id", "application_id"),
+        "paiements": ("client_id", "sinistre_id"),
+    }
+    async with conn.transaction():
+        for table, rows in motor_rows().items():
+            key, *columns = rows[0]
+            names = ", ".join([key, *columns])
+            params = ", ".join(f"${n}" for n in range(1, len(columns) + 2))
+            updates = ", ".join(f"{col} = EXCLUDED.{col}" for col in columns)
+            match = " AND ".join(f"t.{col} = EXCLUDED.{col}" for col in identity[table])
+            sql = (
+                f"INSERT INTO workbenchiq.{table} AS t ({names}) VALUES ({params}) "
+                f"ON CONFLICT ({key}) DO UPDATE SET {updates} WHERE {match} RETURNING {key}"
+            )
+            for row in rows:
+                if not await conn.fetchval(sql, row[key], *(row[col] for col in columns)):
+                    raise ValueError(f"Conflicting demo identity: {table}.{row[key]}")
+
+
+# ── Seed: remaining clients and non-motor dossiers ───────────────────────
 
 SEED_CLIENTS = """
 INSERT INTO workbenchiq.clients (client_id, nom, prenom, date_naissance, adresse, ville, code_postal, telephone, email, segment, risk_tier, date_creation, tags) VALUES
 ('PRV-001', 'MERTENS LAFFITE', 'Olivier', '1985-02-14', '12 Rue du Château', 'Paris', '75004', '+33 6 12 00 00 01', 'olivier.mertens@email.fr', 'particulier', 'medium', '2019-05-01', ARRAY['habitation','cave-à-vins','sinistre-récent']),
-('PRV-003', 'BERNARD', 'Thomas', '1990-11-05', '9 Avenue Foch', 'Marseille', '13001', '+33 6 33 22 11 00', 'thomas.bernard@email.fr', 'particulier', 'low', '2021-07-22', ARRAY['jeune-conducteur','auto']),
 ('PRV-004', 'PETIT', 'Sophie', '1968-08-30', '22 Rue Pasteur', 'Aix-en-Provence', '13100', '+33 6 77 88 99 00', 'sophie.petit@email.fr', 'particulier', 'low', '2019-09-20', ARRAY['santé','fidèle','retraitée']),
 ('PRV-005', 'LEROY', 'Jean-Marc', '1985-04-18', '17 Rue de la Liberté', 'Dijon', '21000', '+33 6 45 67 89 01', 'jeanmarc.leroy@email.fr', 'particulier', 'medium', '2020-02-10', ARRAY['habitation','dégâts-des-eaux']),
 ('PRV-006', 'MOREAU', 'Isabelle', '1972-12-03', '11 Rue Victor Hugo', 'Paris', '75008', '+33 6 44 55 66 77', 'isabelle.moreau@email.fr', 'particulier', 'low', '2020-11-05', ARRAY['multi-contrats','santé','vie']),
-('PRV-007', 'GARCIA', 'Antonio', '1988-06-21', '14 Rue des Lilas', 'Toulouse', '31000', '+33 6 12 34 56 78', 'antonio.garcia@email.fr', 'particulier', 'high', '2020-03-15', ARRAY['sinistre-auto','récidive']),
 ('PRV-008', 'MARTIN', 'Claire', '1995-02-14', '5 Place Bellecour', 'Lyon', '69002', '+33 6 90 12 34 56', 'claire.martin@email.fr', 'particulier', 'low', '2024-01-10', ARRAY['nouveau-client','habitation']),
 ('PRV-009', 'DUBOIS', 'Philippe', '1960-09-28', '5 Place du Marché', 'Strasbourg', '67000', '+33 6 11 22 33 44', 'philippe.dubois@email.fr', 'particulier', 'medium', '2017-06-10', ARRAY['fidèle','santé','chronique']),
-('PRV-010', 'LEFEBVRE', 'Nathalie', '1979-01-07', '27 Rue Gambetta', 'Lille', '59000', '+33 6 88 99 00 11', 'nathalie.lefebvre@email.fr', 'particulier', 'low', '2018-04-18', ARRAY['auto','habitation']),
-('PRV-011', 'ROUX', 'Frédéric', '1983-05-11', '3 Rue de la Gare', 'Bordeaux', '33000', '+33 6 22 33 44 55', 'frederic.roux@email.fr', 'particulier', 'medium', '2022-09-01', ARRAY['habitation','auto']),
-('PRV-012', 'FOURNIER', 'Camille', '1992-10-25', '8 Rue des Capucins', 'Mérignac', '33700', '+33 6 78 90 12 34', 'camille.fournier@email.fr', 'particulier', 'low', '2021-06-15', ARRAY['santé','auto']),
 ('PRV-013', 'GIRARD', 'Laurent', '1970-07-04', '40 Rue Principale', 'Annecy', '74000', '+33 6 56 78 90 12', 'laurent.girard@email.fr', 'particulier', 'medium', '2018-09-01', ARRAY['habitation','sinistre-habitation','tempête']),
 ('PRV-014', 'BONNET', 'Véronique', '1966-04-19', '15 Avenue de Royat', 'Clermont-Ferrand', '63000', '+33 6 34 56 78 90', 'veronique.bonnet@email.fr', 'particulier', 'low', '2016-03-20', ARRAY['fidèle','vie','épargne']),
 ('PRV-015', 'LAMBERT', 'Sébastien', '1987-08-08', '23 Allée des Violettes', 'Toulouse', '31400', '+33 6 67 89 01 23', 'sebastien.lambert@email.fr', 'particulier', 'high', '2023-05-01', ARRAY['sinistre-habitation','fraude-suspectée']),
 ('PRV-016', 'FONTAINE', 'Aurélie', '1993-12-31', '33 Rue de la Paix', 'Lyon', '69003', '+33 6 66 77 88 99', 'aurelie.fontaine@email.fr', 'particulier', 'low', '2022-02-14', ARRAY['santé','jeune']),
 ('PRV-017', 'ROUSSEAU', 'Marc', '1958-03-15', '8 Avenue de la République', 'Lyon', '69003', '+33 6 98 76 54 32', 'marc.rousseau@email.fr', 'particulier', 'medium', '2018-01-10', ARRAY['fidèle','santé','hospitalisation']),
-('PRV-018', 'VINCENT', 'Émilie', '1991-06-27', '12 Bd de la Croisette', 'Nice', '06400', '+33 6 45 67 89 02', 'emilie.vincent@email.fr', 'particulier', 'low', '2021-03-15', ARRAY['auto','habitation','côte-d-azur']),
 ('PRV-019', 'MULLER', 'Hans', '1976-11-12', '4 Rue des Vosges', 'Saint-Louis', '68300', '+33 6 79 01 23 45', 'hans.muller@email.fr', 'particulier', 'low', '2019-08-20', ARRAY['frontalier','multi-contrats']),
 ('PRV-020', 'LECOMTE', 'Sandrine', '1984-09-03', '10 Chemin de Falgarde', 'Albi', '81000', '+33 6 89 01 23 45', 'sandrine.lecomte@email.fr', 'particulier', 'medium', '2020-04-01', ARRAY['habitation','cave','inondation']),
 ('PRV-022', 'CHEVALIER', 'Julie', '1997-05-09', '30 Rue des Étudiants', 'Rennes', '35000', '+33 6 01 23 45 67', 'julie.chevalier@email.fr', 'particulier', 'low', '2024-09-01', ARRAY['nouveau-client','auto','étudiant']),
-('PRV-023', 'RENARD', 'Christophe', '1973-08-17', 'Zone Artisanale Nord', 'Limoges', '87000', '+33 6 12 34 56 90', 'christophe.renard@email.fr', 'professionnel', 'medium', '2019-02-01', ARRAY['flotte-auto','professionnel']),
 ('PRV-024', 'LEMAIRE', 'Sylvie', '1969-01-28', '7 Rue de Passy', 'Paris', '75016', '+33 6 23 45 67 89', 'sylvie.lemaire@email.fr', 'particulier', 'low', '2017-10-15', ARRAY['habitation','santé','fidèle']),
-('PRV-025', 'ARNAUD', 'Thierry', '1980-04-02', '45 Boulevard Voltaire', 'Paris', '75011', '+33 6 55 44 33 22', 'thierry.arnaud@email.fr', 'particulier', 'high', '2023-08-01', ARRAY['sinistre-multiple','auto','habitation']),
 ('PRV-026', 'PICARD', 'Delphine', '1994-07-23', '18 Cours Jean Jaurès', 'Grenoble', '38000', '+33 6 34 56 78 12', 'delphine.picard@email.fr', 'particulier', 'low', '2022-05-01', ARRAY['santé','optique','dentaire']),
 ('PRV-028', 'SCHMITT', 'Éric', '1978-10-14', '6 Rue du Vignoble', 'Colmar', '68000', '+33 6 56 78 90 34', 'eric.schmitt@email.fr', 'particulier', 'medium', '2019-01-15', ARRAY['habitation','grêle','toiture']),
 ('PRV-029', 'BLANCHARD', 'Stéphanie', '1986-03-06', '41 Avenue de Bretagne', 'Angers', '49000', '+33 6 99 88 77 66', 'stephanie.blanchard@email.fr', 'particulier', 'low', '2022-06-01', ARRAY['auto','habitation','famille']),
@@ -158,15 +278,6 @@ ON CONFLICT (client_id) DO NOTHING;
 
 SEED_POLICES = """
 INSERT INTO workbenchiq.polices (police_id, client_id, type_police, produit, numero_contrat, date_effet, date_expiration, prime_annuelle, franchise, plafond_garantie, statut) VALUES
--- Auto
-('POL-AUTO-007', 'PRV-007', 'auto', 'PrevaIQ Auto Tous Risques', 'GA-2020-31-0078', '2020-04-01', '2026-04-01', 890.00, 300.00, 50000.00, 'active'),
-('POL-AUTO-025', 'PRV-025', 'auto', 'PrevaIQ Auto Tous Risques', 'GA-2023-75-0125', '2023-09-01', '2026-09-01', 1250.00, 500.00, 50000.00, 'active'),
-('POL-AUTO-003', 'PRV-003', 'auto', 'PrevaIQ Auto Tiers+', 'GA-2021-13-0089', '2021-08-01', '2026-08-01', 650.00, 400.00, 30000.00, 'active'),
-('POL-AUTO-010', 'PRV-010', 'auto', 'PrevaIQ Auto Tous Risques', 'GA-2018-59-0045', '2018-05-01', '2026-05-01', 780.00, 300.00, 50000.00, 'active'),
-('POL-AUTO-011', 'PRV-011', 'auto', 'PrevaIQ Auto Essentiel', 'GA-2022-33-0067', '2022-10-01', '2026-10-01', 520.00, 500.00, 25000.00, 'active'),
-('POL-AUTO-018', 'PRV-018', 'auto', 'PrevaIQ Auto Tous Risques', 'GA-2021-06-0098', '2021-04-01', '2026-04-01', 720.00, 300.00, 50000.00, 'active'),
-('POL-AUTO-012', 'PRV-012', 'auto', 'PrevaIQ Auto Tiers', 'GA-2021-33-0112', '2021-07-01', '2026-07-01', 380.00, 600.00, 15000.00, 'active'),
-('POL-AUTO-023', 'PRV-023', 'auto', 'PrevaIQ Flotte Pro 5+', 'GA-2019-87-0034', '2019-03-01', '2026-03-01', 4200.00, 500.00, 150000.00, 'active'),
 -- Santé
 ('POL-SANTE-017', 'PRV-017', 'sante', 'PrevaIQ Complémentaire Santé+', 'GS-2018-69-0034', '2018-02-01', '2026-02-01', 1850.00, 0.00, 100000.00, 'active'),
 ('POL-SANTE-004', 'PRV-004', 'sante', 'PrevaIQ Santé Sérénité', 'GS-2008-13-0012', '2008-10-01', '2026-10-01', 1200.00, 0.00, 80000.00, 'active'),
@@ -205,15 +316,6 @@ ON CONFLICT (police_id) DO NOTHING;
 
 SEED_SINISTRES = """
 INSERT INTO workbenchiq.sinistres (sinistre_id, police_id, client_id, application_id, type_sinistre, date_sinistre, date_declaration, description, montant_reclame, montant_accepte, montant_paye, statut, responsabilite, taux_responsabilite_assure, risque_fraude, agent_assignation) VALUES
--- Auto (8)
-('SIN-AUTO-001', 'POL-AUTO-007', 'PRV-007', 'app-sc-auto-001', 'auto', '2024-11-15', '2024-11-18', 'Collision arrière feu rouge. Renault Clio V. Tiers MAIF identifié.', 1900.00, 1900.00, 1900.00, 'clos', 'tiers', 0, 'low', 'Dupont Marie'),
-('SIN-AUTO-002', 'POL-AUTO-025', 'PRV-025', 'app-pp-auto-001', 'auto', '2025-01-22', '2025-01-23', 'BMW 320d — 3ème sinistre 2 mois. Incohérences photos.', 4500.00, 0.00, 0.00, 'investigation', 'na', 0, 'high', 'Lefranc Pascal'),
-('SIN-AUTO-003', 'POL-AUTO-003', 'PRV-003', 'app-auto-003', 'auto', '2025-03-10', '2025-03-12', 'Accrochage parking. Peugeot 208. Rayure aile droite.', 980.00, 980.00, 580.00, 'clos', 'assure', 100, 'low', 'Martin Claire'),
-('SIN-AUTO-004', 'POL-AUTO-010', 'PRV-010', 'app-auto-004', 'auto', '2025-06-05', '2025-06-06', 'Bris de glace pare-brise. Citroën C3 Aircross. Gravillons A1.', 620.00, 620.00, 620.00, 'clos', 'na', 0, 'low', 'Durand Paul'),
-('SIN-AUTO-005', 'POL-AUTO-011', 'PRV-011', 'app-auto-005', 'auto', '2025-09-18', '2025-09-20', 'Vol VW Golf GTD retrouvé endommagé. Enquête SIU.', 4800.00, 0.00, 0.00, 'investigation', 'na', 0, 'high', 'Moreau Jean'),
-('SIN-AUTO-006', 'POL-AUTO-018', 'PRV-018', 'app-auto-006', 'auto', '2025-08-14', '2025-08-16', 'Accrochage Promenade des Anglais. Toyota Yaris Cross.', 1350.00, 1350.00, 1350.00, 'clos', 'tiers', 0, 'low', 'Blanc Sophie'),
-('SIN-AUTO-007', 'POL-AUTO-012', 'PRV-012', 'app-auto-007', 'auto', '2025-12-01', '2025-12-03', 'Document illisible — extraction échouée.', NULL, NULL, NULL, 'error', 'na', 0, 'low', NULL),
-('SIN-AUTO-008', 'POL-AUTO-023', 'PRV-023', 'app-auto-008', 'auto', '2026-03-22', '2026-03-23', 'Flotte — Kangoo livraison collision marche arrière.', 1680.00, NULL, NULL, 'en_cours', 'assure', 100, 'low', 'Moreau Jean'),
 -- Santé (8)
 ('SIN-SANTE-001', 'POL-SANTE-017', 'PRV-017', 'app-mw-hc-001', 'sante', '2025-02-10', '2025-02-15', 'PTG genou — Gonarthrose IV. CHU Lyon. 5j hospit.', 8450.00, 2160.00, 2160.00, 'clos', 'na', 0, 'low', 'Blanc Sophie'),
 ('SIN-SANTE-002', 'POL-SANTE-004', 'PRV-004', 'app-hc-002', 'sante', '2025-09-22', '2025-09-24', 'Lunettes progressives Essilor. Optic 2000 Aix.', 485.00, 292.90, 292.90, 'clos', 'na', 0, 'low', 'Blanc Sophie'),
@@ -238,12 +340,6 @@ ON CONFLICT (sinistre_id) DO NOTHING;
 
 SEED_PAIEMENTS = """
 INSERT INTO workbenchiq.paiements (paiement_id, sinistre_id, client_id, montant, type_paiement, date_paiement, reference, statut) VALUES
-('PAY-001', 'SIN-AUTO-001', 'PRV-007', 1900.00, 'indemnisation', '2024-12-20', 'VIR-2024-AUTO-0078', 'effectue'),
-('PAY-002', 'SIN-AUTO-001', 'PRV-007', 1900.00, 'recours', '2025-02-15', 'REC-2025-MAIF-0012', 'effectue'),
-('PAY-003', 'SIN-AUTO-003', 'PRV-003', 580.00, 'indemnisation', '2025-04-05', 'VIR-2025-AUTO-0034', 'effectue'),
-('PAY-004', 'SIN-AUTO-004', 'PRV-010', 620.00, 'indemnisation', '2025-06-28', 'VIR-2025-AUTO-0056', 'effectue'),
-('PAY-005', 'SIN-AUTO-006', 'PRV-018', 1350.00, 'indemnisation', '2025-09-10', 'VIR-2025-AUTO-0098', 'effectue'),
-('PAY-006', 'SIN-AUTO-006', 'PRV-018', 1350.00, 'recours', '2025-11-20', 'REC-2025-TIERS-0045', 'effectue'),
 ('PAY-007', 'SIN-SANTE-001', 'PRV-017', 2160.00, 'indemnisation', '2025-03-25', 'VIR-2025-SAN-0017', 'effectue'),
 ('PAY-008', 'SIN-SANTE-002', 'PRV-004', 292.90, 'indemnisation', '2025-10-10', 'VIR-2025-SAN-0004', 'effectue'),
 ('PAY-009', 'SIN-SANTE-003', 'PRV-009', 2590.00, 'indemnisation', '2025-12-01', 'VIR-2025-SAN-0009', 'effectue'),
@@ -304,6 +400,7 @@ async def main() -> None:
             await conn.execute(sql)
             print(f"  Created: workbenchiq.{label}")
 
+        await seed_motor_rows(conn)
         for label, sql in [
             ("clients", SEED_CLIENTS),
             ("polices", SEED_POLICES),

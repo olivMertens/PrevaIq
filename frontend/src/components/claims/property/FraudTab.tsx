@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import type { FraudAnalysisResponse } from '@/lib/api';
 import { SEVERITY_STYLE, SeverityIcon } from '@/components/case/caseUi';
 import type { SignalSeverity } from '@/components/case/caseSignals';
+import FraudDeclarationCheck from '../FraudDeclarationCheck';
 
 interface FraudTabProps {
   result: FraudAnalysisResponse | null;
@@ -70,6 +71,10 @@ export default function FraudTab({ result, running, progress, onOpenReport, onRu
           <p className="mt-2"><span className="font-semibold">{t('siuReason')}</span> {assessment.siu_referral_reason}</p>
         )}
       </div>
+
+      {!!result.declaration_verification?.clarification_questions?.length && (
+        <FraudDeclarationCheck declaration={result.declaration_verification} />
+      )}
 
       {(assessment.attention_items?.length ?? 0) > 0 && (
         <section>

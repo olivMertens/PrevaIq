@@ -148,7 +148,9 @@ async function proxyRequest(
       });
     } else if (contentType.includes('application/json')) {
       const data = await response.json();
-      return NextResponse.json(data, { status: response.status });
+      return NextResponse.json(data, {
+        status: response.status, headers: pickHeaders(response, ['cache-control']),
+      });
     } else {
       // Binary content (PDFs, images, video) is streamed as-is: never decoded as text
       // (which corrupts PDFs) and never buffered, so the first bytes reach the browser

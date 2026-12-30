@@ -6,7 +6,7 @@ import { ANALYSIS_SECTIONS } from '@/lib/claimsWorkspace';
 import type { DeepDiveTab } from './caseSignals';
 import CaseTabs from './CaseTabs';
 
-type AnalysisSection = (typeof ANALYSIS_SECTIONS)[number];
+type AnalysisSection = (typeof ANALYSIS_SECTIONS)[number] | 'comparison';
 
 interface AnalysisSectionsProps {
   focus?: DeepDiveTab;

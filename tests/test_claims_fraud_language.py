@@ -55,6 +55,81 @@ def test_fraud_analysis_generates_content_in_the_ui_language(client, monkeypatch
     ]
 
 
+def test_fraud_report_preserves_the_subject_of_each_observation(client, monkeypatch):
+    damage = {
+        "subject": "Moto rouge",
+        "summary": "Carter rayé.",
+        "other_vehicles": [{"subject": "Fourgon blanc", "summary": "Porte enfoncée."}],
+    }
+    monkeypatch.setattr(
+        agent_tools,
+        "analyze_image_fraud",
+        lambda **_: json.dumps(
+            {"image_analyses": [{"filename": "scene.png", "visible_damage": damage}]}
+        ),
+    )
+    response = client.post("/api/claims/APP-1/fraud-analysis?language=fr")
+    assert response.json()["image_analyses"][0]["vehicle_observations"] == [
+        "Moto rouge — Carter rayé.",
+        "Fourgon blanc — Porte enfoncée.",
+    ]
+
+
+def test_only_the_uploaded_account_updates_the_report_and_follow_up(client, monkeypatch):
+    from app.storage import ApplicationMetadata, StoredFile, fraud_source_revision
+
+    claim = ApplicationMetadata(
+        "APP-1",
+        "2026-04-23",
+        None,
+        "completed",
+        [StoredFile("scene.png", "scene.png"), StoredFile("message.pdf", "message.pdf")],
+        "automotive_claims",
+        document_markdown="PC a drte, le mien ou le sien ?",
+    )
+    saved = []
+    question = "De quel véhicule parlez-vous ?"
+
+    def analyze(*, declaration_text, **_):
+        alternative = bool(declaration_text)
+        return json.dumps(
+            {
+                "overall_assessment": {"overall_fraud_risk": "LOW", "risk_score": 0.05},
+                "declaration_verification": {
+                    "declaration_match": {
+                        "overall_consistent": True if alternative else None,
+                        "consistency_score": 0.91 if alternative else None,
+                        "clarification_questions": [] if alternative else [question],
+                    },
+                    "visual_observations": {"cause_indicators": "Vue de trois quarts."},
+                },
+            }
+        )
+
+    monkeypatch.setattr("app.storage.load_application", lambda *_: claim)
+    monkeypatch.setattr("app.storage.save_application_metadata", lambda _, md: saved.append(md.id))
+    monkeypatch.setattr(agent_tools, "analyze_image_fraud", analyze)
+    url = "/api/claims/APP-1/fraud-analysis?language=fr"
+    posted = client.post(url)
+    assert posted.status_code == 200
+    report = posted.json()
+    match = report["declaration_verification"]
+    assert match["overall_consistent"] is None and match["consistency_score"] is None
+    assert match["clarification_questions"] == [question]
+    assert match["visual_observations"]["cause_indicators"] == "Vue de trois quarts."
+    assert report["source_revision"] == fraud_source_revision(claim)
+    tasks = {task["key"]: task["category"] for task in claim.context_tasks}
+    assert tasks["clarify_statement"] == "verification" and "fraud" not in tasks.values()
+    assert not any(label["type"] == "fraud" for label in claim.context_labels)
+
+    alternate = client.post(url, params={"declaration_text": "Le pare-chocs de ma Clio."})
+    assert alternate.status_code == 200
+    assert alternate.json()["declaration_verification"]["overall_consistent"] is True
+    assert alternate.json()["source_revision"] != report["source_revision"]
+    assert saved == [claim.id] and client.get(url).json() == report
+    assert any(task["key"] == "clarify_statement" for task in claim.context_tasks)
+
+
 def test_fraud_analysis_rejects_unsupported_language(client, monkeypatch):
     def fail_analyze(**_kwargs):
         pytest.fail("analysis must not run for an unsupported language")

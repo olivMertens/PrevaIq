@@ -135,6 +135,17 @@ function titleFromFiles(app: DisplayApplication, locale: DisplayLocale): string 
   return `${prefix} — ${stem}`;
 }
 
+export function getInsuredName(fields?: FieldMap): string | null {
+  if (!fields) return null;
+  return getField(fields, [
+    'NomAssure', 'AssuréNom', 'AssureNom', 'InsuredName', 'Assure', 'Assuré',
+    'NomClient', 'ClientName', 'PolicyholderName', 'NomSouscripteur',
+    'ApplicantName', 'PatientName', 'Claimant', 'ClaimantName', 'NomReclamant',
+    'Conducteur', 'DriverName', 'NomConducteur', 'Borrower', 'BorrowerName',
+    'BorrowerFullName', 'Emprunteur',
+  ]);
+}
+
 export function getApplicationDisplayTitle(
   app: DisplayApplication,
   requestedLocale: string = 'en'
@@ -149,13 +160,7 @@ export function getApplicationDisplayTitle(
     ...('extracted_fields' in app ? extractedFieldsToMap(app.extracted_fields) : undefined),
   };
 
-  const name = getField(fields, [
-    'NomAssure', 'AssuréNom', 'AssureNom', 'InsuredName', 'Assure', 'Assuré',
-    'NomClient', 'ClientName', 'PolicyholderName', 'NomSouscripteur',
-    'ApplicantName', 'PatientName', 'Claimant', 'ClaimantName', 'NomReclamant',
-    'Conducteur', 'DriverName', 'NomConducteur', 'Borrower', 'BorrowerName',
-    'BorrowerFullName', 'Emprunteur',
-  ]);
+  const name = getInsuredName(fields);
   const vehicle = [
     getField(fields, ['VehicleMake', 'MarqueVehicule', 'Marque']),
     getField(fields, ['VehicleModel', 'ModeleVehicule', 'Modèle']),

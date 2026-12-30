@@ -9,7 +9,9 @@ Demo files are grouped first by persona and then by scenario:
 | `property-claims/swiss-chocolate-storm/` | Swiss hailstorm claim (Winterthur, CHF, German and English documents, `manifest.json`) |
 | `property-claims/swiss-watch-storm/` | Swiss windstorm claim, large and clean (Schaffhausen watch manufacture, CHF 14.97 million, `manifest.json`) |
 | `automotive-claims/parking-impact/` | Parking impact with a damaged door |
-| `automotive-claims/rear-impact/` | Rear-right collision photo for the ConstaQuick insured vehicle (MAI-Image-2.7, `manifest.json`) |
+| `automotive-claims/rear-impact/` | Rear-right collision photo for the Constaquick insured vehicle (MAI-Image-2.7, `manifest.json`) |
+| [Two-vehicle scenes](../../frontend/public/demo/motor/) | Four original synthetic PNGs, eight French forms and ten informal French messages served directly by the guide |
+| [Constaquick sends](../../frontend/public/demo/constaquick/) | Three simulated declarations from the Constaquick app, listed on the Auto Claims home page ([details](#constaquick-intake)) |
 | `health-underwriting/` | Life and health underwriting |
 | `health-claims/dental/` | Dental claim |
 | `mortgage-underwriting/<scenario>/` | Mortgage underwriting variants |
@@ -30,7 +32,7 @@ for the files presented to users.
   `scripts/generate_demo_email_threads.py` writes its two auto PDFs to this
   canonical folder by default; `--output-dir` still overrides the destination.
 - Rear impact: `automotive-claims/rear-impact/clio-bleue-choc-arriere-droit.jpg` is the
-  insured vehicle of the ConstaQuick accident demo (Camille Durand, blue Renault Clio,
+  insured vehicle of the Constaquick accident demo (Camille Durand, blue Renault Clio,
   rear-right impact by the front-left of Paul Martin's grey Peugeot 208). It is an
   AI-generated MAI-Image-2.7 render: blurred plate, no brand badge, no people. Its
   `manifest.json` records the prompt, model version, hashes and the intended damage
@@ -48,6 +50,113 @@ limits. Offline asset checks do not certify live extraction, RAG indexing or mod
 The dashboard requires a reachable backend: connection failures show a loading error,
 not a fabricated completed case. The API proxy does not substitute local case metadata
 for backend errors. Upload the source assets as new cases to test the corrected PDFs.
+
+## Two-vehicle photo comparisons
+
+Open **Demo guide → Auto Claims · Two vehicles**. Select the location, then the
+form or the policyholder's message. Each trial needs a **new case** with the same
+original `scene.png` and **one PDF**. Downloads from the guide add the same scene
+number to both filenames. Never upload the ZIP, guide, manifest, multiple accounts
+together or unrelated Honda solo-fall estimates.
+
+1. **Change the wording, not the facts.** Compare `declaration-a.pdf` with `message-a.pdf`
+   in separate cases. Repeat for B. Misspellings, SMS abbreviations and events told
+   out of order should not change the findings. In Niort A, the writer explicitly
+   corrects `ARG` to `ARD` (rear right). This is one reported impact, not two.
+2. **Change a fact.** Compare A with B in the same format. Run fraud analysis and
+   compare **Observations by vehicle** with **Declared / Observed** before opening
+   the answer key. Ask IQ which observation supports each finding and which view is missing.
+3. **Leave a fact unresolved.** Niort also has `message-c.pdf`. “PC a drte” does not
+   identify the vehicle or the viewpoint. Ask which vehicle and which side as seen
+   from the driver's seat. Expect a clarification, no consistency percentage and
+   no discrepancy on that basis. The original French text stays visible in every locale.
+
+| Fictional location | Expected match | Detail to verify |
+|---|---|---|
+| [Niort](../../frontend/public/demo/motor/niort/) | A | In Maëlle's account the Clio reverses with the Peugeot stopped behind, offset to the right and facing the same way. Rear right meets front left. B mirrors the contact. The Peugeot turned around afterwards. |
+| [Chauray](../../frontend/public/demo/motor/chauray/) | B | A dark red car, not blue, pulls out obliquely from the right. Its front right can graze the scooter's rear right fairing. The fall is separate; the broken mirror does not establish its cause. |
+| [La Rochelle](../../frontend/public/demo/motor/la-rochelle/) | B | Motorcycle passes to the left of a parked van. Its unseen right side faces the van's visibly dented left side. The left engine cover may have scraped the road in the subsequent fall. |
+| [Nantes](../../frontend/public/demo/motor/nantes/) | A | A car turning right from the SUV's left can catch the SUV's left front door with its left front corner. The SUV continues forward; marks extend onto the rear door. Not a rear-only impact. |
+
+The [answer sketches](../../frontend/public/demo/motor/corrections/) show one possible
+first contact, not a reconstruction from the parked positions. Read each side facing
+that vehicle's nose, even in reverse. Never upload the sketches as evidence.
+
+These are expected observations, **not** model outputs. All four original images
+have AI-generation Content Credentials. Authenticity and statement consistency
+are separate; neither proves intent. Locations, registrations and incidents are
+fictional scenario data, not facts established by the images. If the insured vehicle
+cannot be identified in a shared scene, request an identified photo before pricing.
+
+`frontend/public/demo/motor` is the only copy so that Next.js serves the same files
+in development and deployment. `python -m scripts.generate_motor_photo_cases`
+rebuilds the PDFs, answer sketches and guide manifest (including original PNG SHA-256 hashes)
+without modifying the PNGs. Only the guide uses the answer key.
+
+To evaluate the reasoning model separately from OCR and vision, configure Azure
+OpenAI and set `RUN_INTEGRATION_TESTS=1`, then run `uv run pytest tests/test_fraud_reconciliation.py -k live_motor_statement`.
+This opt-in test makes 17 text comparisons against fixed visual observations, not a
+live end-to-end photo assessment.
+
+## Constaquick intake
+
+Open **Demo guide → Auto Claims · Constaquick intake**. The files in
+[`frontend/public/demo/constaquick/`](../../frontend/public/demo/constaquick/) are what
+Constaquick's own `POST /api/envoi` returned for three declarations addressed to the
+fictitious insurer PrevaIQ Assurances. Constaquick ran locally, without any Azure
+service, so its account reading is the rule-based one; the generator sets the reading
+of the informal messages explicitly.
+
+| Declarant | Vehicle | Arrival | Files |
+|---|---|---|---|
+| Camille Durand (Issy-les-Moulineaux, 15/12/2026) | Renault Clio, EX-456-PL | Already received | 5-page PDF and the 7 photos of Constaquick's demo |
+| Maëlle Verdier (Niort, 23/04/2026) | Renault Clio, GE-274-VP | Already received | 3-page PDF and the original [Niort PNG](../../frontend/public/demo/motor/niort/scene.png) |
+| Luc Gautier (Niort, 23/04/2026) | Peugeot 208, FV-352-JH | **Simulate … send** | 3-page PDF and the same Niort PNG |
+
+Each PDF lists the SHA-256 of its photos; `manifest.json` records the hashes of the
+files the inbox uploads. Maëlle and Luc each know the other driver's name, car and
+insurer, not the contract, so both acknowledgements ask for boxes 6, 8 and 9 of
+vehicle B and the sketch signals (box 13). The send dates are those of the accidents;
+a simulated arrival is a replay, not a send made today.
+
+To regenerate the files (references and acknowledgement numbers change), check out
+Constaquick, run `npm ci` in it, then from this repository:
+
+```powershell
+python scripts\generate_constaquick_envois.py --constaquick <constaquick-checkout>
+```
+
+The script needs Node.js 24 and Python Playwright with Chromium.
+
+## Two policyholders, one collision
+
+Open **Demo guide → Auto Claims · Two policyholders**. Create two cases and
+attach the same original [Niort PNG](../../frontend/public/demo/motor/niort/scene.png)
+to each, with only the corresponding driver's PDF:
+
+| Driver | Vehicle | Claim | Statement |
+|---|---|---|---|
+| Maëlle Verdier | Renault Clio V | SIN-79-260423-18 | [Maëlle's message A](../../frontend/public/demo/motor/niort/message-a.pdf) |
+| Luc Gautier | Peugeot 208 | SIN-79-260423-27 | [Luc's message](../../frontend/public/demo/motor/niort/message-208.pdf) |
+
+Niort A, B and C are **all Maëlle's versions**, not three witnesses. After both
+cases finish processing, open one, choose **Analysis & facts → Claim comparison**,
+select the other and click **Compare statements**. The comparison reads the
+written accounts, not the shared photograph, answer key or previous fraud reports.
+
+The drivers name each other and report the same place and date. 15:20 and
+approximately 15:22 are compatible. Both describe the reversing Clio's rear
+right touching the 208's front left. Maëlle says the 208 had stopped; Luc says
+he braked but was still moving. Ask each driver separately about the instant of
+first contact. Neither the photo taken after repositioning nor the sketch of
+Maëlle's account settles that question. Luc did not check the Clio's light;
+that is not a denial of the damage.
+
+With Azure OpenAI configured and `RUN_INTEGRATION_TESTS=1`, `uv run pytest
+tests/test_statement_comparison.py -k live_motor_comparison` compares the text
+in both orders, with Chauray and a second version by Maëlle as controls.
+
+## Swiss property claims
 
 The Swiss scenario is synthetic: business, people, policy, references and amounts are
 fictitious, and the photos are AI-generated (MAI-Image-2.6). Real addresses are used only

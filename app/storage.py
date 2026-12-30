@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.brands import current_brand_key, current_brand_name
+from app.claim_narrative import declaration_source_text
+from app.intake import intake_summary
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +157,8 @@ class ApplicationMetadata:
     analysis_locale: Optional[str] = None
     analysis_source_revision: Optional[str] = None
     localized_analyses: Optional[Dict[str, Dict[str, Any]]] = None
+    # Channel the declaration came through (app/intake.py), e.g. a simulated Constaquick send.
+    intake: Optional[Dict[str, Any]] = None
 
 
 # =============================================================================
@@ -482,6 +486,7 @@ def _dict_to_metadata(data: Dict[str, Any]) -> ApplicationMetadata:
         analysis_locale=data.get("analysis_locale"),
         analysis_source_revision=data.get("analysis_source_revision"),
         localized_analyses=data.get("localized_analyses"),
+        intake=data.get("intake"),
     )
 
 
@@ -499,7 +504,7 @@ def canonical_analysis_payload(metadata: ApplicationMetadata) -> Dict[str, Any]:
 
 # Bump to rebuild every cached translation when the localization contract changes
 # (per-part source languages, stray-language prose, translation prompt, analysis labels).
-_LOCALIZATION_CONTRACT_VERSION = 6
+_LOCALIZATION_CONTRACT_VERSION = 8
 
 
 def analysis_source_revision(metadata: ApplicationMetadata) -> str:
@@ -520,16 +525,26 @@ def analysis_source_revision(metadata: ApplicationMetadata) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
-def fraud_source_revision(metadata: ApplicationMetadata) -> str:
+def fraud_source_revision(metadata: ApplicationMetadata, *, declaration_text: str = "") -> str:
     """Fingerprint of what a fraud analysis reads: the claim's files and extracted content.
 
     A stored fraud analysis is current while this value matches the one it was run on.
     """
+    evidence = {
+        "files": [[stored.filename, stored.path] for stored in metadata.files or []],
+        "markdown": metadata.document_markdown or "",
+        # A supplied comparison text is not interchangeable with the uploaded statement.
+        "declaration": declaration_text or declaration_source_text(metadata),
+    }
+    readings = [
+        [page.get("file"), page["image_analysis"]]
+        for page in metadata.markdown_pages or []
+        if isinstance(page, dict) and isinstance(page.get("image_analysis"), dict)
+    ]
+    if readings:
+        evidence["photo_readings"] = readings
     encoded = json.dumps(
-        {
-            "files": [[stored.filename, stored.path] for stored in metadata.files or []],
-            "markdown": metadata.document_markdown or "",
-        },
+        evidence,
         ensure_ascii=False,
         separators=(",", ":"),
     ).encode("utf-8")
@@ -991,6 +1006,8 @@ _KEY_FIELD_NAMES = [
     "NumeroPolice",
     "PolicyNumber",  # policy/contract number
     "ClaimNumber",
+    "NumeroSinistre",
+    "ReferenceDossier",
     "DateSinistre",  # claim date
     "DateOfLoss",
     "NatureSinistre",  # claim type
@@ -1263,6 +1280,7 @@ def list_applications(root: str, persona: Optional[str] = None) -> List[Dict[str
                 or "",
                 "file_count": len(data.get("files", [])),
                 "key_fields": _extract_key_fields(data),
+                "intake": intake_summary(data.get("intake")),
             }
 
         # Load metadata in parallel (up to 10 concurrent requests)
@@ -1322,6 +1340,7 @@ def list_applications(root: str, persona: Optional[str] = None) -> List[Dict[str
                         or "",
                         "file_count": len(data.get("files", [])),
                         "key_fields": _extract_key_fields(data),
+                        "intake": intake_summary(data.get("intake")),
                     }
                 )
 
@@ -1348,6 +1367,7 @@ def new_metadata(
     files: List[StoredFile],
     external_reference: Optional[str] = None,
     persona: Optional[str] = None,
+    intake: Optional[Dict[str, Any]] = None,
 ) -> ApplicationMetadata:
     created_at = datetime.utcnow().isoformat() + "Z"
     md = ApplicationMetadata(
@@ -1362,6 +1382,7 @@ def new_metadata(
         markdown_pages=None,
         cu_raw_result_path=None,
         llm_outputs={},
+        intake=intake,
     )
     save_application_metadata(root, md)
     return md

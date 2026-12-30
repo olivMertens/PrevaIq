@@ -190,7 +190,7 @@ in-process stages, not additional hosted agents or queue services.
 - **Targeted re-extraction** applies only to documents whose quality score is below `REEXTRACTION_QUALITY_THRESHOLD`, at most once per file, using Mistral Document AI. The best result is kept.
 - **Permanent request errors fail fast**: non-retryable Content Understanding 4xx responses do not consume repeated service retries. A rejected image analyzer is remembered for that extraction run; subsequent affected images use the explicit GPT vision fallback rather than a non-executable base analyzer. The vehicle photo analyzer is created or replaced by the API when its schema version changes; a failed attempt is retried at most every 10 minutes per replica.
 - **Executable prompts only**: `analysis_steps()` excludes catalog metadata and persona `system` descriptions. A description is not submitted as a JSON analysis task.
-- **Validation** produces review reasons for extraction quality, average confidence below `REVIEW_CONFIDENCE_THRESHOLD`, LLM-extracted fields, composite documents, analysis errors, and exhausted budgets.
+- **Validation** produces review reasons for extraction quality, average confidence below `REVIEW_CONFIDENCE_THRESHOLD`, LLM-extracted fields, composite documents, analysis errors, and exhausted budgets. Motor claims also record `motor_estimate` with the evidence, inspection, quote or valuation checks that require a handler.
 - **Human review** uses `orchestration.review.status`: `needs_review`, `auto_ok`, or `reviewed` after `PUT /api/applications/{id}/decision`. The stage trace exposes duration, tokens, re-extractions, and skipped items in `GET /api/applications/{id}` and in the AI pipeline banner.
 - **Non-analysis outputs survive re-analysis**: `decision`, `aurora` and `aurora_demo` are preserved while the analysis sections are replaced. Reading weather context does not trigger a new forecast.
 
@@ -214,12 +214,25 @@ Human approval stays in the decision bar; the graphs do not pause for
 `request_info`, and runs are not checkpointed for resumption.
 The UI shows the recommendation first, then the actual execution plan and agent
 findings, with unavailable context or branches flagged for human review.
+For motor claims the context step reads the deterministic repair reference in
+parallel with the dossier. Express, Complete and Fraud Investigation share this
+evidence without an extra model branch. A required motor review survives even
+if the synthesizer recommends approval.
+
+Cross-claim comparison is a separate, explicit [read-only request](development.md#comparing-two-motor-claims),
+not an agent workflow or an automatic search across customers. The server numbers
+bounded excerpts of the two written records and asks for separate accounts and
+passage references in one JSON response. It checks the incident anchors and
+reciprocal identities before comparing motion, contact and component inspections
+by vehicle. It resolves quotations from the source text rather than model prose.
+No result is written to either claim, decision, fraud report or correspondence.
 
 | Usage | API | Endpoint |
 |-------|-----|----------|
 | JSON analysis prompts and field extraction (`app/openai_client.py`) | Chat Completions, retained | `AZURE_OPENAI_ENDPOINT` |
 | Claim profile: declared perils and flags of a claim (`app/claim_profile.py`) | Chat Completions JSON on the nano deployment | `AZURE_OPENAI_ENDPOINT` |
 | Damage coding: zone, part and damage-type codes of free-text motor damage areas (`app/claims/damage_coding.py`) | Chat Completions JSON on the nano deployment | `AZURE_OPENAI_ENDPOINT` |
+| Two motor statements selected by the handler (`app/claims/statement_comparison.py`) | Chat Completions JSON, written evidence only | `AZURE_OPENAI_ENDPOINT` |
 | Microsoft Agent Framework agents for chat and workflows | Responses through `OpenAIChatClient`, with rollback `AGENTS_OPENAI_API=chat_completions` | `AZURE_OPENAI_ENDPOINT` |
 | Optional Auto chat intent routing | Azure OpenAI v1 Decisions `choice`, not an insurance decision | `AZURE_OPENAI_ENDPOINT` |
 | Optional configured Foundry agents, distinct from the direct Web IQ MCP tool | Responses `agent_reference` through `AIProjectClient`; unavailable integrations stay unconfigured | `FOUNDRY_PROJECT_ENDPOINT` (`settings.foundry`) |
@@ -250,9 +263,26 @@ the fraud workflow; they are not a fraud finding or a referral to investigators.
 Auto coverage and third-party tasks use motor terms, including when reading
 older property-labeled cases. Client 360 links an unlinked auto case only to a
 unique matching full insured name, not a driver, title or partial name. For a
-ConstaQuick demonstration, import the simulated report with the insured's name
+Constaquick demonstration, import the simulated report with the insured's name
 and verify the policy and vehicle in Client 360 before confirming any ambiguous
-match. There is no automatic transfer from the simulator.
+match.
+
+### Constaquick intake (simulated)
+
+The Auto Claims home page lists **Received declarations**: joint accident reports
+sent from the Constaquick mobile app to the fictitious insurer PrevaIQ Assurances
+(`ConstaquickInbox`, files in `frontend/public/demo/constaquick/`). The PDFs and the
+acknowledgement data come from Constaquick's own `POST /api/envoi`, run locally
+without Azure by `scripts/generate_constaquick_envois.py`. One send ("live") arrives
+only when the presenter clicks **Simulate … send**. **Create case** uploads the PDF and
+photos through the normal `POST /api/applications` with an `intake` form field
+(channel, `CQ-…` reference, send time, acknowledgement number, constat boxes still to
+complete, signatures to collect). `app/intake.py` validates it and always stores
+`simulated: true`; `application_to_dict` returns it and the case shows a
+**Received via Constaquick** banner. The inbox flags two sends of the same accident
+(same date, each naming the other's plate) but does not link cases: the drivers are
+compared with the read-only claim comparison. There is no network link between the
+two applications.
 
 ### Agent transport and decision routing
 
@@ -265,7 +295,7 @@ This is independent of Responses vs Chat Completions; direct JSON, fraud vision,
 embeddings and Content Understanding calls do not change.
 
 For an isolated trial, set the following in a separate shell before starting
-any application process. The command makes six billable calls with synthetic
+any application process. The command makes eight billable calls with synthetic
 FR/EN/DE inputs, not stored cases. It exits nonzero on any error or wrong route.
 
 ```powershell
@@ -280,8 +310,9 @@ uses `/openai/v1/decisions` and an ordered answer list. Do not substitute
 it uses a different provider and question schema. In the app, enabling this
 option sends only the current Auto message (up to 2,000 characters; it may
 contain personal data), not attachments, dossier context or history. Explicit
-modes and photo-fraud requests bypass it. A single call has a three-second
-budget and no retry. Only `policy` and `analysis` can specialize the route;
+modes bypass it. Photo keywords alone do not select a fraud investigation.
+A single call has a three-second budget and no retry. The specialized routes
+are `policy`, `analysis` and `fraud`;
 confidence below 0.85, ambiguity, refusal or service errors retain the existing
 Auto agent. This threshold is a trial setting, not a calibrated risk score.
 Unset the deployment to disable routing; unset the transport to roll back.

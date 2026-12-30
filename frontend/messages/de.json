@@ -118,12 +118,12 @@
     "alreadyConnected": "Dieses Konto wird bereits genutzt. Bitte versuchen Sie es erneut oder kontaktieren Sie den Administrator.",
     "splashTitle": "Der KI-Arbeitsbereich für Versicherungen",
     "splashLead": "Versicherungsfälle mit koordinierten KI-Agenten extrahieren, analysieren und prüfen.",
-    "splashPoint1": "Dokumentenauswertung, Fotoanalyse und simulierte Kfz-Reparaturkosten",
-    "splashPoint2": "Risiko-, Betrugs- und Deckungsanalyse",
+    "splashPoint1": "Dokumente, Fotos und simulierte Reparaturkosten für Autos, Motorräder und Motorroller",
+    "splashPoint2": "Unfallberichte aus Constaquick empfangen (simulierter Versand) und Schilderungen zweier Versicherter auch mit SMS-Kürzeln vergleichen",
     "splashPoint3": "Belegte Antworten aus Vertragsunterlagen",
     "splashPoint4": "Menschliche Prüfung von Warnhinweisen und der endgültigen Entscheidung (Human-in-the-Loop)",
     "splashPoint5": "Erkennung von Unstimmigkeiten in Schadenmeldungen und Betrugsverdachtsfällen",
-    "splashFraudNotice": "Betrugshinweise erfordern eine menschliche Prüfung.",
+    "splashFraudNotice": "Betrugshinweise und unklare Fahrzeugangaben müssen von einer Fachperson geprüft werden.",
     "entraButton": "Mit Microsoft Entra ID anmelden",
     "entraHint": "Verwenden Sie ein genehmigtes Microsoft-Konto.",
     "or": "oder",
@@ -166,6 +166,15 @@
     "aiConfidence": "KI-Konfidenz",
     "viewSourceEvidence": "Quellfoto anzeigen",
     "vehicleDamageMap": "Fahrzeugschadenskarte",
+    "vehicleTypes": {
+      "car": "Auto",
+      "hatchback": "Schrägheck",
+      "sedan": "Limousine",
+      "suv": "SUV",
+      "scooter": "Motorroller",
+      "motorcycle": "Motorrad",
+      "unknown": "Fahrzeug nicht identifiziert"
+    },
     "bySeverity": "Nach Schweregrad",
     "sortBySeverity": "Nach Schweregrad sortieren",
     "sortByCost": "Sortieren nach Kosten",
@@ -212,6 +221,8 @@
       "unknown": "Bereich nicht angegeben"
     },
     "terms": {
+      "inspect": "Inspektion erforderlich",
+      "unknown": "Methode noch offen",
       "crack": "Riss",
       "dent": "Delle",
       "scratch": "Kratzer",
@@ -226,7 +237,7 @@
       "repair": "Reparatur",
       "replace": "Austausch"
     },
-    "assessmentNote": "Links und rechts gelten vom Fahrersitz aus. Vergleichen Sie die Schäden mit den Fotos und der Meldung. Die Beträge stammen aus der simulierten Referenzkalkulation.",
+    "assessmentNote": "Vorne ist oben, links und rechts gelten in Fahrtrichtung. Wählen Sie eine Nummer, um Belege und simulierte Kosten für diesen Bereich zu prüfen.",
     "repairParts": {
       "front_bumper": "Vorderer Stoßfänger",
       "rear_bumper": "Hinterer Stoßfänger",
@@ -254,6 +265,28 @@
       "rear_quarter_right": "Seitenteil hinten rechts",
       "mirror_left": "Außenspiegel links",
       "mirror_right": "Außenspiegel rechts",
+      "fairing_left": "Seitenverkleidung links",
+      "fairing_right": "Seitenverkleidung rechts",
+      "fork": "Vorderradgabel",
+      "front_mudguard": "Schutzblech vorne",
+      "headlight": "Scheinwerfer",
+      "tail_light": "Rücklicht",
+      "wheel_front": "Vorderrad",
+      "wheel_rear": "Hinterrad",
+      "exhaust": "Auspuff",
+      "front_fairing": "Frontverkleidung",
+      "rear_fairing": "Heckverkleidung",
+      "handlebar": "Lenker",
+      "lever_left": "Handhebel links",
+      "lever_right": "Handhebel rechts",
+      "footrest_left": "Fußraste links",
+      "footrest_right": "Fußraste rechts",
+      "engine_cover_left": "Motordeckel links",
+      "engine_cover_right": "Motordeckel rechts",
+      "fuel_tank": "Kraftstofftank",
+      "pannier_left": "Seitenkoffer links",
+      "pannier_right": "Seitenkoffer rechts",
+      "frame": "Rahmen",
       "side_window_left": "Seitenscheibe links",
       "side_window_right": "Seitenscheibe rechts",
       "rocker_panel_left": "Schweller links",
@@ -268,11 +301,30 @@
       "includedIn": "Bereits kalkuliert mit: {zones}",
       "included": "Bereits enthalten",
       "notPriced": "Nicht kalkuliert",
-      "notPricedHint": "Lage zu ungenau für eine Kalkulation."
+      "notPricedHint": "Vor der Kalkulation die Belege für diesen Bereich prüfen."
     },
     "estimate": {
       "title": "Referenzkalkulation",
       "simulatedBadge": "Simuliert",
+      "subtotal": "Zwischensumme inkl. MwSt.",
+      "review": "Manuelle Prüfung erforderlich. Keine Auszahlung vorgeschlagen.",
+      "reason": {
+        "vehicle_conflict": "Die Fahrzeugangaben widersprechen sich. Prüfen Sie die Originalunterlagen.",
+        "unknown_vehicle": "Fahrzeugtyp unklar. Bestätigen Sie ihn vor der Reparaturkalkulation.",
+        "unassigned_vehicle": "Auf dem Foto sind mehrere Fahrzeuge zu sehen. Fordern Sie vor der Kalkulation ein Foto an, das das versicherte Fahrzeug eindeutig zeigt.",
+        "incompatible_parts": "Einige Teile passen nicht zum identifizierten Fahrzeug.",
+        "side_conflict": "Bauteil und Schadenbereich liegen auf entgegengesetzten Seiten. Prüfen Sie vor der Kalkulation links und rechts aus Fahrersicht.",
+        "inspection_required": "Eine Besichtigung ist für die Bewertung der Reparaturen erforderlich.",
+        "incomplete_damage": "Die Schadenaufnahme ist unvollständig."
+      },
+      "source": {
+        "document": "Identifikation: Dokument",
+        "photo": "Identifikation: Foto",
+        "catalogue": "Identifikation: Katalog",
+        "explicit": "Identifikation: gemeldeter Typ",
+        "legacy": "Identifikation: Altdaten",
+        "unknown": "Quelle der Fahrzeugangaben unbekannt"
+      },
       "missingParts": "Es konnten keine zu reparierenden Teile bestimmt werden. Ergänzen Sie ein deutlicheres Foto oder einen detaillierten Kostenvoranschlag, bevor Sie die Entschädigung berechnen.",
       "intro": "Erfundene, aber stimmige Preise: Teilepreise nach Markensegment, Stundensätze T1 bis T3 der Werkstatt, Lackierung, Lackmaterial und MwSt. {vat}. Derselbe Schaden ergibt immer dieselbe Kalkulation.",
       "vehicle": "Fahrzeug",
@@ -307,10 +359,11 @@
       "deductible": "Selbstbehalt",
       "deductibleUnknown": "Kein Selbstbehalt im Dossier gefunden",
       "net": "Nettoentschädigung",
+      "referenceNet": "Unverbindlicher Nettobetrag — Prüfung ausstehend",
       "feeCodes": {
         "towing": "Abschleppen",
         "adas_calibration": "Kalibrierung der Fahrerassistenzsysteme (ADAS)",
-        "geometry": "Achsvermessung",
+        "geometry": "Fahrwerksvermessung",
         "air_conditioning": "Klimaanlage befüllen"
       },
       "workload": "{labour} h Arbeitslohn, {paint} h Lackierung · geschätzter Ausfall {days} Tage",
@@ -331,7 +384,7 @@
         "review": "Prüfen: nahe am Fahrzeugwert",
         "economic_total_loss": "Wirtschaftlicher Totalschaden"
       },
-      "unpriced": "{count, plural, one {# Zone nicht kalkuliert} other {# Zonen nicht kalkuliert}}: Lage zu ungenau"
+      "unpriced": "{count, plural, one {# Zone nicht kalkuliert} other {# Zonen nicht kalkuliert}}"
     }
   },
   "labs": {
@@ -432,7 +485,7 @@
     "descriptions": {
       "underwriting": "Arbeitsplatz für die Risikoprüfung von Anträgen und medizinischen Unterlagen",
       "life_health_claims": "Arbeitsplatz für Gesundheitsschäden: Anspruchsprüfung und Regulierung",
-      "automotive_claims": "Multimodaler Arbeitsplatz zur Bewertung von Kfz-Schäden mit Bildern, Videos und Dokumenten",
+      "automotive_claims": "Schäden an Autos, Motorrädern und Motorrollern anhand von Fotos, Videos und Dokumenten bewerten",
       "property_casualty_claims": "Altes Sach- und Haftpflichtmodul: stattdessen Sachschäden verwenden",
       "habitation_claims": "Arbeitsplatz für Sachschäden: Wasserschäden, Stürme und Naturkatastrophen, mit Fotos und Dokumenten",
       "mortgage": "Arbeitsplatz für Hypothekenprüfung mit HCSF-Konformitätsprüfungen"
@@ -1007,6 +1060,7 @@
       "low_extraction_quality": "Geringe Extraktionsqualität",
       "unverified_llm_fields": "Vom LLM extrahierte Felder prüfen",
       "low_confidence": "Niedrige durchschnittliche Konfidenz",
+      "motor_estimate": "Reparaturkosten des Fahrzeugs prüfen",
       "composite_conflict": "Zusammengesetztes Dokument prüfen",
       "extraction_budget_exhausted": "Extraktionsbudget erschöpft",
       "analysis_errors": "Analysefehler",
@@ -1053,7 +1107,7 @@
     "title": "Forderungen",
     "damageAssessment": "Schadensbewertung",
     "vehicle": "Fahrzeug",
-    "claimNumber": "Antragsnummer",
+    "claimNumber": "Schadennummer",
     "claimDate": "Antragsdatum",
     "claimType": "Art der Forderung",
     "policyNumber": "Versicherungsscheinnummer",
@@ -1184,7 +1238,10 @@
       "noContent": "Kein Inhalt für diesen Abschnitt."
     },
     "fields": {
-      "NomAssure": "Versicherter Name",
+      "NomAssure": "Name der versicherten Person",
+      "Claimant": "Meldende Person",
+      "CauseOfLoss": "Schadenursache",
+      "TimeOfLoss": "Uhrzeit des Schadens",
       "AssuréNom": "Versicherter Name",
       "AssuréPrenom": "Versicherter Vorname",
       "AdresseAssure": "Versicherte Anschrift",
@@ -1194,7 +1251,7 @@
       "NumeroPolice": "Policy No.",
       "NumeroSocietaire": "Mitglied Nr.",
       "FormuleContrat": "Vertragsformel",
-      "DateSinistre": "Antragsdatum",
+      "DateSinistre": "Schadendatum",
       "NatureSinistre": "Forderungsart",
       "LieuSinistre": "Antragsposition",
       "DescriptionSinistre": "Beschreibung des Antrags",
@@ -1344,6 +1401,7 @@
     "timeline": {
       "waiting": "Warten auf Dokumentenverarbeitung",
       "incident": "Vorfall: {nature}",
+      "incidentOnly": "Schadenereignis",
       "incidentLocation": "Vorgefallen — {location}",
       "incidentNoLocation": "aufgetreten",
       "damage": "Schadensbewertung",
@@ -3011,9 +3069,13 @@
     "riskScore": "Risiko-Score",
     "siuReferral": "⚠ Übergabe an die SIU empfohlen",
     "imageAnalysis": "Authentizitätsanalyse des Bildes",
+    "vehicleObservations": "Beobachtungen je Fahrzeug",
+    "causeIndicators": "Plausibilität und Grenzen der Beurteilung",
     "declarationCheck": "Erklärung vs. Beweisüberprüfung",
     "declarationConsistent": "Erklärung im Einklang mit visuellen Nachweisen",
     "declarationInconsistent": "Unstimmigkeiten zwischen Deklaration und Fotos",
+    "declarationUnresolved": "Für eine Beurteilung fehlen Angaben",
+    "clarificationQuestions": "Rückfragen an die versicherte Person",
     "declared": "Angegeben",
     "observed": "Beobachtet",
     "indicators": "Betrugsindikatoren",
@@ -3366,13 +3428,13 @@
       },
       "auto": {
         "label": "Kfz-Schäden",
-        "summary": "Gemeldete Kollision — eingebeulte Tür — Kunden-E-Mail, Versichererantwort und Schadensfoto\nDemo parking-impact — 2 PDFs + 1 Foto; unterschriebener Unfallbericht und Fahrzeugdaten fehlen",
+        "summary": "Upload-Demo „parking-impact“: eingebeulte Autotür, zwei E-Mails als PDF und ein Foto. Unfallbericht mit Unterschrift und Fahrzeugdaten fehlen. Motorrad und Motorroller sind separate Fälle und in diesem Upload nicht auswählbar.",
         "emptyDemo": "Vorinstallierter Kunde 360",
         "steps": [
           {
             "title": "1. „Kfz-Schäden“ auswählen",
             "detail": "Oberer Persona-Selektor → Gruppe „Schadenfälle“ → „Kfz-Schäden“ (Autosymbol).",
-            "tip": "RAG durchsucht die indexierten Auto- und Fleet Auto-Policy-Begriffe."
+            "tip": "Zwei separate Fälle aus Frankreich enthalten je eine Schadenmeldung und einen Kostenvoranschlag als PDF, ohne Fotos: Motorroller Honda PCX 125 (rechte Seite, 246 € ausgezahlt) und Motorrad Honda CB500F (linke Seite, Gutachten ausstehend). Keiner der beiden Fälle gehört zu diesem Upload."
           },
           {
             "title": "2. Dokumente hochladen",
@@ -3381,12 +3443,12 @@
           },
           {
             "title": "3. Multimodale KI-Verarbeitung",
-            "detail": "① Extraktion → liest die beiden E-Mail-PDFs\n② Multimodale Analyse → prüft das separat hochgeladene Schadensfoto\n③ Scrollen Sie in der Kfz-Übersicht bis zur Fahrzeugskizze. Öffnen Sie einen Bereich und vergleichen Sie die vorgeschlagene Reparatur und ihre bewerteten Teile mit Foto und Meldung. Links und rechts gelten vom Fahrersitz aus.\n\nDie in den E-Mails erwähnten Anhänge sind nicht in den PDFs eingebettet. Die Anfrage zur Schulversicherung ist vom Kfz-Schaden getrennt."
+            "detail": "Vergleichen Sie in der Übersicht die Meldung mit dem separat hochgeladenen Foto. Die erwähnten Anhänge sind nicht in den PDFs enthalten. Prüfen Sie Fahrzeugtyp und Quelle der Identifikation. Bei erfolgreicher Identifikation zeigt die Skizze Auto, Motorroller oder Motorrad von oben, mit der Front oben. Wählen Sie eine Nummer für den Bereich, die Reparatur oder den Austausch und, falls vorhanden, das zugehörige Foto."
           },
           {
             "title": "4. Ergebnisse und Haftung",
-            "detail": "• Haftung → anhand des unterschriebenen Unfallberichts und der Umstände zu klären\n• Reparaturen → simulierte Referenzkalkulation der beschädigten Teile (Teile, Arbeit, Lackierung, MwSt., Selbstbehalt). Ohne Fahrzeugdaten gelten Sätze für Volumenmarken; sachverständig zu prüfen\n• IRSA → Anwendbarkeit prüfen; keine automatische Haftungsaufteilung ohne belegte Gegenpartei\n• Betrugsindikatoren → Meldung und Foto vergleichen; fehlende Belege beweisen keinen Betrug",
-            "tip": "In der Skizze und den Karten bedeutet „Bereits enthalten“, dass die Kosten einer anderen Zone zugeordnet sind. „Nicht kalkuliert“ weist auf fehlende Angaben hin. Ist keine Zone kalkulierbar, wird keine Entschädigung vorgeschlagen."
+            "detail": "Vergleichen Sie Teile, Arbeit, Lackierung, MwSt. und gegebenenfalls Abschleppen oder Fahrwerksvermessung mit dem Kostenvoranschlag. Die Preise sind simuliert. „Bereits enthalten“ bedeutet, dass die Kosten einer anderen Zone zugeordnet sind. „Nicht kalkuliert“ bedeutet nicht null. Prüfen Sie Haftung und IRSA anhand des unterschriebenen Unfallberichts und der Angaben zu Dritten. Fehlende Belege beweisen keinen Betrug.",
+            "tip": "Bei unklarem Fahrzeugtyp oder widersprüchlichen Angaben zuerst die Unterlagen prüfen. Bei unvollständiger Schadenaufnahme, unpassenden Teilen oder nötiger Besichtigung ist eine Zwischensumme keine Auszahlung. Entscheidung bis zur manuellen Prüfung offenlassen."
           },
           {
             "title": "5. Stellen Sie IQ - Auto-Fragen",
@@ -3395,6 +3457,95 @@
           {
             "title": "6. Autoforderungsentscheidung",
             "detail": "Entscheidung offenlassen, bis unterschriebener Unfallbericht, Fahrzeugdaten, Police und Kostenvoranschlag geprüft sind. Aus dem Foto allein keinen Selbstbehalt, Policenartikel, Reparaturwürdigkeitsentscheid oder Regress erfinden."
+          }
+        ]
+      },
+      "auto-pair": {
+        "label": "Kfz-Schäden · Zwei Fahrzeuge",
+        "summary": "Vier fiktive Unfälle, jeweils auf Französisch als Formular und als Kurznachricht. Vergleichen Sie die Fakten, nicht die Rechtschreibung. Das Foto zeigt die Fahrzeuge nach dem Umstellen. Links und rechts gelten aus Fahrersicht mit Blick nach vorn, auch beim Rückwärtsfahren.",
+        "choose": "Unfallort auswählen",
+        "enlarge": "Szene in {city} in einem neuen Tab vergrößern",
+        "formatLabel": "Form der Meldung",
+        "declaration": "Formular",
+        "message": "Kurznachricht",
+        "preview": "Auszug aus der französischen Originalnachricht",
+        "instructions": "A, B und C sind Varianten derselben Person. Legen Sie pro Durchlauf einen Vorgang mit dem Foto und nur einem PDF an. Für zwei verschiedene Personen öffnen Sie „Zwei Versicherte“.",
+        "photo": "Gemeinsames Foto (PNG)",
+        "pdf": "Meldung {variant} (PDF)",
+        "messagePdf": "Nachricht {variant} (PDF)",
+        "reveal": "Nach dem Vergleich die Lösung anzeigen",
+        "expected": "Zum Bild passt voraussichtlich Meldung {variant}.",
+        "clarificationCase": "Nachricht C: Bei „PC a drte“ bleiben Fahrzeug und Blickrichtung offen. Fragen Sie: „Welches Fahrzeug meinen Sie und welche Seite vom Fahrersitz aus gesehen?“ Lassen Sie den Abgleich offen, ohne eine Abweichung zu melden.",
+        "sketch": "Möglicher Erstkontakt von oben, nicht maßstabsgetreu. Blau: versichertes Fahrzeug. Grün: anderes Fahrzeug. Dreieck: Fahrzeugfront. Pfeil: Bewegung, ohne Pfeil: Stillstand. Oranger Punkt: Kontakt. Das Foto belegt die Fahrwege nicht.",
+        "scenes": {
+          "niort": { "vehicles": "Blauer Clio und silberner Kleinwagen", "check": "Laut Maëlle fuhr der Clio rückwärts auf den rechts versetzt stehenden Peugeot zu. Hinten rechts am Clio trifft auf vorne links am Peugeot. Die Kratzer und das defekte rechte Rücklicht passen zu A. Das Foto nach dem Umstellen belegt nicht, ob der Peugeot beim Kontakt stand." },
+          "chauray": { "vehicles": "Weißer Motorroller und rotes Auto", "check": "Das dunkelrote, nicht blaue Auto fährt schräg von rechts aus der Parklücke. Seine rechte vordere Ecke kann die Rollerverkleidung hinten rechts streifen. Die weißen und roten Spuren passen dazu. Der Sturz im Stand folgt später. Die Ursache des Spiegelbruchs ist offen." },
+          "la-rochelle": { "vehicles": "Rotes Motorrad und weißer Lieferwagen", "check": "Beim Vorbeifahren links am Lieferwagen liegt die verdeckte rechte Motorradseite neben dessen verkratzter und eingedrückter linker Flanke. Der linke Motordeckel kann beim Sturz über den Boden geschrammt sein, nicht am Lieferwagen." },
+          "nantes": { "vehicles": "Gelber SUV und schwarzer Kleinwagen", "check": "Der Kleinwagen kommt von links und biegt rechts ab. Seine linke vordere Ecke kann die linke Vordertür des SUV treffen. Der SUV fährt weiter, die Spuren reichen bis zur Hintertür. Die Türen sind nicht unbeschädigt." }
+        },
+        "steps": [
+          {
+            "title": "1. In Kfz-Schäden pro Schilderung einen Vorgang anlegen",
+            "detail": "Wählen Sie Ort und Format aus. Laden Sie das Originalfoto als PNG und genau ein PDF hoch, kein Archiv oder Bildschirmfoto. Für einen weiteren Durchlauf wählen Sie Niort → Kurznachricht → Nachricht C.",
+            "tip": "Die KI-generierten Bilder enthalten C2PA-Herkunftsnachweise. Verwenden Sie für jeden Durchlauf dasselbe Foto des Ortes. Die separaten Honda-Fälle bleiben ohne Fotos."
+          },
+          {
+            "title": "2. Betrugsanalyse starten und Berichte vergleichen",
+            "detail": "Prüfen Sie im vollständigen Bericht die Beobachtungen je Fahrzeug und dann den Abgleich der Meldung mit den Belegen. Bei gleichem Buchstaben sollten die Fakten auch nach einer Berichtigung gleich bleiben. Unterscheiden Sie Rückfragen von Widersprüchen zwischen Angaben und Beobachtungen. Eine Abweichung beweist keinen Betrug."
+          },
+          {
+            "title": "3. Ask IQ → Betrugsermittlung",
+            "detail": "Fragen Sie: „Welche Stellen könnten sich berührt haben? Unterscheide Erstkontakt, möglichen Sturz und spätere Fahrzeugpositionen. Welche Ansicht fehlt?“ Öffnen Sie dann die Lösung. Die Skizze zeigt eine Hypothese, kein Urteil des Agenten."
+          }
+        ]
+      },
+        "auto-constaquick": {
+          "label": "Kfz-Schäden · Eingang Constaquick",
+          "summary": "Ein Sachbearbeiter erhält Unfallberichte aus Constaquick, der mobilen App für den Unfallbericht. Camille Durand (Issy-les-Moulineaux) und Maëlle Verdier (Niort) haben ihre Meldung bereits gesendet; Luc Gautier, der andere Fahrer aus Niort, sendet seine während der Demo. Simulierte Sendungen, fiktive Personen.",
+          "steps": [
+            {
+              "title": "1. Kfz-Schäden → Eingegangene Meldungen",
+              "detail": "Auf der Startseite von Kfz-Schäden zeigt jede Meldung das Fahrzeug, den Unfall, die Referenz CQ-…, die noch auszufüllenden Felder des Unfallberichts und die einzuholenden Unterschriften. „PDF ansehen“ öffnet die Meldung so, wie Constaquick sie erstellt hat.",
+              "tip": "Die PDFs stammen aus dem echten Generator von Constaquick (scripts/generate_constaquick_envois.py); die Dateien liegen in frontend/public/demo/constaquick/."
+            },
+            {
+              "title": "2. Fall von Maëlle anlegen",
+              "detail": "Klicken Sie auf „Fall anlegen“: PrevaIQ legt einen Fall mit PDF und Foto an und startet Extraktion und Analyse. Der geöffnete Fall zeigt das Banner „Eingegangen über Constaquick“ mit Referenz, Sendezeit und den auszufüllenden Feldern."
+            },
+            {
+              "title": "3. Versand von Luc simulieren",
+              "detail": "Klicken Sie auf der Startseite auf „Versand von Luc Gautier simulieren“. Seine Meldung trifft ein und die Zeile zeigt „Derselbe Unfall wie die Meldung von Maëlle Verdier“: gleiches Datum, und jeder nennt das Kennzeichen des anderen. Legen Sie seinen Fall an.",
+              "tip": "Der Abgleich wird nur angezeigt: PrevaIQ verknüpft oder verschmilzt die Fälle nicht."
+            },
+            {
+              "title": "4. Analyse und Fakten → Fallabgleich",
+              "detail": "Wählen Sie im Fall von Maëlle den Fall von Luc und klicken Sie auf „Meldungen vergleichen“. Lesen Sie die Auszüge nebeneinander: Maëlle meint, der 208 habe gestanden, Luc sagt, er sei noch gefahren. In den Fällen wird nichts gespeichert."
+            }
+          ]
+        },
+      "auto-cross": {
+        "label": "Kfz-Schäden · Zwei Versicherte",
+        "summary": "Niort, 23.04.2026. Maëlle Verdier fuhr den Clio, Luc Gautier den 208. Beide fiktiven Versicherten melden denselben Unfall. Was muss vor einer Entscheidung geklärt werden?",
+        "enlarge": "Gemeinsames Foto aus Niort in neuem Tab vergrößern",
+        "caption": "KI-generiertes Foto nach dem Umstellen der Fahrzeuge. Es zeigt nicht den Zusammenstoß.",
+        "download": "Meldung von {name} (PDF)",
+        "reveal": "Hinweise zur Auswertung der Übung anzeigen",
+        "why": "Datum und Ort stimmen überein, beide nennen die jeweils andere Person. 15:20 Uhr und ungefähr 15:22 Uhr sind vereinbar. Beide schildern den Kontakt hinten rechts am rückwärtsfahrenden Clio und vorne links am 208.",
+        "question": "Stand der 208 beim ersten Kontakt bereits? Maëlle geht davon aus. Laut Luc fuhr der 208 trotz Bremsens noch vorwärts.",
+        "limit": "Luc hat das Rücklicht des Clio nicht geprüft. Er bestreitet den Schaden nicht. Das Foto nach dem Wendemanöver klärt den Widerspruch nicht. Das ist kein Betrugsnachweis.",
+        "steps": [
+          {
+            "title": "1. In Kfz-Schäden zwei getrennte Vorgänge anlegen",
+            "detail": "Legen Sie einen Vorgang mit Maëlles PDF (Clio) und einen weiteren mit Lucs PDF (208) an. Fügen Sie beiden dieselbe unveränderte PNG-Datei hinzu. Warten Sie, bis beide Vorgänge verarbeitet sind.",
+            "tip": "Maëlles PDF entspricht ihrer Nachricht A. Ihre Nachricht B ist nicht Lucs Meldung."
+          },
+          {
+            "title": "2. Analyse und Fakten → Fallabgleich",
+            "detail": "Öffnen Sie Maëlles Fall, wählen Sie Lucs Fall aus und klicken Sie auf „Meldungen vergleichen“. Klappen Sie die Unfalldaten auf und lesen Sie die Auszüge nebeneinander. Beide Vorgänge bleiben unverändert."
+          },
+          {
+            "title": "3. Beide Personen getrennt befragen",
+            "detail": "Unterscheiden Sie den ersten Kontakt von späteren Fahrmanövern. Fragen Sie beide Personen nach der Bewegung der Fahrzeuge in diesem Moment, ohne die jeweils andere Schilderung weiterzugeben. Die Lösung dient der Übung und ist kein KI-Ergebnis."
           }
         ]
       },
@@ -4074,6 +4225,7 @@
       "tabs": {
         "summary": "KI-Zusammenfassung",
         "fraud": "Betrug",
+        "comparison": "Fallabgleich",
         "web": "Web-IQ-Prüfung",
         "cover": "Deckung und Beträge",
         "evidence": "Belege",
@@ -4090,6 +4242,51 @@
       "conditions": "Bedingungen",
       "cancel": "Abbrechen",
       "saving": "Wird gespeichert…"
+    },
+    "comparison": {
+      "title": "Zwei Meldungen, ein Unfall?",
+      "scope": "Die KI vergleicht nur die schriftlichen Schilderungen in den ausgewählten Fällen. Sie führt die Fälle nicht zusammen und speichert das Ergebnis in keinem der beiden Vorgänge.",
+      "current": "Geöffneter Fall",
+      "other": "Fall der anderen versicherten Person",
+      "choose": "Anderen Kfz-Schaden auswählen",
+      "empty": "Kein weiterer Kfz-Schaden ist bereit. Legen Sie für die andere Meldung einen eigenen Vorgang an und warten Sie die Verarbeitung ab.",
+      "compare": "Meldungen vergleichen",
+      "loading": "Beide Meldungen werden gelesen…",
+      "match": {
+        "possible": "Möglicherweise derselbe Unfall – bitte prüfen",
+        "insufficient": "Zu wenige Angaben für eine Zuordnung",
+        "incompatible": "Die Unfalldaten widersprechen sich"
+      },
+      "review": "Prüfen Sie die Auszüge und befragen Sie beide Personen getrennt. Eine Abweichung belegt weder Betrug noch Haftung.",
+      "noComparison": "Prüfen Sie die folgenden Angaben. Unfallhergang und Schäden wurden nicht verglichen.",
+      "noDetails": "Die Meldungen enthalten keine weiteren vergleichbaren Angaben.",
+      "anchors": "Unfalldaten",
+      "toCheck": "Offene Fragen",
+      "common": "Übereinstimmungen und vereinbare Angaben",
+      "noQuote": "Keine Textstelle zu diesem Punkt",
+      "status": {
+        "agreement": "Übereinstimmung",
+        "compatible": "Vereinbar",
+        "conflict": "Widerspruch",
+        "unclear": "Zu klären"
+      },
+      "topic": {
+        "date": "Datum",
+        "time": "Uhrzeit",
+        "location": "Ort",
+        "parties": "Beteiligte und Fahrzeuge",
+        "movement": "Bewegung beim ersten Kontakt",
+        "contact": "Kontaktstellen",
+        "damage": "Gemeldete Schäden",
+        "sequence": "Zeitpunkt der Aufnahme"
+      },
+      "errors": {
+        "same_claim": "Die Fälle beziehen sich auf dieselbe Person, dieselbe Schadennummer oder denselben Text. Wählen Sie die Meldung der anderen Person aus.",
+        "statement_required": "Beide Fälle benötigen eine lesbare schriftliche Meldung. Prüfen Sie die Unterlagen und schließen Sie die Extraktion ab.",
+        "claim_not_found": "Ein Kfz-Schaden ist nicht mehr verfügbar. Aktualisieren Sie die Fallliste.",
+        "unverified_comparison": "Die KI-Antwort ließ sich anhand der Unterlagen nicht verifizieren. Wiederholen Sie den Vergleich oder lesen Sie die Originale.",
+        "comparison_unavailable": "Der Vergleich ist nicht verfügbar. Versuchen Sie es in Kürze erneut."
+      }
     },
     "fraudTab": {
       "rerun": "Analyse erneut starten",
@@ -4253,5 +4450,55 @@
     "presentation": "Demo- und Simulationshinweise erscheinen nur in der Administration. Kundenseiten verwenden neutrale Bezeichnungen für Wetteraussichten. Die synthetische Herkunft bleibt in gespeicherten Daten und im Agentenkontext erhalten.",
     "guideTitle": "Administratoranleitung",
     "guide": "Synthetische Ergebnisse genehmigen, das passende Szenario für Schokoladenwerkstatt, Uhrenmanufaktur oder Weinkeller wählen und die Simulation speichern und validieren. Unter Wetter und Karte kann der Kunde Wetteraussichten erstellen und Stundenkurve, Zeitachse, Herkunft und Prüfungsvorschläge erkunden. Modusdetails erscheinen nur hier in der Administration; gespeicherte Daten und Agentenkontext behalten die synthetische Herkunft. Echte Belege bleiben separat. Simulation deaktivieren und speichern, um zum echten Modell zurückzukehren. Echte Azure-Verbindung testen prüft die tatsächlichen Abhängigkeiten."
-  }
+  },
+    "constaquick": {
+      "title": "Eingegangene Meldungen",
+      "source": "Constaquick · simulierter Versand, fiktive Daten",
+      "intro": "Unfallberichte, die in der App Constaquick erstellt und an {insurer} gesendet wurden. Legen Sie einen Fall an, um Extraktion und Analyse zu starten.",
+      "simulate": "Versand von {name} simulieren",
+      "receiving": "Wird empfangen…",
+      "received": "Neue Constaquick-Meldung: {name}",
+      "loadError": "Die Constaquick-Demomeldungen wurden nicht gefunden.",
+      "openError": "Die Unterlagen der Meldung {reference} konnten nicht geladen werden.",
+      "new": "Neu",
+      "accident": "Unfall am {date} um {time} · {place}",
+      "otherParty": "Anderer Fahrer: {name}, {vehicle} ({insurer})",
+      "sameAccident": "Derselbe Unfall wie die Meldung von {name}",
+      "toComplete": "Im Unfallbericht noch auszufüllen",
+      "box": "Feld {section} · {name}",
+      "boxVehicle": "Feld {section} {vehicle} · {name}",
+      "signatures": "{count, plural, =0 {Keine Unterschrift einzuholen} one {# Unterschrift vor Ort einzuholen} other {# Unterschriften vor Ort einzuholen}}",
+      "sentAt": "Gesendet am {date}",
+      "content": "{pages, plural, one {PDF mit # Seite} other {PDF mit # Seiten}} · {photos, plural, one {# Foto} other {# Fotos}}",
+      "viewPdf": "PDF ansehen",
+      "createCase": "Fall anlegen",
+      "creating": "Wird angelegt…",
+      "openCase": "Fall öffnen",
+      "banner": {
+        "title": "Eingegangen über Constaquick",
+        "simulated": "Simulierter Versand",
+        "reference": "Referenz {reference}",
+        "sentAt": "Gesendet am {date}",
+        "caseNumber": "Nummer in der Eingangsbestätigung: {caseNumber}",
+        "incomplete": "Unfallbericht beim Versand unvollständig",
+        "complete": "Beim Versand kein Feld als unvollständig gemeldet"
+      },
+      "boxes": {
+        "1": "Datum und Uhrzeit des Unfalls",
+        "2": "Unfallort",
+        "3": "Verletzte, auch leicht",
+        "4": "Sachschäden außer an den Fahrzeugen A und B",
+        "5": "Zeugen",
+        "6": "Versicherungsnehmer / Versicherter",
+        "7": "Fahrzeug",
+        "8": "Versicherungsgesellschaft",
+        "9": "Fahrer",
+        "10": "Ursprünglicher Anstoßpunkt",
+        "11": "Sichtbare Schäden",
+        "12": "Umstände",
+        "13": "Skizze des Unfalls",
+        "14": "Meine Bemerkungen",
+        "15": "Unterschriften der Fahrer"
+      }
+    }
 }

@@ -118,12 +118,12 @@
     "alreadyConnected": "This account is already in use. Please try again or contact the administrator.",
     "splashTitle": "The AI workbench for insurance",
     "splashLead": "Extract, analyze and verify insurance cases with coordinated AI agents.",
-    "splashPoint1": "Document extraction, photo analysis and simulated vehicle repair estimates",
-    "splashPoint2": "Risk, fraud and coverage analysis",
+    "splashPoint1": "Documents, photos and simulated repair estimates for cars, motorcycles and scooters",
+    "splashPoint2": "Receive Constaquick accident reports (simulated send) and compare two policyholders’ accounts, even in text shorthand",
     "splashPoint3": "Sourced policy answers",
     "splashPoint4": "Human validation of alerts and the final decision (human-in-the-loop)",
     "splashPoint5": "Flagging inconsistencies in the claim declaration and suspected fraud",
-    "splashFraudNotice": "Fraud flags require human review.",
+    "splashFraudNotice": "Fraud flags and uncertain vehicle identification require human review.",
     "entraButton": "Sign in with Microsoft Entra ID",
     "entraHint": "Use an approved Microsoft account.",
     "or": "or",
@@ -166,6 +166,15 @@
     "aiConfidence": "AI Confidence",
     "viewSourceEvidence": "View source photo",
     "vehicleDamageMap": "Vehicle Damage Map",
+    "vehicleTypes": {
+      "car": "Car",
+      "hatchback": "Hatchback",
+      "sedan": "Sedan",
+      "suv": "SUV",
+      "scooter": "Scooter",
+      "motorcycle": "Motorcycle",
+      "unknown": "Vehicle not identified"
+    },
     "bySeverity": "By Severity",
     "sortBySeverity": "Sort by Severity",
     "sortByCost": "Sort by Cost",
@@ -212,6 +221,8 @@
       "unknown": "Unspecified area"
     },
     "terms": {
+      "inspect": "Inspection required",
+      "unknown": "Method not determined",
       "crack": "Crack",
       "dent": "Dent",
       "scratch": "Scratch",
@@ -226,7 +237,7 @@
       "repair": "Repair",
       "replace": "Replacement"
     },
-    "assessmentNote": "Left and right are from the driver’s seat. Compare the findings with the photos and statement. Amounts come from the simulated reference estimate.",
+    "assessmentNote": "Front at the top, left and right in the direction of travel. Select a number to check the evidence and simulated costs for that area.",
     "repairParts": {
       "front_bumper": "Front bumper",
       "rear_bumper": "Rear bumper",
@@ -254,6 +265,28 @@
       "rear_quarter_right": "Rear right quarter panel",
       "mirror_left": "Left mirror",
       "mirror_right": "Right mirror",
+      "fairing_left": "Left fairing",
+      "fairing_right": "Right fairing",
+      "fork": "Front fork",
+      "front_mudguard": "Front mudguard",
+      "headlight": "Headlight",
+      "tail_light": "Tail light",
+      "wheel_front": "Front wheel",
+      "wheel_rear": "Rear wheel",
+      "exhaust": "Exhaust",
+      "front_fairing": "Front fairing",
+      "rear_fairing": "Rear fairing",
+      "handlebar": "Handlebar",
+      "lever_left": "Left lever",
+      "lever_right": "Right lever",
+      "footrest_left": "Left footrest",
+      "footrest_right": "Right footrest",
+      "engine_cover_left": "Left engine cover",
+      "engine_cover_right": "Right engine cover",
+      "fuel_tank": "Fuel tank",
+      "pannier_left": "Left pannier",
+      "pannier_right": "Right pannier",
+      "frame": "Frame",
       "side_window_left": "Left side window",
       "side_window_right": "Right side window",
       "rocker_panel_left": "Left rocker panel",
@@ -268,11 +301,30 @@
       "includedIn": "Already priced with: {zones}",
       "included": "Already included",
       "notPriced": "Not priced",
-      "notPricedHint": "Location too vague to price."
+      "notPricedHint": "Check the evidence before pricing this area."
     },
     "estimate": {
       "title": "Reference repair estimate",
       "simulatedBadge": "Simulated",
+      "subtotal": "Priced subtotal incl. VAT",
+      "review": "Manual review required. No payout proposed.",
+      "reason": {
+        "vehicle_conflict": "The vehicle details conflict. Verify the vehicle against the original documents.",
+        "unknown_vehicle": "The vehicle type could not be established. Confirm it before pricing repairs.",
+        "unassigned_vehicle": "Several vehicles appear in the photo. Request a view identifying the insured vehicle before pricing its damage.",
+        "incompatible_parts": "Some parts do not match the identified vehicle.",
+        "side_conflict": "A part and its damage area indicate opposite sides. Check left and right from the driver’s seat before pricing.",
+        "inspection_required": "An inspection is needed to assess the repairs.",
+        "incomplete_damage": "The damage assessment is incomplete."
+      },
+      "source": {
+        "document": "Identification: document",
+        "photo": "Identification: photo",
+        "catalogue": "Identification: catalogue",
+        "explicit": "Identification: declared type",
+        "legacy": "Identification: previous record",
+        "unknown": "Identification source unknown"
+      },
       "missingParts": "No parts could be identified for repair. Add a clearer photo or an itemised quote before assessing the payout.",
       "intro": "Invented but consistent prices: part prices follow the make's range, garage hourly rates T1 to T3, paint, paint materials and VAT {vat}. The same claim always gets the same estimate.",
       "vehicle": "Vehicle",
@@ -307,6 +359,7 @@
       "deductible": "Deductible",
       "deductibleUnknown": "No deductible found in the claim",
       "net": "Net payout",
+      "referenceNet": "Indicative net amount — pending review",
       "feeCodes": {
         "towing": "Towing",
         "adas_calibration": "Driver-assistance (ADAS) calibration",
@@ -331,7 +384,7 @@
         "review": "To check: close to the vehicle value",
         "economic_total_loss": "Economic total loss"
       },
-      "unpriced": "{count, plural, one {# zone not priced} other {# zones not priced}}: location too vague"
+      "unpriced": "{count, plural, one {# area not priced} other {# areas not priced}}"
     }
   },
   "labs": {
@@ -432,7 +485,7 @@
     "descriptions": {
       "underwriting": "Underwriting workbench for applications and medical documents",
       "life_health_claims": "Health claims workbench: eligibility checks and adjudication",
-      "automotive_claims": "Multimodal auto damage assessment workbench for images, videos and documents",
+      "automotive_claims": "Assess car, motorcycle and scooter damage from photos, videos and documents",
       "property_casualty_claims": "Legacy property & casualty module: use Property Claims instead",
       "habitation_claims": "Property claims workbench: water damage, storms and natural disasters, with photos and documents",
       "mortgage": "Mortgage underwriting workbench with HCSF compliance checks"
@@ -1007,6 +1060,7 @@
       "low_extraction_quality": "Low extraction quality",
       "unverified_llm_fields": "LLM-extracted fields to verify",
       "low_confidence": "Low average confidence",
+      "motor_estimate": "Vehicle repair estimate to review",
       "composite_conflict": "Composite document to check",
       "extraction_budget_exhausted": "Extraction budget exhausted",
       "analysis_errors": "Analysis errors",
@@ -1185,6 +1239,9 @@
     },
     "fields": {
       "NomAssure": "Insured name",
+      "Claimant": "Claimant",
+      "CauseOfLoss": "Cause of loss",
+      "TimeOfLoss": "Time of loss",
       "AssuréNom": "Insured name",
       "AssuréPrenom": "Insured first name",
       "AdresseAssure": "Insured address",
@@ -1344,6 +1401,7 @@
     "timeline": {
       "waiting": "Waiting",
       "incident": "Incident: {nature}",
+      "incidentOnly": "Incident",
       "incidentLocation": "Occurred — {location}",
       "incidentNoLocation": "Occurred",
       "damage": "Damage assessment",
@@ -3011,9 +3069,13 @@
     "riskScore": "Risk score",
     "siuReferral": "⚠ SIU referral recommended",
     "imageAnalysis": "Image authenticity analysis",
+    "vehicleObservations": "Observations by vehicle",
+    "causeIndicators": "What fits the account and what remains uncertain",
     "declarationCheck": "Declaration vs evidence verification",
     "declarationConsistent": "Declaration consistent with visual evidence",
     "declarationInconsistent": "Inconsistencies detected between declaration and photos",
+    "declarationUnresolved": "Not enough information to draw a conclusion",
+    "clarificationQuestions": "Questions for the policyholder",
     "declared": "Declared",
     "observed": "Observed",
     "indicators": "Fraud indicators",
@@ -3366,13 +3428,13 @@
       },
       "auto": {
         "label": "Auto Claims",
-        "summary": "Reported collision — dented door — client email, insurer response and damage photo\nParking-impact demo — 2 PDFs + 1 photo; signed accident report and vehicle details not supplied",
+        "summary": "Parking-impact upload: a dented car door, two email PDFs and one photo. No signed accident report or vehicle details. Motorcycle and scooter cases are separate, not options in this upload.",
         "emptyDemo": "Preloaded Client 360",
         "steps": [
           {
             "title": "1. Select \"Auto Claims\"",
             "detail": "Top persona selector → \"Claims\" group → \"Auto Claims\" (car line icon).",
-            "tip": "RAG searches the indexed Auto and Fleet Auto policy terms."
+            "tip": "Two separate French examples each have a declaration and a repair quote as PDFs, with no photos: Honda PCX 125 scooter (right side, €246 paid) and Honda CB500F motorcycle (left side, expert review pending). Neither is part of this upload."
           },
           {
             "title": "2. Upload documents",
@@ -3381,12 +3443,12 @@
           },
           {
             "title": "3. Multimodal AI processing",
-            "detail": "① Extraction engine → extracts the two email PDFs\n② Multimodal analysis → analyzes the separately uploaded damage photo\n③ Scroll down the Auto overview to the damage map. Open an area to compare the proposed repair and its priced parts with the photo and statement. Left and right are from the driver’s seat.\n\nAttachments mentioned in the emails are not embedded in these PDFs. The school-insurance request is separate from the auto claim."
+            "detail": "Check the declaration and the separately uploaded photo in Overview. The PDFs do not contain the attachments mentioned in the emails. Check the vehicle type and identification source. If identified, the map shows a car, scooter or motorcycle from above, front up. Select a number to see the area, repair or replacement, and source photo when available."
           },
           {
             "title": "4. Results & liability",
-            "detail": "• Liability → remains to be established from the signed accident report and circumstances\n• Repairs → simulated reference estimate of the damaged parts (parts, labour, paint, VAT, deductible). Without vehicle details it uses generalist rates; subject to expert review\n• IRSA → check applicability; no automatic allocation without a documented third party\n• Fraud indicators → compare the declaration with the photo; missing evidence is not proof of fraud",
-            "tip": "On the diagram and cards, “Already included” means another zone covers the cost. “Not priced” means there is not enough information. If no zone can be priced, no payout is proposed."
+            "detail": "Compare the simulated costs for parts, labour, paint, VAT and any towing or alignment check with the quote. “Already included” means another area covers the cost. “Not priced” is not zero. Verify liability and IRSA applicability against the signed report and third-party details. Missing evidence does not prove fraud.",
+            "tip": "Unknown or conflicting vehicle: verify the documents before pricing. Incomplete damage, incompatible parts or a required inspection: check any priced subtotal, not a payout. Keep the decision pending for human review."
           },
           {
             "title": "5. Ask IQ — Auto questions",
@@ -3395,6 +3457,95 @@
           {
             "title": "6. Auto claim decision",
             "detail": "Keep the decision pending until the signed accident report, vehicle details, policy and repair estimate are verified. Do not invent a deductible, policy article, repairability verdict or third-party recovery from the photo alone."
+          }
+        ]
+      },
+      "auto-pair": {
+        "label": "Auto Claims · Two vehicles",
+        "summary": "Four fictional collisions, each described in French on a form and in a text message. Compare facts, not spelling. The photo shows the vehicles after they moved. Read left and right facing each vehicle’s front, even in reverse.",
+        "choose": "Choose a collision location",
+        "enlarge": "Enlarge the scene in {city} in a new tab",
+        "formatLabel": "Statement format",
+        "declaration": "Form",
+        "message": "Policyholder’s message",
+        "preview": "Excerpt from the original French message",
+        "instructions": "A, B and C are versions from the same policyholder. Create a case for each run with the photo and just one PDF. For two different drivers, open “Two policyholders”.",
+        "photo": "Shared photo (PNG)",
+        "pdf": "Statement {variant} (PDF)",
+        "messagePdf": "Message {variant} (PDF)",
+        "reveal": "Show the answer after the comparison",
+        "expected": "Expected match: account {variant}.",
+        "clarificationCase": "Message C: “PC a drte” does not identify the vehicle or the viewpoint. Ask: “Which vehicle do you mean and which side as seen from the driver’s seat?” Leave the comparison open without flagging a discrepancy.",
+        "sketch": "Possible first contact, seen from above, not to scale. Blue: insured. Green: other vehicle. Triangle: front. Arrow: moving; no arrow: stationary. Orange dot: contact. The photo cannot establish the paths taken.",
+        "scenes": {
+          "niort": { "vehicles": "Blue Clio and silver hatchback", "check": "Maëlle says the Clio reversed towards the stationary Peugeot offset to its right. The Clio’s rear right meets the Peugeot’s front left. The scuffs and broken right tail light fit A. The photo taken after the cars moved cannot establish whether the Peugeot was stationary." },
+          "chauray": { "vehicles": "White scooter and red car", "check": "The dark red car, not a blue one, pulls out at an angle from the right. Its front right could brush the scooter’s rear right fairing. The white and red marks fit. The fall after stopping is separate; the cause of the broken mirror is unclear." },
+          "la-rochelle": { "vehicles": "Red motorcycle and white van", "check": "Passing on the left puts the motorcycle’s hidden right side next to the van’s dented and scuffed left side. The motorcycle’s left engine cover could have scraped the ground in the fall, not the van." },
+          "nantes": { "vehicles": "Yellow SUV and black hatchback", "check": "The hatchback approaches from the left and turns right. Its front left could hit the SUV’s front left door. As the SUV moves on, marks extend towards its rear door. The doors are not intact." }
+        },
+        "steps": [
+          {
+            "title": "1. Create one case per account in Auto Claims",
+            "detail": "Choose a location and a format. Upload the original PNG and a single PDF, not an archive or screenshot. For an extra run, choose Niort → Policyholder’s message → Message C.",
+            "tip": "The AI-generated images carry C2PA Content Credentials. Reuse the same photo of the location for every run. Do not add it to the separate Honda cases without photos."
+          },
+          {
+            "title": "2. Run fraud analysis and compare the reports",
+            "detail": "In the full report, check Observations by vehicle, then Declaration vs evidence verification. For the same letter the facts should stay the same, even after a correction. Distinguish questions for the policyholder from differences between Declared and Observed. A discrepancy does not prove fraud."
+          },
+          {
+            "title": "3. Ask IQ → Fraud Investigation",
+            "detail": "Ask: “Which areas could have touched? Separate first contact, any subsequent fall and the positions after moving. Which view is missing?” Then reveal the answer. The sketch illustrates a hypothesis, not the agent’s verdict."
+          }
+        ]
+      },
+        "auto-constaquick": {
+          "label": "Auto Claims · Constaquick intake",
+          "summary": "A claims handler receives joint accident reports sent from Constaquick, the mobile accident report app. Camille Durand (Issy-les-Moulineaux) and Maëlle Verdier (Niort) have already sent theirs; Luc Gautier, the other Niort driver, sends his during the demo. Simulated sends, fictitious people.",
+          "steps": [
+            {
+              "title": "1. Auto Claims → Received declarations",
+              "detail": "On the Auto Claims home page, each declaration shows the vehicle, the accident, the CQ-… reference, the report boxes still to complete and the signatures to collect. “View PDF” opens the declaration as Constaquick produced it.",
+              "tip": "The PDFs come from Constaquick’s real generator (scripts/generate_constaquick_envois.py); the files are in frontend/public/demo/constaquick/."
+            },
+            {
+              "title": "2. Create Maëlle’s case",
+              "detail": "Click “Create case”: PrevaIQ creates a case with the PDF and the photo, then starts extraction and analysis. The open case shows the “Received via Constaquick” banner with the reference, the send time and the boxes to complete."
+            },
+            {
+              "title": "3. Simulate Luc’s send",
+              "detail": "Back on the home page, click “Simulate Luc Gautier’s send”. His declaration arrives and its row shows “Same accident as Maëlle Verdier’s declaration”: same date, and each names the other’s plate. Create his case.",
+              "tip": "The match is only flagged: PrevaIQ neither links nor merges the cases."
+            },
+            {
+              "title": "4. Analysis & facts → Claim comparison",
+              "detail": "In Maëlle’s case, select Luc’s case and click “Compare statements”. Read the excerpts side by side: Maëlle thinks the 208 had stopped, Luc says he was still moving. Nothing is saved in the cases."
+            }
+          ]
+        },
+      "auto-cross": {
+        "label": "Auto Claims · Two policyholders",
+        "summary": "Niort, 23 April 2026. Maëlle Verdier drove the Clio and Luc Gautier drove the 208. These fictional customers each report the same collision. Which fact needs clarification before a decision?",
+        "enlarge": "Enlarge the shared Niort photo in a new tab",
+        "caption": "Synthetic photo after both cars were moved. It does not show the impact.",
+        "download": "Statement by {name} (PDF)",
+        "reveal": "Show what to look for in this exercise",
+        "why": "The date and location match and each driver names the other. 15:20 and approximately 15:22 are compatible. Both accounts place the reversing Clio’s rear right against the front left of the 208.",
+        "question": "Had the 208 already stopped at first contact? Maëlle thinks so. Luc says he was braking but still moving forward.",
+        "limit": "Luc says he did not check the Clio’s tail light. He does not deny it was broken. A photo taken after the U-turn cannot resolve the disagreement. None of this proves fraud.",
+        "steps": [
+          {
+            "title": "1. Create two separate cases in Auto Claims",
+            "detail": "Create one case with Maëlle’s PDF (Clio) and another with Luc’s (208). Attach the same original PNG to both. Wait for both cases to finish processing.",
+            "tip": "Maëlle’s PDF is her message A. Her message B is not Luc’s statement."
+          },
+          {
+            "title": "2. Analysis & facts → Claim comparison",
+            "detail": "Open Maëlle’s claim, select Luc’s and click “Compare statements”. Expand the incident details and read the excerpts side by side. Neither claim is changed."
+          },
+          {
+            "title": "3. Ask each driver for clarification",
+            "detail": "Separate first contact from subsequent manoeuvres. Ask each driver how the vehicles were moving at that instant without sharing the other driver’s account. The answer key illustrates the exercise, not an AI result."
           }
         ]
       },
@@ -4074,6 +4225,7 @@
       "tabs": {
         "summary": "AI summary",
         "fraud": "Fraud",
+        "comparison": "Claim comparison",
         "web": "Web IQ check",
         "cover": "Cover & amounts",
         "evidence": "Evidence",
@@ -4090,6 +4242,51 @@
       "conditions": "Conditions",
       "cancel": "Cancel",
       "saving": "Saving…"
+    },
+    "comparison": {
+      "title": "Two statements, one accident?",
+      "scope": "AI compares only the written accounts in the selected claims. It does not merge the claims or save the result to either one.",
+      "current": "Open claim",
+      "other": "Other policyholder’s claim",
+      "choose": "Choose another auto claim",
+      "empty": "No other auto claim is ready. Add the other policyholder’s statement in a separate case and wait for processing to finish.",
+      "compare": "Compare statements",
+      "loading": "Reading both statements…",
+      "match": {
+        "possible": "Possibly the same accident — please confirm",
+        "insufficient": "Not enough information to link these claims",
+        "incompatible": "Incident details do not match"
+      },
+      "review": "Check the excerpts before contacting each driver separately. A discrepancy proves neither fraud nor liability.",
+      "noComparison": "Review the details below. The circumstances and damage have not been compared.",
+      "noDetails": "The statements do not support comparing any further facts.",
+      "anchors": "Incident details",
+      "toCheck": "Points to clarify",
+      "common": "Agreements and compatible details",
+      "noQuote": "No excerpt on this point",
+      "status": {
+        "agreement": "Agreed",
+        "compatible": "Compatible",
+        "conflict": "Disagreement",
+        "unclear": "Needs clarification"
+      },
+      "topic": {
+        "date": "Date",
+        "time": "Time",
+        "location": "Location",
+        "parties": "Drivers and vehicles",
+        "movement": "Movement at first contact",
+        "contact": "Contact areas",
+        "damage": "Reported damage",
+        "sequence": "When the photo was taken"
+      },
+      "errors": {
+        "same_claim": "The cases refer to the same policyholder, claim reference or statement. Select the other driver’s account.",
+        "statement_required": "Each case needs a readable written statement. Check the documents and complete extraction.",
+        "claim_not_found": "An auto claim is no longer available. Refresh the case list.",
+        "unverified_comparison": "The AI response could not be verified against the documents. Run the comparison again or read the originals.",
+        "comparison_unavailable": "Comparison is unavailable. Try again in a moment."
+      }
     },
     "fraudTab": {
       "rerun": "Run again",
@@ -4253,5 +4450,55 @@
     "presentation": "Demo and simulation notices are shown only in administration. Customer views use neutral weather-outlook labels. Synthetic provenance remains unchanged in saved data and agent context.",
     "guideTitle": "Administrator guide",
     "guide": "Authorize synthetic results, select the matching chocolate workshop, watch manufacture or wine-cellar scenario, then save and validate simulation. In Weather & map, the customer can generate a weather outlook and explore its hourly chart, timeline, provenance and suggested review actions. Mode details are visible only here in administration; saved data and agent context retain synthetic provenance. Real evidence stays separate. Disable simulation and save to return to the real model. Test real Azure connection performs actual dependency checks."
-  }
+  },
+    "constaquick": {
+      "title": "Received declarations",
+      "source": "Constaquick · simulated send, fictitious data",
+      "intro": "Joint accident reports prepared in the Constaquick app and addressed to {insurer}. Create a case to start extraction and analysis.",
+      "simulate": "Simulate {name}’s send",
+      "receiving": "Receiving…",
+      "received": "New Constaquick declaration: {name}",
+      "loadError": "The Constaquick demo declarations cannot be found.",
+      "openError": "The files of declaration {reference} could not be retrieved.",
+      "new": "New",
+      "accident": "Accident on {date} at {time} · {place}",
+      "otherParty": "Other driver: {name}, {vehicle} ({insurer})",
+      "sameAccident": "Same accident as {name}’s declaration",
+      "toComplete": "Still to complete on the report",
+      "box": "Box {section} · {name}",
+      "boxVehicle": "Box {section} {vehicle} · {name}",
+      "signatures": "{count, plural, =0 {No signature to collect} one {# signature to collect on site} other {# signatures to collect on site}}",
+      "sentAt": "Sent on {date}",
+      "content": "{pages, plural, one {# page PDF} other {# page PDF}} · {photos, plural, one {# photo} other {# photos}}",
+      "viewPdf": "View PDF",
+      "createCase": "Create case",
+      "creating": "Creating…",
+      "openCase": "Open case",
+      "banner": {
+        "title": "Received via Constaquick",
+        "simulated": "Simulated send",
+        "reference": "Reference {reference}",
+        "sentAt": "Sent on {date}",
+        "caseNumber": "Number in the acknowledgement: {caseNumber}",
+        "incomplete": "Report incomplete when sent",
+        "complete": "No box flagged as incomplete when sent"
+      },
+      "boxes": {
+        "1": "Date and time of the accident",
+        "2": "Location",
+        "3": "Injuries, even slight",
+        "4": "Material damage other than to vehicles A and B",
+        "5": "Witnesses",
+        "6": "Policyholder / insured",
+        "7": "Vehicle",
+        "8": "Insurance company",
+        "9": "Driver",
+        "10": "Point of initial impact",
+        "11": "Visible damage",
+        "12": "Circumstances",
+        "13": "Sketch of the accident",
+        "14": "My remarks",
+        "15": "Signatures of the drivers"
+      }
+    }
 }

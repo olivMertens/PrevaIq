@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import type { RepairLine } from '@/lib/api';
 import { formatAmount, type CurrencyCode } from '@/lib/currency';
+import { repairPartLabel } from '@/lib/damageDisplay';
 
 interface RepairLinesProps {
   lines: RepairLine[];
@@ -22,7 +23,7 @@ export default function RepairLines({ lines, currency, vatRate }: RepairLinesPro
       {lines.map((line) => (
         <li key={line.part} className="flex flex-wrap items-baseline justify-between gap-2 px-3 py-2">
           <span className="min-w-0">
-            <span className="font-medium text-gray-900">{t(`repairParts.${line.part}`)}</span>
+            <span className="font-medium text-gray-900">{repairPartLabel(line.part, t)}</span>
             <span className="text-gray-500"> · {t(`terms.${line.operation}`)}</span>
             <span className="block text-xs text-gray-500">
               {t('estimate.lineLabour', {

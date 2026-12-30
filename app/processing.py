@@ -12,11 +12,13 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 from .brands import DEFAULT_BRAND
+from .claim_narrative import MOTOR_READING_RULES, declaration_excerpt, written_page_text
 from .claim_profile import (
     CLAIM_PERSONAS,
     claim_perils,
     ensure_claim_profile,
     fraud_mentioned,
+    has_statement,
     repeat_loss_declared,
 )
 from .config import Settings
@@ -1805,7 +1807,11 @@ def run_content_understanding_for_files(
             app_md.id,
             app_md.persona,
         )
-        llm_fields = _llm_extract_fields(settings, combined_md, persona=app_md.persona)
+        field_source = combined_md
+        if app_md.persona == "automotive_claims":
+            # Keep photo-only key facts, but never let captions displace a written account.
+            field_source = written_page_text(all_pages) or combined_md
+        llm_fields = _llm_extract_fields(settings, field_source, persona=app_md.persona)
         if llm_fields:
             all_fields = llm_fields
             file_provenance.append(
@@ -1951,8 +1957,9 @@ def _llm_extract_fields(
     Persona-aware: extracts different field sets depending on the claim/underwriting type.
     Returns a dict compatible with ``extracted_fields`` format used elsewhere.
     """
-    # Truncate to first 8000 chars to stay within token limits
-    snippet = markdown[:8000]
+    snippet = (
+        declaration_excerpt(markdown, 8000) if persona == "automotive_claims" else markdown[:8000]
+    )
 
     # Persona-specific field schemas
     if persona in ("habitation_claims", "property_casualty_claims"):
@@ -1981,17 +1988,21 @@ def _llm_extract_fields(
             "{\n"
             '  "NomAssure": "string (nom complet du conducteur/assuré)",\n'
             '  "NumeroContrat": "string (numéro de contrat ou police auto)",\n'
-            '  "Vehicule": "string (marque, modèle, immatriculation)",\n'
+            '  "Vehicule": "string (véhicule assuré uniquement, jamais le tiers : marque, modèle, immatriculation)",\n'
+            '  "VehicleType": "car | hatchback | sedan | suv | motorcycle | scooter | unknown (véhicule assuré uniquement, selon les pièces du dossier)",\n'
+            '  "LicensePlate": "string (immatriculation du véhicule assuré, null si incertaine)",\n'
+            '  "ClaimCountry": "FR | CH | null (pays du sinistre, selon la déclaration)",\n'
             '  "VehicleMake": "string (marque du véhicule assuré, ex: BMW, null si non indiquée)",\n'
-            '  "VehicleModel": "string (modèle du véhicule assuré, ex: Série 3 320d)",\n'
+            '  "VehicleModel": "string (modèle et génération du véhicule assuré, ex: Clio V, CB500F)",\n'
             '  "VehicleYear": "string (année de première mise en circulation, YYYY, null si non indiquée)",\n'
             '  "EstimateTotal": "string (total TTC du devis de réparation du garage, null sans devis)",\n'
+            '  "RepairInvoiceTotal": "string (facture TTC de réparation du véhicule assuré, hors remorquage, null sinon)",\n'
             '  "Deductible": "string (montant de la franchise indiqué dans les documents, null sinon)",\n'
             '  "DateSinistre": "string (DD/MM/YYYY)",\n'
             '  "LieuSinistre": "string (lieu de l\'accident)",\n'
             '  "Ville": "string (commune du lieu de l\'accident, sans adresse)",\n'
             '  "NatureSinistre": "string (collision, vol, vandalisme, grêle, etc.)",\n'
-            '  "DescriptionSinistre": "string",\n'
+            '  "DescriptionSinistre": "string (récit de l’assuré, pas les légendes des photos ; garder les réserves et les rectifications)",\n'
             '  "MontantEstime": "string (estimation dommages en euros)",\n'
             '  "TiersImplique": "string (oui/non + détails, null si non indiqué)",\n'
             '  "ConstatAmiable": "string (oui/non, null si le dossier ne le dit pas)",\n'
@@ -2039,6 +2050,8 @@ def _llm_extract_fields(
         "or third party is null, not 'non'). Photo descriptions only prove what is visible.\n"
         f"Required JSON structure:\n{json_spec}"
     )
+    if persona == "automotive_claims":
+        system_prompt += f"\n{MOTOR_READING_RULES} Utilise null pour chaque champ incertain."
     try:
         field_deployment, field_model = settings.openai.get_deployment("chat")
         raw = chat_completion(
@@ -2300,9 +2313,15 @@ def _run_single_prompt(
     underwriting_policies: str = "",
     max_tokens_override: int | None = None,
     language: Optional[str] = None,
+    persona: str = "underwriting",
 ) -> Dict[str, Any]:
+    role = (
+        f"Tu es expert en sinistres auto et deux-roues. {MOTOR_READING_RULES}"
+        if persona == "automotive_claims"
+        else "You are an expert life insurance underwriter."
+    )
     system_prompt = (
-        "You are an expert life insurance underwriter. Always return STRICT JSON. "
+        f"{role} Always return STRICT JSON. "
         f"{language_instruction(language)} Apply that language to every human-readable text field."
     )
 
@@ -2449,6 +2468,7 @@ def _run_analysis_prompts(
     additional_context: str = "",
     underwriting_policies: str = "",
     language: Optional[str] = None,
+    persona: str = "underwriting",
 ) -> Dict[str, Dict[str, Any]]:
     """Run the prompts of every section together, ``max_parallel`` at a time.
 
@@ -2480,6 +2500,7 @@ def _run_analysis_prompts(
                 additional_context=additional_context,
                 underwriting_policies=underwriting_policies,
                 language=language,
+                persona=persona,
             )
         except Exception as exc:  # noqa: BLE001
             logger.error(
@@ -2999,7 +3020,7 @@ def generate_context_labels(app_md: ApplicationMetadata) -> List[Dict[str, Any]]
     # 4. Fraud analysis labels --------------------------------------------------
     fa = app_md.fraud_analysis
     if fa and isinstance(fa, dict):
-        oa = fa.get("overall_assessment", {})
+        oa = fa.get("overall_assessment") or {}
         risk_score = oa.get("risk_score", 0)
         fraud_level = oa.get("overall_fraud_risk", "")
         if risk_score > 0.6 or fraud_level.upper() in ("HIGH", "ÉLEVÉ"):
@@ -3360,10 +3381,13 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
     files = app_md.files or []
     file_names_lower = " ".join(f.filename.lower() for f in files)
     missing: List[str] = []
-    if not any(
-        word in file_names_lower
-        for word in ("déclaration", "declaration", "sinistre", "schadenmeldung")
-    ):
+    statement_present = has_statement(app_md) if persona == "automotive_claims" else None
+    if statement_present is None:
+        statement_present = any(
+            word in file_names_lower
+            for word in ("déclaration", "declaration", "sinistre", "schadenmeldung")
+        )
+    if not statement_present:
         missing.append("Déclaration de sinistre")
     has_photos = any(
         f.filename.lower().endswith(ext)
@@ -3390,9 +3414,20 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
             }
         )
 
-    # Task 6: Fraud investigation
+    # A request to clarify the account is independent of any fraud investigation.
     if fa and isinstance(fa, dict):
-        oa = fa.get("overall_assessment", {})
+        declaration = fa.get("declaration_verification") or {}
+        if declaration.get("clarification_questions"):
+            tasks.append(
+                {
+                    "key": "clarify_statement",
+                    "task": "Préciser le récit avec l’assuré à partir des questions du rapport",
+                    "category": "verification",
+                    "priority": "medium",
+                    "due_offset_days": 1,
+                }
+            )
+        oa = fa.get("overall_assessment") or {}
         if oa.get("siu_referral_recommended"):
             tasks.append(
                 {
@@ -3418,7 +3453,7 @@ def generate_context_tasks(app_md: ApplicationMetadata) -> List[Dict[str, Any]]:
     if is_property and not swiss and perils & {"natural_disaster", "flood"}:
         wi = {}
         if fa and isinstance(fa, dict):
-            wi = fa.get("web_intelligence") or fa.get("overall_assessment", {}).get(
+            wi = fa.get("web_intelligence") or (fa.get("overall_assessment") or {}).get(
                 "web_intelligence", {}
             )
         if not isinstance(wi, dict) or wi.get("event_verified") is None:
@@ -3767,6 +3802,7 @@ def run_underwriting_prompts(
             additional_context=policy_context,
             underwriting_policies=underwriting_policies,
             language=language,
+            persona=persona,
         )
     finally:
         if profile_pool is not None:
@@ -3811,17 +3847,18 @@ def run_underwriting_prompts(
         }
         app_md.llm_outputs = {**kept, **results}
 
-    if persona == "automotive_claims" and getattr(settings.openai, "endpoint", None):
-        # Areas the analysis described in prose instead of codes: coded once by the nano
-        # model so that the repair cost reference prices them (app/claims/damage_coding.py).
-        from .claims.api import code_claim_damage
+    motor_flags = []
+    if persona == "automotive_claims":
+        from .claims.api import code_claim_damage, repair_estimate_for_metadata
+        from .claims.repair_costs import motor_review_flags
 
-        try:
-            code_claim_damage(app_md, settings)
-        except Exception as error:  # noqa: BLE001 - coding never fails the analysis
-            logger.warning("Damage coding skipped for %s: %s", app_md.id, error)
+        if getattr(settings.openai, "endpoint", None):
+            code_claim_damage(app_md, settings, budget)
+        motor_flags = motor_review_flags(repair_estimate_for_metadata(app_md))
 
     reasons = assess_analysis(budget=budget, results=results)
+    if motor_flags:
+        reasons.append({"code": "motor_estimate", "detail": motor_flags})
     for reason in reasons:
         if reason["code"] == "analysis_errors":
             # The "analysis step failures" alert (infra/alerts.bicep) matches this message.

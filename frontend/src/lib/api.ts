@@ -5,6 +5,7 @@
 
 import type {
   ApplicationMetadata,
+  ClaimIntake,
   ApplicationListItem,
   PatientInfo,
   LabResult,
@@ -341,7 +342,8 @@ export function getDeepDiveData(app: ApplicationMetadata): DeepDiveData {
 export async function createApplication(
   files: File[],
   externalReference?: string,
-  persona?: string
+  persona?: string,
+  intake?: Omit<ClaimIntake, 'simulated'>
 ): Promise<ApplicationMetadata> {
   const formData = new FormData();
   files.forEach((file) => formData.append('files', file));
@@ -350,6 +352,9 @@ export async function createApplication(
   }
   if (persona) {
     formData.append('persona', persona);
+  }
+  if (intake) {
+    formData.append('intake', JSON.stringify(intake));
   }
 
   const response = await fetch(`${API_BASE_URL}/api/applications`, {
@@ -1621,7 +1626,7 @@ export interface DamageArea {
   location: string;
   severity: 'minor' | 'moderate' | 'severe' | 'total_loss';
   confidence: number | null;
-  estimated_cost: number;
+  estimated_cost: number | null;
   description: string;
   bounding_box?: {
     x: number;
@@ -1631,6 +1636,7 @@ export interface DamageArea {
   };
   source_media_id?: string;
   parts?: string[];
+  clarification_required?: boolean;
   damage_types?: string[];
   repair_method?: string | null;
   /** Repair cost reference: false when the zone could not be priced. */
@@ -1668,26 +1674,33 @@ export interface RepairEstimateZone {
   total: number;
 }
 
-/** Simulated repair cost reference (app/claims/repair_costs.py): invented, coherent prices. */
+export type VehicleType = 'car' | 'hatchback' | 'sedan' | 'suv' | 'scooter' | 'motorcycle' | 'unknown';
+export type VehicleSource = 'document' | 'photo' | 'catalogue' | 'explicit' | 'legacy' | 'unknown';
+export type MotorReviewReason = 'vehicle_conflict' | 'unknown_vehicle' | 'unassigned_vehicle' | 'incompatible_parts' | 'side_conflict' | 'inspection_required' | 'incomplete_damage';
+
+/** Simulated repair cost reference. Older saved estimates predate source, generation and review reasons. */
 export interface RepairEstimate {
   generator: { name: string; version: string; simulated: boolean };
   /** At least one repair line could be priced. Unpriced zones are listed separately. */
   priced: boolean;
+  review_reasons?: MotorReviewReason[];
   currency: string;
   country: string;
   vat_rate: number;
   vehicle: {
-    type: 'car' | 'hatchback' | 'sedan' | 'suv' | 'scooter';
+    type: VehicleType;
+    generation?: string | null;
+    source?: VehicleSource;
     make: string;
     model: string;
     year: number | null;
-    tier: 'economy' | 'generalist' | 'premium' | 'luxury';
+    tier: 'economy' | 'generalist' | 'premium' | 'luxury' | null;
     brand_known: boolean;
   };
   garage: {
     type: 'dealer' | 'approved';
     rates: Record<LabourLevel | 'paint' | 'ingredients', number>;
-  };
+  } | null;
   zones: RepairEstimateZone[];
   fees: Array<{ code: 'towing' | 'adas_calibration' | 'geometry' | 'air_conditioning'; total_excl_vat: number; total: number }>;
   totals: {
@@ -1787,7 +1800,7 @@ export async function getClaimAssessment(claimId: string): Promise<ClaimAssessme
  */
 export interface AdjusterDecisionRequest {
   decision: 'approve' | 'adjust' | 'deny' | 'investigate';
-  adjusted_amount?: number;
+  approved_amount?: number;
   notes?: string;
 }
 
@@ -1901,11 +1914,16 @@ export async function getVideoKeyframes(claimId: string, mediaId: string): Promi
 /**
  * Get damage areas for specific media
  */
-export interface MediaDamageAreasResponse {
-  media_id: string;
-  damage_areas: DamageArea[];
-  total_estimated_cost: number;
-}
+export type MediaDamageAreasResponse = Array<{
+  area_id: string;
+  location: string;
+  severity: string;
+  confidence: number | null;
+  bounding_box: DamageArea['bounding_box'] | number[] | null;
+  source_media_id: string;
+  parts: string[];
+  damage_types: string[];
+}>;
 
 export async function getMediaDamageAreas(
   claimId: string,
@@ -2043,6 +2061,7 @@ export interface ImageProvenance {
 
 export interface ImageFraudResult {
   filename: string;
+  vehicle_observations?: string[];
   authenticity_score: number;
   is_likely_authentic: boolean;
   manipulation_indicators: Array<{
@@ -2063,8 +2082,9 @@ export interface ImageFraudResult {
 }
 
 export interface DeclarationVerification {
-  overall_consistent: boolean;
-  consistency_score: number;
+  overall_consistent: boolean | null;
+  consistency_score: number | null;
+  clarification_questions?: string[];
   discrepancies: Array<{
     /** Checked aspect code (damage_type, location, impact_physics…) returned by the model */
     field?: string;
@@ -2074,7 +2094,12 @@ export interface DeclarationVerification {
     observed: string;
     severity: string;
   }>;
-  visual_observations: string[];
+  visual_observations?: string[] | {
+    visible_damage_type?: string;
+    estimated_severity?: string;
+    cause_indicators?: string;
+    timeline_indicators?: string;
+  };
 }
 
 export interface FraudAttentionItem {
@@ -2123,6 +2148,7 @@ export interface WebIntelligenceFinding {
 }
 
 export interface WebIntelligenceResult {
+  skipped?: string;
   event_verified?: boolean | null;
   confidence?: number | string;
   findings?: (WebIntelligenceFinding | string)[];
@@ -2139,6 +2165,29 @@ export interface FraudAnalysisResponse {
   overall_assessment?: FraudOverallAssessment;
   web_intelligence?: WebIntelligenceResult;
   analysis_timestamp: string;
+}
+
+export interface ComparisonFinding {
+  topic: 'date' | 'time' | 'location' | 'parties' | 'movement' | 'contact' | 'damage' | 'sequence';
+  status: 'agreement' | 'compatible' | 'conflict' | 'unclear';
+  first: string[];
+  second: string[];
+  reading: string;
+}
+
+export interface StatementComparison {
+  match: 'possible' | 'insufficient' | 'incompatible';
+  anchors: ComparisonFinding[];
+  observations: ComparisonFinding[];
+}
+
+export function compareClaimStatements(claimId: string, otherClaimId: string, locale: string, signal: AbortSignal) {
+  return apiFetch<StatementComparison>(`/api/claims/${encodeURIComponent(claimId)}/compare-statements`, {
+    method: 'POST',
+    body: JSON.stringify({ other_claim_id: otherClaimId, language: resolveLocale(locale) }),
+    cache: 'no-store',
+    signal,
+  });
 }
 
 export async function runFraudAnalysis(

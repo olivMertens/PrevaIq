@@ -197,6 +197,78 @@ def test_clean_dossier_stays_low() -> None:
     assert not overall.get("siu_referral_recommended")
 
 
+def test_ambiguous_account_is_neutral_before_the_supervisor_and_after_reload(monkeypatch):
+    question = "De quel véhicule parlez-vous ?"
+    correction = "rectif : pas ARG, je voulais dire ARD. PC a drte, je sais plus lequel."
+    message = "bjr {claim_date}, le feu ARG... " + "suite " * 900 + correction
+
+    def compare(_settings, messages, **_kwargs):
+        sent = messages[-1]["content"]
+        assert "bjr {claim_date}" in sent and "passage omis" in sent and correction in sent
+        match = {
+            "overall_consistent": False,
+            "consistency_score": 0,
+            "discrepancies": [],
+            "clarification_questions": [" ", f" {question}", question],
+        }
+        return {"content": json.dumps({"declaration_match": match})}
+
+    monkeypatch.setattr(openai_client, "chat_completion", compare)
+    result = _cross_check_declaration(
+        SimpleNamespace(openai=None),
+        SimpleNamespace(deployment_name="fraud", model_name="test"),
+        {},
+        [{"filename": "scene.png"}],
+        message,
+        "automotive_claims",
+    )
+    match = result["declaration_match"]
+    assert match["overall_consistent"] is None and match["consistency_score"] is None
+    assert match["clarification_questions"] == [question]
+    for comparison in (result, match):
+        data = {
+            "image_analyses": [{"filename": "scene.png", "authenticity_score": 1}],
+            "declaration_verification": comparison,
+            "overall_assessment": {"dossier_concordance": {"score": 0, "field_checks": []}},
+        }
+        overall = _reconcile_fraud_assessment(data)["overall_assessment"]
+        assert overall["risk_score"] == 0 and overall["overall_fraud_risk"] == "LOW"
+        assert not overall.get("siu_referral_recommended") and not overall.get("attention_items")
+        assert not overall.get("dossier_concordance")
+
+
+def test_a_score_without_a_verdict_does_not_raise_fraud_risk():
+    data = {
+        "image_analyses": [{"filename": "scene.png", "authenticity_score": 1}],
+        "declaration_verification": {"consistency_score": 0},
+    }
+    result = _reconcile_fraud_assessment(data)
+    assert result["declaration_verification"]["consistency_score"] is None
+    assert result["overall_assessment"]["risk_score"] == 0
+
+
+def test_real_discrepancy_survives_a_separate_question_without_inventing_a_score():
+    data = {
+        "image_analyses": [{"filename": "scene.png", "authenticity_score": 1}],
+        "declaration_verification": {
+            "overall_consistent": None,
+            "consistency_score": None,
+            "discrepancies": [
+                {"declared": "les portes sont intactes", "observed": "porte enfoncée"}
+            ],
+            "clarification_questions": "Quel rétroviseur est cassé ?",
+        },
+    }
+    result = _reconcile_fraud_assessment(data, "fr")
+    match = result["declaration_verification"]
+    assert match["overall_consistent"] is False and match["consistency_score"] is None
+    assert match["clarification_questions"] == ["Quel rétroviseur est cassé ?"]
+    overall = result["overall_assessment"]
+    assert overall["risk_score"] > 0
+    assert "%" not in overall["attention_items"][0]["detail"]
+    assert _reconcile_fraud_assessment(copy.deepcopy(result), "fr") == result
+
+
 def _capture_cross_check(monkeypatch, image_analyses: list) -> str:
     sent: list[str] = []
 
@@ -273,6 +345,67 @@ def test_cross_check_receives_the_structured_reading_of_the_extraction(monkeypat
     assert "extraction_damage" not in images[1]
 
 
+def test_cross_check_keeps_two_vehicles_separate_in_both_readings(monkeypatch) -> None:
+    from app.vehicle_photo_analysis import from_content_understanding, render_markdown
+
+    fields = {
+        "VehicleType": {"valueString": "scooter"},
+        "VehicleColor": {"valueString": "white"},
+        "DamageAreas": {
+            "valueArray": [
+                {
+                    "valueObject": {
+                        "location": {"valueString": "right_side"},
+                        "description": {"valueString": "red streak under the seat"},
+                    }
+                }
+            ]
+        },
+        "OtherVehicles": {
+            "valueArray": [
+                {
+                    "valueObject": {
+                        "subject": {"valueString": "red car"},
+                        "observations": {"valueString": "white traces on front bumper"},
+                    }
+                }
+            ]
+        },
+    }
+    reading = from_content_understanding({"result": {"contents": [{"fields": fields}]}}, "auto")
+    assert "red car — white traces on front bumper" in render_markdown(reading, "scene.png")
+    images = _with_extraction_damage(
+        [
+            {
+                "filename": "scene.png",
+                "visible_damage": {
+                    "subject": "scooter blanc",
+                    "parts": ["carénage droit"],
+                    "other_vehicles": [
+                        {
+                            "subject": "voiture rouge",
+                            "parts": ["pare-chocs avant"],
+                            "scrape_axis": "horizontal sous le phare droit",
+                        }
+                    ],
+                },
+            }
+        ],
+        SimpleNamespace(markdown_pages=[{"file": "scene.png", "image_analysis": reading}]),
+    )
+    text = _capture_cross_check(monkeypatch, images)
+    assert "objet = scooter blanc; pièces = carénage droit\n" in text
+    assert (
+        "autre véhicule : objet = voiture rouge; pièces = pare-chocs avant; "
+        "axe des stries = horizontal sous le phare droit" in text
+    )
+    assert (
+        "véhicule = scooter, white" in text
+        and "zone right_side (red streak under the seat)" in text
+    )
+    assert "autre véhicule : red car — white traces on front bumper" in text
+
+
 def test_declaration_source_excludes_photo_descriptions() -> None:
     """The vision descriptions of the photos must not stand in for the customer's declaration."""
     pages = [
@@ -287,3 +420,77 @@ def test_declaration_source_excludes_photo_descriptions() -> None:
     assert _declaration_source_text(with_report) == "Choc arrière droit au feu rouge"
     assert _declaration_source_text(photos_only) == ""
     assert _declaration_source_text(legacy) == "legacy markdown"
+    legacy.files = [SimpleNamespace(filename="photo.HEIC")]
+    assert _declaration_source_text(legacy) == ""
+
+
+# Hold the visual evidence constant to measure interpretation of the account, not OCR or vision.
+_PHOTO_OBSERVATIONS = {
+    "niort": (
+        "Citadine bleue : pare-chocs déformé à l’arrière droit, feu arrière droit cassé.",
+        "Citadine gris argent : angle avant gauche frotté.",
+        "a",
+    ),
+    "chauray": (
+        "Scooter blanc : carénage arrière droit fendu, marques rouges sous la selle, rétro fissuré.",
+        "Voiture rouge foncé : traces blanches sur le pare-chocs avant droit.",
+        "b",
+    ),
+    "la-rochelle": (
+        "Moto rouge : carter gauche éraflé, côté droit hors champ.",
+        "Fourgonnette blanche : tôle enfoncée et marques foncées en bas des portes à gauche.",
+        "b",
+    ),
+    "nantes": (
+        "SUV jaune : porte avant gauche enfoncée, traces noires jusqu’à la porte arrière gauche.",
+        "Citadine noire : peinture jaune sur l’angle avant gauche du pare-chocs.",
+        "a",
+    ),
+}
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "city,document",
+    [
+        (city, f"{kind}-{letter}")
+        for city in _PHOTO_OBSERVATIONS
+        for kind in ("declaration", "message")
+        for letter in ("a", "b")
+    ]
+    + [("niort", "message-c")],
+)
+def test_live_motor_statement_against_fixed_observations(city, document):
+    from pathlib import Path
+
+    import fitz
+
+    from app.agents.tools import _load_fraud_prompts
+    from app.config import load_settings
+    from app.languages import language_instruction
+
+    settings = load_settings()
+    if not settings.openai.endpoint:
+        pytest.skip("Azure OpenAI is not configured")
+    root = Path(__file__).resolve().parents[1]
+    prompts = _load_fraud_prompts(str(root / "prompts"), brand=settings.brand_name)
+    prompts["declaration_cross_check"]["system_prompt"] += "\n" + language_instruction("fr")
+    with fitz.open(
+        root / "frontend" / "public" / "demo" / "motor" / city / f"{document}.pdf"
+    ) as pdf:
+        text = pdf[0].get_text()
+    main, other, compatible = _PHOTO_OBSERVATIONS[city]
+    image = {
+        "filename": "scene.png",
+        "visible_damage": {"summary": main, "other_vehicles": [{"summary": other}]},
+    }
+    match = _cross_check_declaration(
+        settings, settings.fraud_detection, prompts, [image], text, "automotive_claims"
+    )["declaration_match"]
+    if document == "message-c":
+        assert match["overall_consistent"] is None and match["consistency_score"] is None
+        assert match["clarification_questions"] and not match["discrepancies"]
+    else:
+        expected = document.endswith(compatible)
+        assert match["overall_consistent"] is expected
+        assert bool(match["discrepancies"]) is not expected

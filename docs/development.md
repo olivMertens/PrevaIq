@@ -188,7 +188,7 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `GET` | `/api/personas/{id}` | Get a persona configuration |
 | `GET` | `/api/applications` | List applications, filterable by `?persona=` |
 | `GET` | `/api/applications/{id}` | Get application details |
-| `POST` | `/api/applications` | Create an application with file upload |
+| `POST` | `/api/applications` | Create an application with file upload; optional `intake` form field (JSON) for a [simulated Constaquick send](architecture.md#constaquick-intake-simulated) |
 | `POST` | `/api/applications/{id}/extract` | Run Content Understanding extraction |
 | `POST` | `/api/applications/{id}/analyze` | Run GPT analysis |
 | `POST` | `/api/applications/{id}/risk-analysis` | Run policy evaluation |
@@ -207,8 +207,9 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | **Claims** | | |
 | `POST` | `/api/claims/submit` | Submit a claim with files |
 | `GET` | `/api/claims/{id}/assessment` | Get claim assessment (motor amounts from the repair cost reference) |
+| `POST` | `/api/claims/{id}/compare-statements` | [Compare two motor claims](#comparing-two-motor-claims) without saving a link or a result |
 | `GET` | `/api/claims/{id}/repair-estimate` | Simulated repair cost reference of a motor claim: parts, labour, paint, fees, VAT, quote check, payout |
-| `POST` | `/api/claims/repair-estimate` | Simulate car or scooter repairs by `vehicle_type`, make, year, country and zones or part codes without storing a claim |
+| `POST` | `/api/claims/repair-estimate` | Simulate car, motorcycle or scooter repairs by vehicle, market and damage codes without storing a claim |
 | `POST` | `/api/claims/policies/search` | Search claims policies |
 | **Chat and RAG** | | |
 | `POST` | `/api/applications/{id}/chat` | Send a chat message with context |
@@ -226,13 +227,41 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `GET` | `/api/analyzer/status` | Get custom analyzer status |
 | `POST` | `/api/analyzer/create` | Create a custom analyzer |
 
+### Comparing two motor claims
+
+Send `{"other_claim_id":"<second-application-id>","language":"fr"}` to
+`POST /api/claims/{id}/compare-statements` with normal workbench authentication.
+Use two exact application IDs from the current brand, not display references or
+short prefixes. Only `automotive_claims` is supported. The default language is
+`en`; `fr`, `de` and `de-CH` are also supported. Do not send raw statements.
+
+The response contains `match`, four `anchors` (date, time, location and parties)
+and `observations`. Each finding includes `topic`, `status` (`agreement`,
+`compatible`, `conflict` or `unclear`), `reading` and source excerpt arrays
+`first` and `second` in request order. `match: possible` means the reports could
+refer to the same event, not that the accounts agree. `movement` refers to first
+contact; `sequence` compares when each driver says the photo was taken relative
+to repositioning. Different timings might describe different photos and need
+clarification. The model selects evidence and component codes. The API renders
+explanations in the requested language and quotes in their original language.
+`insufficient` or `incompatible` returns only the anchors and an empty `observations` array.
+Successful responses are `private, no-store`. Neither claim is updated.
+
+Malformed identifiers and unsupported locales return 400; invalid bodies return
+422. Check `detail.code` for 404 `claim_not_found`, 409 `same_claim` or
+`statement_required`, 502 `unverified_comparison` (invalid model output or
+citations) and 503 `comparison_unavailable` (model request failed).
+
 ### Standalone vehicle simulations
 
 Send JSON to `POST /api/claims/repair-estimate` with the usual API authentication.
-The `vehicle_type` is an explicit code, never guessed from the model name. Omitting
-it keeps the existing `car` tariff. For the same make, the simulated parts and
-vehicle value factors are `hatchback` 0.85, `sedan` 1.0 and `suv` 1.2. These are
-illustrative rates, not supplier prices. The vehicle age determines the garage.
+Use `vehicle_type` (`car`, `hatchback`, `sedan`, `suv`, `scooter`, `motorcycle`).
+When omitted, an exact normalized make/model alias can select a tariff. Some models
+also use the year to distinguish generations, e.g. Clio IV and V. A make alone
+selects a legacy car tariff only when exclusive to the car catalogue. An untyped
+Honda without a recognized model needs review, not a default car estimate.
+`FR` uses EUR with 20% VAT; `CH` uses CHF with 8.1% VAT. A stable `seed` makes
+simulations reproducible. Rates and valuations are fictional, not supplier prices.
 
 ```json
 {"vehicle_type":"hatchback","make":"Renault","model":"Clio V","year":2021,"country":"FR","areas":[{"location":"rear_right","severity":"moderate"}],"deductible":300,"seed":"demo"}
@@ -242,14 +271,42 @@ illustrative rates, not supplier prices. The vehicle age determines the garage.
 {"vehicle_type":"scooter","make":"Yamaha","model":"NMAX 125","year":2024,"country":"FR","areas":[{"location":"right_side","severity":"moderate"}],"deductible":150,"seed":"demo"}
 ```
 
-`scooter` has separate workshop rates, parts, towing, alignment and vehicle values.
-Use `front`, `rear`, `left_side`, `right_side`, the four corners (`rear_right`, etc.)
-or individual part codes such as
-`front_fairing`, `fairing_right`, `mirror_left`, `headlight`, `fork` and `wheel_front`.
-Check `vehicle.type`, `priced`, `unpriced_areas`, `totals.total` (including VAT)
-and `settlement.net` (after the deductible). `settlement` is null if nothing can
-be priced. Unsupported vehicle types return HTTP 422. This standalone API does not
-change the car photo analyser, the vehicle diagram or stored claims.
+```json
+{"vehicle_type":"motorcycle","make":"Honda","model":"CB500F","year":2022,"country":"FR","areas":[{"location":"right_side","severity":"moderate","parts":["lever_right","footrest_right","engine_cover_right"],"damage_types":["scratch"]}],"deductible":200,"seed":"demo"}
+```
+
+Standalone simulations can use a zone's illustrative parts. For a stored claim,
+`GET /api/claims/{id}/repair-estimate` requires actual part codes or a location
+that identifies a part. A zone alone is not evidence of a damaged component.
+The assessment and agent tool use the same deterministic generator (`2026.3`).
+Unsupported explicit types and markets return HTTP 422. Valid but conflicting
+inputs return a reviewable result, not an HTTP error.
+
+- Check `vehicle.type`, `vehicle.source`, `vehicle.generation`, `review_reasons`
+  and `unpriced_areas`. `vehicle_conflict` and `unknown_vehicle` withhold the
+  tariff. `incompatible_parts`, `inspection_required`, `side_conflict` and `incomplete_damage`
+  withhold `settlement` and `quote` even when other parts are priced.
+  `side_conflict` means a coded part contradicts its own area's explicit side
+  (e.g. `rear_right` with `tail_light_left`). Different sides in separate areas,
+  such as a contact followed by a fall, are not a conflict.
+- `priced` means at least one priced line. `totals.damage` covers zones;
+  `totals.total` includes related fees and VAT. On a partial estimate this is
+  a subtotal only. `settlement.net` can legitimately be zero after the deductible.
+- A quote more than 10% above the reference needs justification; more than
+  25% requires an independent appraisal. Otherwise the quote is the basis.
+  An amount under review is a comparison, not authorization to pay. Both decision
+  routes reject approval of a stored claim with outstanding motor checks
+  (HTTP 409, `detail.code = motor_estimate`). Deferral and denial remain available.
+
+For PostgreSQL-backed decisions, new environments initialize
+`ClaimsMediaRepository` in `scripts/bootstrap_data.py`. Before updating an existing
+database, use the API role's search path and apply
+`ALTER TABLE claim_assessments ADD COLUMN IF NOT EXISTS approved_amount DOUBLE PRECISION;`
+with a migration role. This does not require reseeding dossiers or reindexing policies.
+
+`tests/test_claim_assessment_contract.py` runs offline HTTP simulations.
+The pipeline evaluation manifest adds `auto-clio`, `scooter-pcx` and `moto-cb500f`;
+running that evaluation requires configured cloud inference.
 
 ### Conversations and navigation
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 from app.claims import damage_coding
@@ -41,7 +42,7 @@ def _claim(areas=SEED_AREAS):
 
 
 def _classifier(calls):
-    def classify(areas, _settings):
+    def classify(areas, _settings, _budget):
         calls.append([area["location"] for area in areas])
         return [normalize_codes(CODES[area["location"]]) for area in areas]
 
@@ -70,6 +71,21 @@ def test_free_text_areas_are_coded_once_then_priced(monkeypatch):
     assert after["totals"]["damage"] > before["totals"]["damage"]
 
 
+def test_coding_cannot_move_a_reported_impact_to_the_opposite_side(monkeypatch):
+    claim = _claim([{"location": "rear_right", "description": "Feu cassé"}])
+    monkeypatch.setattr(
+        damage_coding,
+        "_classify",
+        lambda *_: [{"zone": "rear_left", "parts": ["tail_light_left"]}],
+    )
+    assert code_claim_damage(claim, settings=None)
+    areas = _extract_damage_areas_from_metadata(claim, claim.id)
+    assert areas[0]["location"] == "rear_right"
+    estimate = estimate_for_application(claim, areas)
+    assert estimate["review_reasons"] == ["side_conflict"]
+    assert not estimate["priced"] and estimate["settlement"] is None
+
+
 def test_a_failed_coding_stores_nothing_and_is_retried(monkeypatch):
     def fail(*_args):
         raise TimeoutError("nano unavailable")
@@ -90,7 +106,7 @@ def test_an_area_returned_without_parts_is_asked_once_more(monkeypatch):
     ]
     calls = []
 
-    def classify(areas, _settings):
+    def classify(areas, _settings, _budget):
         calls.append([area["location"] for area in areas])
         return [normalize_codes(code) for code in answers[len(calls) - 1]]
 
@@ -101,6 +117,52 @@ def test_an_area_returned_without_parts_is_asked_once_more(monkeypatch):
     assert calls == [["Pare-chocs avant", "Blocs optiques"], ["Blocs optiques"]]
     areas = _extract_damage_areas_from_metadata(claim, claim.id)
     assert areas[1]["parts"] == ["headlight_left", "headlight_right"]
+
+
+def test_uncertain_message_is_not_retried_or_billed_as_a_part(monkeypatch):
+    calls = []
+
+    def classify(areas, *_):
+        calls.append(areas)
+        return [normalize_codes({"parts": ["tail_light_right"], "clarification_required": True})]
+
+    monkeypatch.setattr(damage_coding, "_classify", classify)
+    claim = _claim(
+        [
+            {"location": "rear_right", "description": "feu ? le mien ou le sien jsp"},
+            {"location": "front_bumper", "parts": ["front_bumper"], "clarification_required": True},
+            SEED_AREAS[2],
+        ]
+    )
+    assert code_claim_damage(claim, settings=None)
+    assert not code_claim_damage(claim, settings=None)
+    assert len(calls) == 1 and len(calls[0]) == 1
+    areas = _extract_damage_areas_from_metadata(claim, claim.id)
+    for area in areas[:2]:
+        assert area["clarification_required"] and not area["parts"]
+    estimate = estimate_for_application(claim, areas)
+    assert estimate["review_reasons"] == ["incomplete_damage"]
+    assert [line["part"] for z in estimate["zones"] for line in z["lines"]] == ["front_fender_left"]
+    assert estimate["settlement"] is None
+
+
+def test_damage_coding_charges_analysis_budget_before_retry(monkeypatch):
+    from app import openai_client
+    from app.orchestration import StageBudget
+
+    calls = []
+
+    def classify(settings, messages, **kwargs):
+        calls.append(kwargs["timeout"])
+        return {"content": '{"areas":[]}', "usage": {"total_tokens": 50}}
+
+    monkeypatch.setattr(openai_client, "chat_completion", classify)
+    settings = SimpleNamespace(openai=SimpleNamespace(get_deployment=lambda key: (key, key)))
+    budget = StageBudget("analysis", max_seconds=10, max_tokens=50)
+    assert code_claim_damage(_claim(), settings, budget)
+    assert budget.tokens_used == 50 and budget.skipped == ["damage_coding.retry"]
+    assert not code_claim_damage(_claim(), settings, budget)
+    assert len(calls) == 1 and 0 < calls[0] <= 10
 
 
 def test_codes_of_areas_a_new_analysis_replaced_are_dropped(monkeypatch):
@@ -141,3 +203,43 @@ def test_other_personas_are_not_coded(monkeypatch):
     claim = _claim()
     claim.persona = "habitation_claims"
     assert code_claim_damage(claim, settings=None) is False
+
+
+def test_existing_coder_uses_insured_catalogue_and_invalidates_cache_on_type_change(monkeypatch):
+    from app import openai_client
+
+    claim = _claim([{"location": "right_side", "description": "Levier droit cassé"}])
+    claim.extracted_fields = {"VehicleType": {"value": "motorcycle"}}
+    calls = []
+
+    def classify(settings, messages, **kwargs):
+        payload = json.loads(messages[1]["content"])
+        assert "front_door_right" not in payload["allowed_parts"]
+        calls.append(payload["vehicle_type"])
+        return {
+            "content": json.dumps(
+                {
+                    "areas": [
+                        {
+                            "id": "1",
+                            "zone": "right_side",
+                            "parts": ["lever_right", "front_door_right"],
+                            "operation": "replace",
+                        }
+                    ]
+                }
+            )
+        }
+
+    monkeypatch.setattr(openai_client, "chat_completion", classify)
+    settings = SimpleNamespace(openai=SimpleNamespace(get_deployment=lambda key: (key, key)))
+    assert code_claim_damage(claim, settings)
+    assert not code_claim_damage(claim, settings)
+    [area] = _extract_damage_areas_from_metadata(claim, claim.id)
+    assert area["parts"] == ["lever_right"] and area["repair_method"] == "replace"
+    claim.extracted_fields["VehicleType"]["value"] = "scooter"
+    assert code_claim_damage(claim, settings)
+    [area] = _extract_damage_areas_from_metadata(claim, claim.id)
+    assert area["parts"] == []
+    assert calls == ["motorcycle", "scooter", "scooter"]
+    assert estimate_for_application(claim, [area])["settlement"] is None

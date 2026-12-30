@@ -15,8 +15,10 @@ from app.config import load_settings
 CASES = [
     ("Quelle franchise est prévue par les CG Auto ?", "policy"),
     ("Which exclusions apply under the policy?", "policy"),
-    ("Compare les dégâts du constat et du devis.", "analysis"),
+    ("Résume les circonstances et la déclaration du tiers.", "analysis"),
     ("Prüfe die eingereichten Rechnungen auf Widersprüche.", "analysis"),
+    ("Vérifie si les photos de l'accident ont été falsifiées.", "fraud"),
+    ("No fraud investigation. Compare the garage quote to the repair reference.", "auto"),
     ("Où en est mon dossier ?", "auto"),
     ("Show me a dashboard.", "auto"),
 ]

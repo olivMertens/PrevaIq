@@ -106,6 +106,8 @@ _LABELS: dict[str, dict[str, Any]] = {
         "declaration": "Declaration and photos",
         "consistent": "consistent",
         "inconsistent": "inconsistent",
+        "unresolved": "not enough information to compare",
+        "clarify": "Questions for the policyholder",
         "declared": "declared",
         "observed": "observed",
         "photos": "Photos",
@@ -136,6 +138,8 @@ _LABELS: dict[str, dict[str, Any]] = {
         "declaration": "Déclaration et photos",
         "consistent": "cohérentes",
         "inconsistent": "incohérentes",
+        "unresolved": "comparaison non concluante",
+        "clarify": "Questions à poser à l’assuré",
         "declared": "déclaré",
         "observed": "observé",
         "photos": "Photos",
@@ -166,6 +170,8 @@ _LABELS: dict[str, dict[str, Any]] = {
         "declaration": "Schadenmeldung und Fotos",
         "consistent": "stimmig",
         "inconsistent": "widersprüchlich",
+        "unresolved": "kein eindeutiger Abgleich möglich",
+        "clarify": "Rückfragen an die versicherte Person",
         "declared": "gemeldet",
         "observed": "beobachtet",
         "photos": "Fotos",
@@ -205,11 +211,13 @@ def _section(title: str, lines: list[str]) -> list[str]:
 
 
 def needs_review(analysis: dict[str, Any]) -> bool:
-    """A risk above LOW, an SIU recommendation or an unanalysed photo needs a human."""
+    """A material ambiguity needs a human answer, not necessarily a fraud referral."""
     overall = analysis.get("overall_assessment") or {}
+    declaration = analysis.get("declaration_verification") or {}
     return (
         str(overall.get("overall_fraud_risk", "LOW")).upper() != "LOW"
         or bool(overall.get("siu_referral_recommended"))
+        or bool(declaration.get("clarification_questions"))
         or any(
             isinstance(image, dict) and image.get("error")
             for image in analysis.get("image_analyses") or []
@@ -259,8 +267,18 @@ def render_fraud_evidence(evidence: FraudEvidence, language: str) -> str:
     )
     declaration = analysis.get("declaration_verification")
     if isinstance(declaration, dict):
-        verdict = labels["consistent" if declaration.get("overall_consistent") else "inconsistent"]
-        details = [f"- {verdict} ({_percent(declaration.get('consistency_score'), locale)})"]
+        consistent = declaration.get("overall_consistent")
+        verdict = labels["unresolved"]
+        if consistent is not None:
+            verdict = labels["consistent" if consistent else "inconsistent"]
+            if declaration.get("consistency_score") is not None:
+                verdict += f" ({_percent(declaration['consistency_score'], locale)})"
+        details = [f"- {verdict}"]
+        observations = declaration.get("visual_observations")
+        if isinstance(observations, dict):
+            cause = observations.get("cause_indicators")
+            if isinstance(cause, str) and cause.strip():
+                details.append(f"- {cause.strip()}")
         for item in declaration.get("discrepancies") or []:
             if isinstance(item, dict):
                 text = item.get("explanation") or (
@@ -269,6 +287,9 @@ def render_fraud_evidence(evidence: FraudEvidence, language: str) -> str:
                 )
                 details.append(f"- {text}")
         lines += _section(labels["declaration"], details)
+        lines += _section(
+            labels["clarify"], [f"- {q}" for q in declaration.get("clarification_questions") or []]
+        )
     lines += _section(
         labels["photos"],
         [

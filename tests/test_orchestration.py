@@ -159,6 +159,29 @@ def test_full_reanalysis_keeps_the_decision_and_saved_forecasts(tmp_path):
     assert outputs["aurora"] == outputs["aurora_demo"] == forecast
 
 
+@pytest.mark.parametrize(
+    "part,expected", [("lever_left", REVIEW_AUTO_OK), ("frame", REVIEW_NEEDED)]
+)
+def test_motor_review_uses_pricing_evidence_even_when_prompts_succeed(tmp_path, part, expected):
+    claim = _app(
+        persona="automotive_claims",
+        document_markdown="Déclaration moto",
+        extracted_fields={"VehicleType": {"value": "motorcycle"}},
+    )
+    area = {"location": "left_side", "parts": [part], "severity": "minor"}
+    with (
+        patch(
+            "app.processing._run_single_prompt", return_value={"parsed": {"damage_areas": [area]}}
+        ),
+        patch("app.processing.save_application_metadata"),
+    ):
+        run_underwriting_prompts(_settings(tmp_path), claim)
+    review = claim.orchestration["review"]
+    assert review["status"] == expected
+    if expected == REVIEW_NEEDED:
+        assert {"code": "motor_estimate", "detail": ["inspection_required"]} in review["reasons"]
+
+
 def test_failed_analysis_steps_are_logged_for_the_alert(tmp_path, caplog):
     app_md = _app(persona="habitation_claims", document_markdown="# Claim")
 

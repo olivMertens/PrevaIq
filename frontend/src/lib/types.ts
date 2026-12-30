@@ -471,6 +471,7 @@ export interface ApplicationMetadata {
   // Action history (persisted actions)
   action_history?: {
     action_id: string;
+    decision?: string;
     label: string;
     performed: string;
     at: string;
@@ -486,6 +487,27 @@ export interface ApplicationMetadata {
   analysis_translation_pending?: string;
   /** Requested language whose translation failed recently (analysis shown as generated). */
   analysis_translation_failed?: string;
+  /** Channel the declaration came through (simulated Constaquick send), or null. */
+  intake?: ClaimIntake | null;
+}
+
+/** Item a Constaquick acknowledgement asks to complete: a box of the joint accident report. */
+export interface IntakeItem {
+  section: number;
+  vehicle: string | null;
+  /** Wording of the acknowledgement, in French as sent by Constaquick. */
+  label: string;
+}
+
+/** Simulated Constaquick send a case was opened from (validated by app/intake.py). */
+export interface ClaimIntake {
+  channel: 'constaquick';
+  simulated: true;
+  reference: string;
+  sent_at: string;
+  case_number: string | null;
+  to_complete: IntakeItem[];
+  signatures_on_site: number | null;
 }
 
 export interface SouscriaRiskAlert {
@@ -527,6 +549,8 @@ export interface ApplicationListItem {
   protected?: boolean;
   file_count?: number;
   key_fields?: Record<string, string>;
+  /** Channel and reference of the send the case was opened from. */
+  intake?: Pick<ClaimIntake, 'channel' | 'reference'> | null;
 }
 
 // Patient/Applicant structured data derived from extracted fields

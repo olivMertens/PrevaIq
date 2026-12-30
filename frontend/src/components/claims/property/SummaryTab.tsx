@@ -16,16 +16,17 @@ interface DamageRow {
 
 interface SummaryTabProps {
   aiSummary: string;
+  topics?: Record<Exclude<SummaryTabKey, 'raw'>, string>;
   damages: DamageRow[];
   analyzing: boolean;
   onRelaunch: () => void;
 }
 
 /** Full AI synthesis, split by topic (moved from the former "AI summary" dialog). */
-export default function SummaryTab({ aiSummary, damages, analyzing, onRelaunch }: SummaryTabProps) {
+export default function SummaryTab({ aiSummary, topics, damages, analyzing, onRelaunch }: SummaryTabProps) {
   const t = useTranslations('claims');
   const [active, setActive] = useState<SummaryTabKey>('overview');
-  const parsed = parseAiSummary(aiSummary || '');
+  const parsed = topics ?? parseAiSummary(aiSummary || '');
   const tabs: Array<{ key: SummaryTabKey; label: string }> = [
     { key: 'overview', label: t('analysis.tabOverview') },
     { key: 'damages', label: t('analysis.tabDamages') },

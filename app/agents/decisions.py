@@ -30,7 +30,14 @@ async def decide_route(client: AsyncOpenAI, deployment: str, message: str) -> st
                             "description": "Look up contractual terms or exclusions.",
                         },
                         {"value": "analysis", "description": "Analyze submitted claim documents."},
-                        {"value": "auto", "description": "Other, ambiguous or mixed request."},
+                        {
+                            "value": "auto",
+                            "description": "Repair costs, quote comparison, other, ambiguous or mixed request.",
+                        },
+                        {
+                            "value": "fraud",
+                            "description": "Explicit request to investigate photo authenticity or fraud. Not damage pricing, mentions or denials of fraud.",
+                        },
                     ],
                 }
             ],
@@ -43,6 +50,9 @@ async def decide_route(client: AsyncOpenAI, deployment: str, message: str) -> st
     if answer.type == "refusal":
         logger.info("Decisions abstained: refusal")
         return "auto"
-    if answer.choice not in ("policy", "analysis", "auto") or not 0 <= answer.confidence <= 1:
+    if (
+        answer.choice not in ("policy", "analysis", "fraud", "auto")
+        or not 0 <= answer.confidence <= 1
+    ):
         raise ValueError("Invalid Decisions choice or confidence")
     return answer.choice if answer.confidence >= 0.85 else "auto"

@@ -5,7 +5,10 @@ Provides database persistence for processed claim media data including
 damage areas, keyframes, repair items, and aggregated results.
 """
 
+from __future__ import annotations
+
 import json
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -169,6 +172,7 @@ class ClaimsMediaRepository:
         updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
     );
     
+    ALTER TABLE claim_assessments ADD COLUMN IF NOT EXISTS approved_amount DOUBLE PRECISION;
     CREATE INDEX IF NOT EXISTS idx_assessments_app_id ON claim_assessments(application_id);
     CREATE INDEX IF NOT EXISTS idx_assessments_recommendation ON claim_assessments(overall_recommendation);
     """
@@ -182,16 +186,15 @@ class ClaimsMediaRepository:
         """
         self._pool = pool
     
-    @property
-    def pool(self):
-        """Get the database connection pool."""
-        if self._pool is None:
-            self._pool = get_pool()
-        return self._pool
+    @asynccontextmanager
+    async def _connection(self):
+        pool = self._pool if self._pool is not None else await get_pool()
+        async with pool.acquire() as conn:
+            yield conn
     
     async def initialize_tables(self) -> None:
         """Create database tables if they don't exist."""
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             await conn.execute(self.CREATE_TABLES_SQL)
             logger.info("Claim media tables initialized")
     
@@ -220,7 +223,7 @@ class ClaimsMediaRepository:
             else:
                 extracted_json = result.extracted_data
         
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             row = await conn.fetchrow(
                 """
                 INSERT INTO claim_media 
@@ -311,7 +314,7 @@ class ClaimsMediaRepository:
         
         # Serialize vehicle info
         vehicle_json = {}
-        for field_name in ["vin", "make", "model", "year", "color", "license_plate"]:
+        for field_name in ["vin", "make", "model", "year", "color", "license_plate", "vehicle_type"]:
             field = getattr(aggregated.vehicle, field_name)
             if field.value:
                 vehicle_json[field_name] = field.value
@@ -332,7 +335,7 @@ class ClaimsMediaRepository:
             if field.value:
                 incident_json[field_name] = field.value
         
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             row = await conn.fetchrow(
                 """
                 INSERT INTO claim_summaries 
@@ -378,7 +381,7 @@ class ClaimsMediaRepository:
         Returns:
             List of media records
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             rows = await conn.fetch(
                 """
                 SELECT id, file_id, filename, media_type, analyzer_id,
@@ -406,7 +409,7 @@ class ClaimsMediaRepository:
         Returns:
             Summary record or None if not found
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             row = await conn.fetchrow(
                 """
                 SELECT * FROM claim_summaries
@@ -430,7 +433,7 @@ class ClaimsMediaRepository:
         Returns:
             List of damage area records
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             rows = await conn.fetch(
                 """
                 SELECT * FROM claim_damage_areas
@@ -455,7 +458,7 @@ class ClaimsMediaRepository:
         Returns:
             List of keyframe records
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             rows = await conn.fetch(
                 """
                 SELECT id, media_id, timestamp_seconds, frame_url,
@@ -633,7 +636,7 @@ class ClaimsMediaRepository:
         
         citations_json = [asdict(c) for c in assessment.all_citations]
         
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             row = await conn.fetchrow(
                 """
                 INSERT INTO claim_assessments
@@ -690,7 +693,7 @@ class ClaimsMediaRepository:
         Returns:
             Dictionary with assessment data or None if not found
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             row = await conn.fetchrow(
                 """
                 SELECT id, application_id, assessed_at,
@@ -747,7 +750,7 @@ class ClaimsMediaRepository:
         Returns:
             True if the assessment was updated, False if not found
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             result = await conn.execute(
                 """
                 UPDATE claim_assessments
@@ -786,7 +789,7 @@ class ClaimsMediaRepository:
         Returns:
             List of assessment summaries
         """
-        async with self.pool.connection() as conn:
+        async with self._connection() as conn:
             rows = await conn.fetch(
                 """
                 SELECT id, application_id, assessed_at,

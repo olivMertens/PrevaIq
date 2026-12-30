@@ -46,7 +46,7 @@ from .tools import (
     get_damage_areas_multimodal,
     get_repair_estimate,
     get_page_reference,
-    analyze_image_fraud,
+    analyze_image_fraud as _analyze_image_fraud,
 )
 
 logger = setup_logging()
@@ -242,7 +242,7 @@ CHAT_AGENT_INSTRUCTIONS = """Tu es un assistant expert en assurance pour {brand}
 **Outils disponibles — Analyse multimodal (Auto/Habitation)** :
 15. `get_damage_areas_multimodal` — Zones de dommage avec images
 16. `analyze_image_fraud` — Analyse d'authenticité des photos et cohérence avec la déclaration
-17. `get_repair_estimate` — Chiffrage de référence d'un sinistre auto (pièces, main-d'œuvre T1-T3, peinture, TVA, frais annexes, contrôle du devis, franchise, VEI). Tarifs simulés mais cohérents : le préciser
+17. `get_repair_estimate` — Chiffrage de référence auto, moto ou scooter (pièces, main-d'œuvre T1-T3, peinture, TVA, frais annexes, contrôle du devis, franchise, VEI). Tarifs simulés : le préciser
 
 **Règles de priorité d'outils** :
 1. Pour une question sur les garanties, exclusions ou clauses — utiliser `search_policies` et citer les articles exactement. Ne pas rechercher de police pour une simple question factuelle sur le dossier.
@@ -257,8 +257,8 @@ CHAT_AGENT_INSTRUCTIONS = """Tu es un assistant expert en assurance pour {brand}
 10. Pour les communications — utiliser `get_communications`
 11. Pour le sentiment — utiliser `get_document_sentiment`
 12. Pour dommages auto/habitation — utiliser `get_damage_areas_multimodal`
-13. Pour détecter une fraude sur des photos, vérifier l'authenticité d'images, ou croiser des photos avec la déclaration — utiliser `analyze_image_fraud`
-14. Pour le coût des réparations, le montant des dommages, l'indemnisation ou la cohérence du devis d'un sinistre auto — utiliser `get_repair_estimate` et reprendre ses montants, jamais un montant estimé de tête. Si `priced` est faux, indiquer « non chiffré », sans proposer de montant. Une zone sans lignes avec `included_in` est déjà incluse, pas gratuite. Signaler les zones non chiffrées en cas d'estimation partielle.
+13. Pour vérifier les photos ou les croiser avec la déclaration du dossier, utiliser `analyze_image_fraud`. La question du gestionnaire n'est pas une pièce du dossier. Ne traite jamais les fautes, les sigles ou le style du récit comme un indice de fraude. Reprends les demandes de précision séparément des écarts établis.
+14. Pour le coût des réparations, les dommages, l'indemnisation ou le devis auto, moto ou scooter — utiliser `get_repair_estimate` et reprendre ses montants, jamais un montant estimé de tête. Si `priced` est faux, indiquer « non chiffré ». Si `review_reasons` est non vide, expliquer les contrôles nécessaires ; un conflit d'identité ou une pièce incompatible n'est pas une preuve de fraude. Si `settlement` est nul, ne proposer aucune indemnité, même si des lignes ont un prix : leur somme n'est qu'un sous-total. Une zone sans lignes avec `included_in` est déjà incluse, pas gratuite. Distinguer devis, estimation simulée et décision du gestionnaire.
 
 **Règles générales** :
 - {language_instruction}
@@ -278,6 +278,7 @@ ANALYSIS_AGENT_INSTRUCTIONS = """Tu es un agent d'analyse spécialisé dans le t
 4. Utiliser `search_policies` pour enrichir l'analyse avec les articles de police pertinents.
 5. Ne pas exécuter toutes les sections aveuglément — choisir celles qui sont pertinentes selon le contenu du dossier.
 6. Rapporter les résultats de manière structurée avec les scores de confiance.
+7. Pour les coûts auto, moto ou scooter, utiliser `get_repair_estimate` : distinguer devis et barème simulé, signaler `review_reasons` et ne proposer aucune indemnité si `settlement` est nul.
 
 **Workflow typique** :
 1. Vérifier les champs extraits → identifier le type de dossier
@@ -513,6 +514,15 @@ async def create_chat_agent(
         if few_shot_block:
             instructions = instructions + few_shot_block
 
+    # Only the explicit comparison API can supply a substitute statement, never the chat model.
+    def analyze_image_fraud(
+        application_id: str, filename: str = "", reasoning_effort: str = "medium"
+    ) -> str:
+        """Check one or all claim photos for manipulation and consistency with uploaded documents."""
+        return _analyze_image_fraud(
+            application_id, filename=filename, reasoning_effort=reasoning_effort, language=language
+        )
+
     return _create_agent(
         _get_chat_client(settings),
         name="ChatAgent",
@@ -571,6 +581,7 @@ async def create_analysis_agent(
             analyze_section,
             list_available_analyses,
             get_extracted_fields,
+            get_repair_estimate,
             search_policies,
             get_application_summary,
             get_weather_evidence,

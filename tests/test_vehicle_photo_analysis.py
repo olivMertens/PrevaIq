@@ -84,6 +84,19 @@ def test_summary_lists_every_damage_type_with_the_physics() -> None:
     assert "transfert : grey" in summary
 
 
+def test_scooter_evidence_reaches_vision_schema_and_text_only_cross_check():
+    payload = _cu_payload()
+    fields = payload["result"]["contents"][0]["fields"]
+    fields["VehicleType"] = _string("scooter")
+    area = fields["DamageAreas"]["valueArray"][0]["valueObject"]
+    area["parts"] = {"valueArray": [_string("fairing_right"), _string("wheel_rear")]}
+    reading = photos.from_content_understanding(payload, "autoClaimsImageAnalyzer")
+    summary = photos.damage_summary_text(reading)
+    assert "scooter" in summary and "fairing_right" in summary and "wheel_rear" in summary
+    prompt = photos.vision_prompt("PrevaIQ", "fr")
+    assert all(code in prompt for code in ["scooter", "motorcycle", "fairing_right", "lever_left"])
+
+
 def test_vision_answer_that_is_not_json_is_kept_as_text() -> None:
     settings = SimpleNamespace(openai=SimpleNamespace(model_name="m"), brand_name="PrevaIQ")
     with patch.object(photos, "chat_completion", return_value={"content": "Bumper dented"}):

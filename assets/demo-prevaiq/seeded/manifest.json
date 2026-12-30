@@ -608,6 +608,34 @@
       ]
     },
     {
+      "app_id": "app-auto-009",
+      "filename": "declaration_sinistre.pdf",
+      "path": "assets/demo-prevaiq/seeded/app-auto-009/declaration_sinistre.pdf",
+      "origin": "generated",
+      "kind": "pdf"
+    },
+    {
+      "app_id": "app-auto-009",
+      "filename": "devis_reparation.pdf",
+      "path": "assets/demo-prevaiq/seeded/app-auto-009/devis_reparation.pdf",
+      "origin": "generated",
+      "kind": "pdf"
+    },
+    {
+      "app_id": "app-auto-010",
+      "filename": "declaration_sinistre.pdf",
+      "path": "assets/demo-prevaiq/seeded/app-auto-010/declaration_sinistre.pdf",
+      "origin": "generated",
+      "kind": "pdf"
+    },
+    {
+      "app_id": "app-auto-010",
+      "filename": "devis_reparation.pdf",
+      "path": "assets/demo-prevaiq/seeded/app-auto-010/devis_reparation.pdf",
+      "origin": "generated",
+      "kind": "pdf"
+    },
+    {
       "app_id": "app-mtg-004",
       "filename": "demande_pret_immobilier.pdf",
       "path": "assets/demo-prevaiq/mortgage-underwriting/primo-accedant/app-mtg-004/demande_pret_immobilier.pdf",

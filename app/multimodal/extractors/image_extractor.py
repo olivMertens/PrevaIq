@@ -21,6 +21,7 @@ class DamageArea:
     confidence: float = 0.0
     bounding_box: Optional[List[float]] = None  # [x, y, width, height]
     estimated_cost: Optional[float] = None  # Estimated repair cost
+    parts: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -207,6 +208,7 @@ class ImageExtractor:
                 ),
                 severity=item.get("severity", "Unknown"),
                 components=components if isinstance(components, list) else [],
+                parts=item["parts"] if isinstance(item.get("parts"), list) else [],
                 description=item.get("description"),
                 confidence=float(item.get("confidence", 0.0)),
                 bounding_box=item.get("boundingBox") or item.get("bounding_box"),
