@@ -203,7 +203,11 @@ test('a missing settlement and a zero payout both override old claim amounts', (
       '@/lib/api': {},
       react: { useState: initial => [state.length ? state.shift() : initial, empty], useEffect: empty, useCallback: fn => fn },
     });
-    assert.equal(useClaim('demo-auto').estimatedAmount, net);
+    function PayoutProbe() {
+      const { estimatedAmount } = useClaim('demo-auto');
+      return JSON.stringify(estimatedAmount);
+    }
+    assert.equal(renderToStaticMarkup(React.createElement(PayoutProbe)), JSON.stringify(net));
   }
 });
 
