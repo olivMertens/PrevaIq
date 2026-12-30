@@ -118,7 +118,7 @@
     "alreadyConnected": "Dieses Konto wird bereits genutzt. Bitte versuchen Sie es erneut oder kontaktieren Sie den Administrator.",
     "splashTitle": "Der KI-Arbeitsbereich für Versicherungen",
     "splashLead": "Versicherungsfälle mit koordinierten KI-Agenten extrahieren, analysieren und prüfen.",
-    "splashPoint1": "Dokumentenauswertung und Analyse von Fahrzeugfotos",
+    "splashPoint1": "Dokumentenauswertung, Fotoanalyse und simulierte Kfz-Reparaturkosten",
     "splashPoint2": "Risiko-, Betrugs- und Deckungsanalyse",
     "splashPoint3": "Belegte Antworten aus Vertragsunterlagen",
     "splashPoint4": "Menschliche Prüfung von Warnhinweisen und der endgültigen Entscheidung (Human-in-the-Loop)",
@@ -266,13 +266,14 @@
     "zoneEstimate": {
       "repairLines": "Kalkulation der Zone",
       "includedIn": "Bereits kalkuliert mit: {zones}",
-      "included": "Enthalten",
+      "included": "Bereits enthalten",
       "notPriced": "Nicht kalkuliert",
       "notPricedHint": "Lage zu ungenau für eine Kalkulation."
     },
     "estimate": {
       "title": "Referenzkalkulation",
       "simulatedBadge": "Simuliert",
+      "missingParts": "Es konnten keine zu reparierenden Teile bestimmt werden. Ergänzen Sie ein deutlicheres Foto oder einen detaillierten Kostenvoranschlag, bevor Sie die Entschädigung berechnen.",
       "intro": "Erfundene, aber stimmige Preise: Teilepreise nach Markensegment, Stundensätze T1 bis T3 der Werkstatt, Lackierung, Lackmaterial und MwSt. {vat}. Derselbe Schaden ergibt immer dieselbe Kalkulation.",
       "vehicle": "Fahrzeug",
       "vehicleUnknown": "Marke nicht gelesen: Volumensegment",
@@ -2465,7 +2466,7 @@
     "damageAreas": "Schadensbereiche",
     "fraudFlags": "Betrugsflaggen",
     "claimSummary": "Forderungszusammenfassung",
-    "claimDamageSummary": "Dieser Anspruch hat {zones} Schadenszonen für eine geschätzte Gesamtsumme von {total} identifiziert.",
+    "claimDamageSummary": "{zones, plural, one {# Schadenszone erkannt} other {# Schadenszonen erkannt}}. Geschätzte Gesamtkosten: {total}.",
     "photos": "Fotos",
     "videos": "Videos",
     "documents": "Dokumente",
@@ -3384,7 +3385,8 @@
           },
           {
             "title": "4. Ergebnisse und Haftung",
-            "detail": "• Haftung → anhand des unterschriebenen Unfallberichts und der Umstände zu klären\n• Reparaturen → simulierte Referenzkalkulation der beschädigten Teile (Teile, Arbeit, Lackierung, MwSt., Selbstbehalt). Ohne Fahrzeugdaten gelten Sätze für Volumenmarken; sachverständig zu prüfen\n• IRSA → Anwendbarkeit prüfen; keine automatische Haftungsaufteilung ohne belegte Gegenpartei\n• Betrugsindikatoren → Meldung und Foto vergleichen; fehlende Belege beweisen keinen Betrug"
+            "detail": "• Haftung → anhand des unterschriebenen Unfallberichts und der Umstände zu klären\n• Reparaturen → simulierte Referenzkalkulation der beschädigten Teile (Teile, Arbeit, Lackierung, MwSt., Selbstbehalt). Ohne Fahrzeugdaten gelten Sätze für Volumenmarken; sachverständig zu prüfen\n• IRSA → Anwendbarkeit prüfen; keine automatische Haftungsaufteilung ohne belegte Gegenpartei\n• Betrugsindikatoren → Meldung und Foto vergleichen; fehlende Belege beweisen keinen Betrug",
+            "tip": "In der Skizze und den Karten bedeutet „Bereits enthalten“, dass die Kosten einer anderen Zone zugeordnet sind. „Nicht kalkuliert“ weist auf fehlende Angaben hin. Ist keine Zone kalkulierbar, wird keine Entschädigung vorgeschlagen."
           },
           {
             "title": "5. Stellen Sie IQ - Auto-Fragen",

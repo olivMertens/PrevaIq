@@ -118,7 +118,7 @@
     "alreadyConnected": "This account is already in use. Please try again or contact the administrator.",
     "splashTitle": "The AI workbench for insurance",
     "splashLead": "Extract, analyze and verify insurance cases with coordinated AI agents.",
-    "splashPoint1": "Document extraction and vehicle photo analysis",
+    "splashPoint1": "Document extraction, photo analysis and simulated vehicle repair estimates",
     "splashPoint2": "Risk, fraud and coverage analysis",
     "splashPoint3": "Sourced policy answers",
     "splashPoint4": "Human validation of alerts and the final decision (human-in-the-loop)",
@@ -266,13 +266,14 @@
     "zoneEstimate": {
       "repairLines": "Zone estimate",
       "includedIn": "Already priced with: {zones}",
-      "included": "Included",
+      "included": "Already included",
       "notPriced": "Not priced",
       "notPricedHint": "Location too vague to price."
     },
     "estimate": {
       "title": "Reference repair estimate",
       "simulatedBadge": "Simulated",
+      "missingParts": "No parts could be identified for repair. Add a clearer photo or an itemised quote before assessing the payout.",
       "intro": "Invented but consistent prices: part prices follow the make's range, garage hourly rates T1 to T3, paint, paint materials and VAT {vat}. The same claim always gets the same estimate.",
       "vehicle": "Vehicle",
       "vehicleUnknown": "Make not read: mainstream range",
@@ -2465,7 +2466,7 @@
     "damageAreas": "Damage Areas",
     "fraudFlags": "Fraud Flags",
     "claimSummary": "Claim Summary",
-    "claimDamageSummary": "This claim has {zones} identified damage zones for an estimated total of {total}.",
+    "claimDamageSummary": "{zones, plural, one {# damage zone identified} other {# damage zones identified}}. Estimated total: {total}.",
     "photos": "Photos",
     "videos": "Videos",
     "documents": "Documents",
@@ -3384,7 +3385,8 @@
           },
           {
             "title": "4. Results & liability",
-            "detail": "• Liability → remains to be established from the signed accident report and circumstances\n• Repairs → simulated reference estimate of the damaged parts (parts, labour, paint, VAT, deductible). Without vehicle details it uses generalist rates; subject to expert review\n• IRSA → check applicability; no automatic allocation without a documented third party\n• Fraud indicators → compare the declaration with the photo; missing evidence is not proof of fraud"
+            "detail": "• Liability → remains to be established from the signed accident report and circumstances\n• Repairs → simulated reference estimate of the damaged parts (parts, labour, paint, VAT, deductible). Without vehicle details it uses generalist rates; subject to expert review\n• IRSA → check applicability; no automatic allocation without a documented third party\n• Fraud indicators → compare the declaration with the photo; missing evidence is not proof of fraud",
+            "tip": "On the diagram and cards, “Already included” means another zone covers the cost. “Not priced” means there is not enough information. If no zone can be priced, no payout is proposed."
           },
           {
             "title": "5. Ask IQ — Auto questions",

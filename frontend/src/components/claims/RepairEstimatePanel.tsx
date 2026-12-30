@@ -30,13 +30,22 @@ function Row({ label, value, strong = false }: { label: ReactNode; value: string
 /** Simulated repair cost reference of a motor claim: vehicle, garage rates, totals, quote check and payout. */
 export default function RepairEstimatePanel({ estimate }: { estimate: RepairEstimate }) {
   const t = useTranslations('damage.estimate');
+  const zone = useTranslations('damage.zoneEstimate');
   const locale = useLocale();
+  const { vehicle, garage, totals, quote, settlement, total_loss: totalLoss } = estimate;
+  if (!settlement) {
+    return (
+      <section aria-labelledby="repair-estimate-title" className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        <h3 id="repair-estimate-title" className="font-semibold">{t('title')} · {zone('notPriced')}</h3>
+        <p className="mt-1">{t('missingParts')}</p>
+      </section>
+    );
+  }
   const currency = isCurrencyCode(estimate.currency) ? estimate.currency : 'EUR';
   const money = (value: number, digits = 0) => formatAmount(value, currency, locale, { maximumFractionDigits: digits });
   const percent = (value: number, sign = false) =>
     new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1, signDisplay: sign ? 'exceptZero' : 'auto' }).format(value);
   const hours = (value: number) => new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(value);
-  const { vehicle, garage, totals, quote, settlement, total_loss: totalLoss } = estimate;
   const vehicleName = [vehicle.make, vehicle.model].filter(Boolean).join(' ');
 
   return (

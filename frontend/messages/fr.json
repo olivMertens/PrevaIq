@@ -118,7 +118,7 @@
     "alreadyConnected": "Ce compte est déjà utilisé. Veuillez réessayer ou contacter l'administrateur.",
     "splashTitle": "L'atelier IA de l'assurance",
     "splashLead": "Extrayez, analysez et vérifiez les dossiers avec des agents IA coordonnés.",
-    "splashPoint1": "Extraction des documents et analyse des photos de véhicules",
+    "splashPoint1": "Extraction des documents, analyse des photos et chiffrage auto simulé",
     "splashPoint2": "Analyse des risques, fraudes et garanties",
     "splashPoint3": "Réponses sourcées dans les contrats",
     "splashPoint4": "Validation humaine des alertes et de la décision finale (human-in-the-loop)",
@@ -266,13 +266,14 @@
     "zoneEstimate": {
       "repairLines": "Chiffrage de la zone",
       "includedIn": "Déjà chiffré avec : {zones}",
-      "included": "Inclus",
+      "included": "Déjà inclus",
       "notPriced": "Non chiffré",
       "notPricedHint": "Emplacement trop imprécis pour être chiffré."
     },
     "estimate": {
       "title": "Chiffrage de référence",
       "simulatedBadge": "Simulé",
+      "missingParts": "Aucune pièce à réparer n’a pu être identifiée. Ajoutez une photo plus précise ou un devis détaillé avant d’évaluer l’indemnisation.",
       "intro": "Tarifs inventés mais cohérents : prix des pièces selon la gamme de la marque, taux horaires T1 à T3 du garage, peinture, ingrédients et TVA {vat}. Le même dossier donne toujours le même chiffrage.",
       "vehicle": "Véhicule",
       "vehicleUnknown": "Marque non lue : gamme généraliste",
@@ -2465,7 +2466,7 @@
     "damageAreas": "Zones de dommages",
     "fraudFlags": "Alertes fraude",
     "claimSummary": "Résumé du sinistre",
-    "claimDamageSummary": "Ce sinistre comporte {zones} zones de dommages identifiées pour un total estimé de {total}.",
+    "claimDamageSummary": "{zones, plural, one {# zone de dommages identifiée} other {# zones de dommages identifiées}}. Total estimé : {total}.",
     "photos": "Photos",
     "videos": "Vidéos",
     "documents": "Documents",
@@ -3384,7 +3385,8 @@
           },
           {
             "title": "4. Résultats & responsabilité",
-            "detail": "• Responsabilité → à établir à partir du constat signé et des circonstances\n• Réparations → chiffrage de référence simulé des pièces endommagées (pièces, main-d'œuvre, peinture, TVA, franchise). Sans informations véhicule, il applique des tarifs généralistes ; à valider par un expert\n• IRSA → vérifier l'applicabilité ; aucune répartition automatique sans tiers documenté\n• Indicateurs de fraude → comparer déclaration et photo ; une pièce manquante ne prouve pas une fraude"
+            "detail": "• Responsabilité → à établir à partir du constat signé et des circonstances\n• Réparations → chiffrage de référence simulé des pièces endommagées (pièces, main-d'œuvre, peinture, TVA, franchise). Sans informations véhicule, il applique des tarifs généralistes ; à valider par un expert\n• IRSA → vérifier l'applicabilité ; aucune répartition automatique sans tiers documenté\n• Indicateurs de fraude → comparer déclaration et photo ; une pièce manquante ne prouve pas une fraude",
+            "tip": "Sur le schéma et les fiches, « Déjà inclus » indique un coût compté dans une autre zone. « Non chiffré » signifie que les informations sont insuffisantes. Si aucune zone ne peut être chiffrée, aucune indemnité n’est proposée."
           },
           {
             "title": "5. Ask IQ — Questions auto",

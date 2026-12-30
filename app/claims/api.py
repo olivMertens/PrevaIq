@@ -38,7 +38,7 @@ from ..multimodal import (
 from ..multimodal.aggregator import aggregate_claim_results
 from ..storage import load_application, load_cu_result
 from .habitation_analyzer import HabitationClaimsAnalyzer, AlertLevel
-from .repair_costs import estimate_for_application, estimate_repair_costs
+from .repair_costs import VehicleType, estimate_for_application, estimate_repair_costs
 from .damage_coding import apply_damage_codes, code_damage_areas
 import json
 from pathlib import Path
@@ -287,17 +287,12 @@ def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
     parts are priced in another zone show them as included rather than counting them twice.
     """
     areas = [area for area in assessment.get("damage_areas") or [] if isinstance(area, dict)]
-    if not areas:
-        return
     estimate = estimate_for_application(app_metadata, areas)
-    if not any(zone["priced"] for zone in estimate["zones"]):
-        return
-    zones = {zone["area_id"]: zone for zone in estimate["zones"]}
-    for area in areas:
-        zone = zones.get(str(area.get("area_id")))
-        if not zone:
-            continue
+    assessment["repair_estimate"] = estimate
+    # Zones keep input order, including generated IDs for legacy areas without one.
+    for area, zone in zip(areas, estimate["zones"], strict=True):
         area.update(
+            area_id=zone["area_id"],
             estimated_cost=zone["total"],
             priced=zone["priced"],
             repair_lines=zone["lines"],
@@ -306,6 +301,10 @@ def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
         )
     totals = estimate["totals"]
     settlement = estimate["settlement"]
+    if settlement is None:
+        assessment["total_estimated_damage"] = None
+        assessment["payout_recommendation"] = {"recommended_amount": None}
+        return
     deductible = settlement["deductible"]
     amounts = [totals["total"]]
     if estimate["quote"]:
@@ -327,7 +326,6 @@ def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
     )
     assessment["payout_recommendation"] = payout
     assessment["total_estimated_damage"] = totals["total"]
-    assessment["repair_estimate"] = estimate
 
 
 def _get_assessment_from_files(claim_id: str) -> Optional[dict]:
@@ -825,7 +823,7 @@ class FraudIndicatorItem(BaseModel):
 
 class PayoutRecommendationResponse(BaseModel):
     """Response for payout recommendation."""
-    recommended_amount: float
+    recommended_amount: Optional[float]
     min_amount: Optional[float] = None
     max_amount: Optional[float] = None
     breakdown: dict = {}
@@ -847,7 +845,7 @@ class ClaimAssessmentResponse(BaseModel):
     claim_id: str
     status: str
     overall_severity: str  # minor, moderate, severe, total_loss
-    total_estimated_damage: float = 0.0
+    total_estimated_damage: Optional[float] = 0.0
     damage_areas: List[DamageAreaItem] = []
     liability: LiabilityAssessmentResponse
     fraud_indicators: List[FraudIndicatorItem] = []
@@ -1191,13 +1189,10 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     if not assessment_data:
         raise HTTPException(status_code=404, detail="Assessment not found")
 
-    if app_metadata and app_metadata.persona == AUTOMOTIVE_PERSONA:
-        try:
-            _apply_repair_estimate(assessment_data, app_metadata)
-        except Exception as error:
-            logger.warning("Repair cost reference failed for %s: %s", claim_id, error)
-    
     try:
+        if app_metadata and app_metadata.persona == AUTOMOTIVE_PERSONA:
+            _apply_repair_estimate(assessment_data, app_metadata)
+
         # Build damage areas
         damage_areas = []
         for area in assessment_data.get("damage_areas", []):
@@ -1279,7 +1274,7 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
             updated_at=assessment_data.get("updated_at"),
         )
     except Exception as e:
-        logger.error(f"Failed to build assessment response: {e}")
+        logger.error("Failed to build assessment response for %s: %s", claim_id, e)
         raise HTTPException(status_code=500, detail="Failed to retrieve assessment")
 
 
@@ -1295,6 +1290,9 @@ class RepairEstimateArea(BaseModel):
 
 class RepairEstimateRequest(BaseModel):
     """Inputs of a standalone repair cost reference estimate."""
+    vehicle_type: VehicleType = Field(
+        "car", description="Explicit tariff, never inferred from the model"
+    )
     make: str = ""
     model: str = ""
     year: Optional[int] = None
@@ -1336,6 +1334,7 @@ async def get_repair_estimate(claim_id: str) -> dict:
 async def create_repair_estimate(request: RepairEstimateRequest) -> dict:
     """Price damage zones without a stored claim (same reference as the claim view)."""
     return estimate_repair_costs(
+        vehicle_type=request.vehicle_type,
         make=request.make,
         model=request.model,
         year=request.year,
