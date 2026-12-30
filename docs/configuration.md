@@ -349,7 +349,9 @@ MY_PERSONA_FIELD_SCHEMA = {
 
 ## Seeding Customer 360 data
 
-The seed script creates 3 customer profiles with 9 rich applications across all personas. It supports local filesystem and Azure Blob Storage.
+The seed script creates 13 customer profiles and 36 applications, including 10
+French motor claims. Run it only against a dedicated demo store: reseeding
+replaces known demo records and their files. A code rollout does not seed data.
 
 ```bash
 # Local development, default.
@@ -363,10 +365,19 @@ AZURE_STORAGE_CONTAINER_NAME=prevaiq-data \
 python scripts/seed_customer360.py
 ```
 
-| Customer | Risk tier | Products | Narrative |
-|----------|-----------|----------|-----------|
-| Sarah Chen | Low | Life insurance approved, mortgage approved, auto claim settled | Loyal multi-product customer since 2019 with consistent low risk |
-| Marcus Williams | Medium | Life insurance referred, health claim approved, mortgage conditional | Cardiac health concerns correlate across products |
-| Priya Patel | High | Auto claim investigating, life insurance pending, mortgage declined | New customer with fraud flags and financial overextension |
+`scripts/seed_data/motor.py` defines the insured, contract, vehicle, dates,
+amounts and history for each motor claim. The workbench, Customer 360 and the
+separate PostgreSQL demo script `scripts/setup_business_tables.py` use these
+same records. The SQL script upserts motor rows in one transaction and rejects
+conflicting identities. Use a demo database only.
 
-Each application includes workbench-quality data: `llm_outputs` with complete section/subsection structure, `extracted_fields` with confidence scores, and `risk_analysis` results. Seed data is modular; see `scripts/seed_data/` for per-persona modules.
+| Dossier | Insured and vehicle | Evidence and outcome |
+|---------|---------------------|----------------------|
+| `app-sc-auto-001` | Antonio Garcia, Renault Clio V | Toulouse case, distinct from the Constaquick simulation |
+| `app-pp-auto-001` | Thierry Arnaud, BMW 320d | €14,500 garage quote, independent appraisal |
+| `app-auto-009` | Jade Perrin, Honda PCX 125 | €396 quote, €150 deductible, €246 settled |
+| `app-auto-010` | Hugo Delmas, Honda CB500F | €1,080 quote, independent appraisal pending, no payment |
+
+Each two-wheeler has `declaration_sinistre.pdf` and `devis_reparation.pdf`
+under `assets/demo-prevaiq/seeded/<id>/`, not fabricated photo evidence.
+The parking-impact upload in the demo guide remains a distinct scenario.

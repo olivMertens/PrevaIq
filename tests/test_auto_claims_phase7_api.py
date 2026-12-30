@@ -231,8 +231,9 @@ class TestAssessmentEndpoints:
 
     @patch("app.claims.api.load_settings")
     @patch("app.claims.api.ClaimsMediaRepository")
-    def test_put_adjuster_decision(self, mock_repo_class, mock_settings, test_client):
+    def test_put_adjuster_decision(self, mock_repo_class, mock_settings, test_client, tmp_path):
         """T093: Update adjuster decision endpoint."""
+        mock_settings.return_value.app.storage_root = str(tmp_path)
         mock_repo = AsyncMock()
         mock_repo.update_adjuster_decision = AsyncMock()
         mock_repo_class.return_value = mock_repo
@@ -372,7 +373,8 @@ class TestMediaEndpoints:
         mock_settings.return_value.app.storage_root = str(tmp_path)
         mock_repo = AsyncMock()
         mock_repo.get_damage_areas = AsyncMock(return_value=[
-            {"area_id": "da1", "location": "front_bumper", "severity": "Moderate", "confidence": 0.92},
+            {"area_id": "da1", "location": "front_bumper", "severity": "Moderate", "confidence": 0.92, "media_id": "m1"},
+            {"area_id": "da2", "location": "hood", "severity": "Moderate", "confidence": 0.93, "media_id": "m2"},
         ])
         mock_repo_class.return_value = mock_repo
 

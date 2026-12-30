@@ -12,7 +12,6 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
-import re
 from typing import Any, Dict, Optional, Tuple
 
 from .brands import DEFAULT_BRAND
@@ -32,6 +31,7 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "heading": "Photo analysis",
         "viewpoint": "Viewpoint",
         "vehicle": "Vehicle",
+        "others": "Other vehicles in the scene (separate observations)",
         "plate": "Licence plate",
         "plate_unreadable": "visible, not legible",
         "overall": "Overall severity",
@@ -54,6 +54,7 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "heading": "Analyse photo",
         "viewpoint": "Angle de vue",
         "vehicle": "Véhicule",
+        "others": "Autres véhicules de la scène (observations distinctes)",
         "plate": "Immatriculation",
         "plate_unreadable": "visible, illisible",
         "overall": "Gravité globale",
@@ -76,6 +77,7 @@ _LABELS: Dict[str, Dict[str, str]] = {
         "heading": "Fotoanalyse",
         "viewpoint": "Blickwinkel",
         "vehicle": "Fahrzeug",
+        "others": "Weitere Fahrzeuge im Bild (getrennte Beobachtungen)",
         "plate": "Kennzeichen",
         "plate_unreadable": "sichtbar, nicht lesbar",
         "overall": "Gesamtschwere",
@@ -143,7 +145,9 @@ _VALUES: Dict[str, Dict[str, str]] = {
         "van": "van",
         "pickup": "pickup",
         "truck": "truck",
+        "car": "car",
         "motorcycle": "motorcycle",
+        "scooter": "scooter",
         "other": "other",
     },
     "fr": {
@@ -192,7 +196,9 @@ _VALUES: Dict[str, Dict[str, str]] = {
         "van": "utilitaire",
         "pickup": "pick-up",
         "truck": "poids lourd",
+        "car": "voiture",
         "motorcycle": "moto",
+        "scooter": "scooter",
         "other": "autre",
     },
     "de": {
@@ -241,7 +247,9 @@ _VALUES: Dict[str, Dict[str, str]] = {
         "van": "Transporter",
         "pickup": "Pick-up",
         "truck": "Lkw",
+        "car": "Auto",
         "motorcycle": "Motorrad",
+        "scooter": "Motorroller",
         "other": "andere",
     },
 }
@@ -286,7 +294,7 @@ def _normalize(definition: Dict[str, Any], value: Any) -> Any:
         item_definition = definition.get("items") or {}
         allowed = item_definition.get("enum")
         if isinstance(value, str) and allowed:
-            value = re.split(r"[,;+/|]", value)
+            value = value.translate(str.maketrans(";+/|", ",,,,")).split(",")
         items = value if isinstance(value, list) else ([] if value in (None, "") else [value])
         normalized = [_normalize(item_definition, item) for item in items]
         normalized = [item for item in normalized if item not in (None, "", {})]
@@ -352,9 +360,10 @@ def _schema_lines(fields: Dict[str, Any], indent: str = "") -> list[str]:
         if kind == "array":
             kind = f"array of {items.get('type', 'string')}"
         line = f"{indent}- {name} ({kind}): {definition.get('description', '')}"
-        if definition.get("enum"):
-            line += " One of: " + ", ".join(definition["enum"]) + "."
-        meanings = definition.get("enumDescriptions") or {}
+        codes = items if kind.startswith("array of") else definition
+        if codes.get("enum"):
+            line += " One of: " + ", ".join(codes["enum"]) + "."
+        meanings = codes.get("enumDescriptions") or {}
         if meanings:
             line += " " + " ".join(f"{value} = {text}" for value, text in meanings.items())
         lines.append(line)
@@ -429,10 +438,25 @@ def describe_with_vision_model(
     return render_markdown(analysis, filename), analysis
 
 
-def damage_summary_text(analysis: Dict[str, Any]) -> str:
+def _other_vehicles(fields: Dict[str, Any]) -> list[str]:
+    return [
+        " — ".join(str(other[key]) for key in ("subject", "observations") if other.get(key))
+        for other in fields.get("OtherVehicles") or []
+        if isinstance(other, dict) and (other.get("subject") or other.get("observations"))
+    ]
+
+
+def damage_summary_text(analysis: Dict[str, Any], *, include_others: bool = False) -> str:
     """One-line summary of the structured reading, with its codes, for text-only reasoning."""
     fields = analysis.get("fields") or {}
     parts = [f"vue = {fields.get('Viewpoint') or 'unknown'}"]
+    vehicle = [
+        str(fields[key])
+        for key in ("VehicleType", "VehicleColor", "VehicleMakeModel", "LicensePlateNumber")
+        if fields.get(key)
+    ]
+    if vehicle:
+        parts.append("véhicule = " + ", ".join(vehicle))
     for area in fields.get("DamageAreas") or []:
         details = [
             *(area.get("damageTypes") or []),
@@ -444,12 +468,23 @@ def damage_summary_text(analysis: Dict[str, Any]) -> str:
             details.append(f"force {area['forceDirection']}")
         if area.get("components"):
             details.append("pièces : " + ", ".join(area["components"]))
+        if area.get("parts"):
+            details.append("codes : " + ", ".join(area["parts"]))
         if _code(area.get("paintTransfer") or "") not in _NO_PAINT:
             details.append(f"transfert : {area['paintTransfer']}")
+        if area.get("description"):
+            details.append(str(area["description"]))
         parts.append(f"zone {area.get('location') or 'unknown'} ({'; '.join(details)})")
     if not fields.get("DamageAreas"):
         parts.append("aucun dommage relevé")
+    if include_others:
+        parts.extend(f"autre véhicule : {text}" for text in _other_vehicles(fields))
     return " ; ".join(parts)
+
+
+def vehicle_zone_label(location: str, language: str) -> str:
+    """Use the same vehicle-relative directions in photos and written accounts."""
+    return _VALUES[base_language(language)].get(location, location)
 
 
 def render_markdown(analysis: Dict[str, Any], filename: str) -> str:
@@ -491,7 +526,9 @@ def render_markdown(analysis: Dict[str, Any], filename: str) -> str:
         lines.append(labels["no_damage"])
     for number, area in enumerate(areas, start=1):
         location = area.get("location") or "unknown"
-        header = f"{number}. **{values.get(location, location).capitalize()}** (`{location}`)"
+        header = (
+            f"{number}. **{vehicle_zone_label(location, language).capitalize()}** (`{location}`)"
+        )
         codes = [
             *(area.get("damageTypes") or []),
             *([area["severity"]] if area.get("severity") else []),
@@ -525,6 +562,9 @@ def render_markdown(analysis: Dict[str, Any], filename: str) -> str:
         lines.append(f"- {' · '.join(safety)}")
     if fields.get("AssessmentLimitations"):
         lines.append(item("limits", fields["AssessmentLimitations"]))
+    others = _other_vehicles(fields)
+    if others:
+        lines += ["", f"## {labels['others']}", *(f"- {text}" for text in others)]
     if analysis.get("source") == "content-understanding":
         source = f"Azure Content Understanding ({analysis.get('analyzer_id')})"
     else:

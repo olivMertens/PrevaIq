@@ -14,7 +14,7 @@ interface CustomerTabProps {
   customerData: Record<string, unknown> | null;
   linkedCustomerId: string | null;
   claimNature: string;
-  estimatedAmount: number;
+  estimatedAmount: number | null;
   insuredName: string;
   claimReference: string;
   settlementAmount: string;
@@ -54,7 +54,9 @@ export default function CustomerTab({
       <section>
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{t('sentiment')}</h3>
         <p className="mb-3 text-sm text-slate-600">{t('estimateNotice')}</p>
-        <ClientSentimentPanel
+        {application.persona === 'automotive_claims' && application.sentiment_analysis?.score == null ? (
+          <p className="text-sm text-slate-600">{t('call.acknowledge')}</p>
+        ) : <ClientSentimentPanel
           customerData={customerData}
           claimNature={claimNature}
           estimatedAmount={estimatedAmount}
@@ -62,7 +64,7 @@ export default function CustomerTab({
           daysSinceClaim={daysSinceClaim}
           backendSentiment={application.sentiment_analysis ?? null}
           mode="full"
-        />
+        />}
       </section>
 
       <section className="space-y-3">

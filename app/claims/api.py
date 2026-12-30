@@ -13,13 +13,23 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import datetime, UTC
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, Query, BackgroundTasks
-from pydantic import BaseModel, Field
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+)
+from pydantic import BaseModel, Field, field_validator
 
 from ..config import load_settings
 from ..jurisdiction import parse_amount
+from ..orchestration import StageBudget
 from ..utils import setup_logging
 from ..database.pool import get_pool
 from .policies import ClaimsPolicyLoader
@@ -36,10 +46,23 @@ from ..multimodal import (
     detect_media_type,
 )
 from ..multimodal.aggregator import aggregate_claim_results
-from ..storage import load_application, load_cu_result
+from ..storage import load_application
 from .habitation_analyzer import HabitationClaimsAnalyzer, AlertLevel
-from .repair_costs import VehicleType, estimate_for_application, estimate_repair_costs
+from .motor_vehicles import VehicleType, document_fields, insured_photos, photo_evidence
+from .repair_costs import (
+    MARKETS,
+    SEVERITIES,
+    estimate_for_application,
+    estimate_repair_costs,
+    motor_review_flags,
+)
 from .damage_coding import apply_damage_codes, code_damage_areas
+from .statement_comparison import (
+    StatementComparison,
+    compare_statements,
+    same_claim,
+    written_statement,
+)
 import json
 from pathlib import Path
 
@@ -61,6 +84,7 @@ def _canonical_claim_id(claim_id: str) -> str:
 
 _DAMAGE_AREA_KEYS = (
     "damage_areas",
+    "damageareas",
     "damages",
     "zones_endommagees",
     "zones_de_dommages",
@@ -93,6 +117,8 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
     else:
         return None
 
+    if raw_dict.get("vehicle_role") == "third_party" or raw_dict.get("VehicleRole") == "third_party":
+        return None
     location = (
         raw_dict.get("location")
         or raw_dict.get("area")
@@ -114,8 +140,10 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
         severity = "severe"
     elif severity in {"perte totale", "total loss", "total_loss"}:
         severity = "total_loss"
+    elif severity in {"moderate", "modere", "modéré", "modérée", "medium"}:
+        severity = "moderate"
     else:
-        severity = "moderate" if severity not in {"minor", "moderate", "severe", "total_loss"} else severity
+        severity = "unknown"
 
     components = raw_dict.get("components")
     if isinstance(components, list):
@@ -135,6 +163,7 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
     )
     repair = raw_dict.get("repair_method") or raw_dict.get("recommended_repair") or raw_dict.get("reparation")
     parts = raw_dict.get("parts")
+    unclear = raw_dict.get("clarification_required") is True
     description = (
         raw_dict.get("description")
         or raw_dict.get("details")
@@ -151,14 +180,17 @@ def _normalize_damage_area(raw: Any, claim_id: str, index: int) -> Optional[dict
 
     return {
         "area_id": raw_dict.get("area_id") or str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}-damage-{index}-{location}")),
-        "location": str(location),
+        "location": "unknown" if unclear else str(location),
         "severity": severity,
         "confidence": _damage_confidence(raw_dict.get("confidence")),
-        "estimated_cost": estimated_cost,
+        "estimated_cost": 0.0 if unclear else estimated_cost,
         "description": str(description),
         "bounding_box": raw_dict.get("bounding_box"),
         "source_media_id": raw_dict.get("source_media_id"),
-        "parts": [str(part) for part in parts if part] if isinstance(parts, list) else [],
+        "parts": (
+            [str(part) for part in parts if part] if isinstance(parts, list) and not unclear else []
+        ),
+        **({"clarification_required": True} if unclear else {}),
         "components": component_list,
         "damage_types": damage_type_list,
         "repair_method": str(repair) if repair else None,
@@ -189,14 +221,17 @@ def _location_key(location: Any) -> str:
 def _photo_damage_areas(app_metadata, claim_id: str) -> list[dict]:
     """Damage zones read on each photo at extraction, linked to the photo they come from."""
     areas: list[dict] = []
-    for page in app_metadata.markdown_pages or []:
-        reading = page.get("image_analysis") if isinstance(page, dict) else None
-        if not isinstance(reading, dict):
+    for page in insured_photos(app_metadata):
+        fields = page["image_analysis"]["fields"]
+        if fields.get("DamageDetected") is False:
             continue
+        observations = fields.get("DamageAreas") or []
+        if not observations and fields.get("DamageDetected") is True:
+            observations = [{"location": "unknown", "severity": fields.get("OverallDamageSeverity") or "unknown"}]
         filename = str(page.get("file") or "")
         # Same identifier as the claim's media list (_get_media_from_files).
         media_id = str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}/{filename}"))
-        for index, raw in enumerate((reading.get("fields") or {}).get("DamageAreas") or []):
+        for index, raw in enumerate(observations):
             area = _normalize_damage_area(raw, claim_id, index)
             if not area:
                 continue
@@ -212,26 +247,36 @@ def _extract_damage_areas_from_metadata(
     app_metadata, claim_id: str, *, apply_codes: bool = True
 ) -> list[dict]:
     damage_areas: list[dict] = []
-    seen: set[str] = set()
+    seen: set[tuple] = set()
 
     def add_candidates(candidates: list[Any]) -> None:
         for raw in candidates:
             area = _normalize_damage_area(raw, claim_id, len(damage_areas))
             if not area:
                 continue
-            dedupe_key = f"{area['location']}|{area['description']}"
+            dedupe_key = (
+                area["location"], area["description"], tuple(area["parts"]),
+                area["severity"], area["repair_method"], area.get("clarification_required"),
+            )
             if dedupe_key in seen:
                 continue
             seen.add(dedupe_key)
             damage_areas.append(area)
 
-    llm_outputs = app_metadata.llm_outputs or {}
-    add_candidates(_collect_damage_candidates(llm_outputs))
+    # A cross-document synthesis has no reliable per-vehicle attribution in a shared scene.
+    multiple = photo_evidence(app_metadata).multiple_vehicles
+    candidates = _collect_damage_candidates(app_metadata.llm_outputs or {})
+    if multiple:
+        # Retain unresolved questions as unpriced, even if a photo identifies one vehicle.
+        candidates = [
+            item for item in candidates
+            if isinstance(item, dict) and item.get("clarification_required") is True
+        ]
+    add_candidates(candidates)
 
-    extracted_fields = app_metadata.extracted_fields or {}
-    for key, entry in extracted_fields.items():
+    for key, entry in document_fields(app_metadata).items():
         field_name = str(key).split(":")[-1].lower()
-        if field_name not in _DAMAGE_AREA_KEYS and "damage" not in field_name and "dommage" not in field_name:
+        if field_name not in _DAMAGE_AREA_KEYS:
             continue
         value = entry.get("value") if isinstance(entry, dict) and "value" in entry else entry
         if isinstance(value, str):
@@ -241,29 +286,47 @@ def _extract_damage_areas_from_metadata(
                     value = json.loads(stripped)
                 except json.JSONDecodeError:
                     pass
-        add_candidates(value if isinstance(value, list) else [value])
+        candidates = value if isinstance(value, list) else [value]
+        if multiple:
+            candidates = [
+                item
+                for item in candidates
+                if isinstance(item, dict)
+                and (
+                    item.get("clarification_required") is True
+                    or (item.get("vehicle_role") or item.get("VehicleRole")) == "insured"
+                )
+            ]
+        add_candidates(candidates)
 
-    # Areas an analysis described in free text get the codes the nano model gave them
-    # (damage_coding.py), so that the reference prices them and the photo zones line up.
-    if apply_codes:
-        apply_damage_codes(app_metadata, damage_areas)
-
-    # Zones read on the photos: they link the analysis zones to their photo, and add the
-    # zones the analysis left out.
     photo_areas = _photo_damage_areas(app_metadata, claim_id)
-    photo_by_location: dict[str, dict] = {}
-    for area in photo_areas:
-        photo_by_location.setdefault(_location_key(area["location"]), area)
-    for area in damage_areas:
-        photo = photo_by_location.get(_location_key(area["location"]))
-        if photo and not area.get("source_media_id"):
-            area["source_media_id"] = photo["source_media_id"]
-    covered = {_location_key(area["location"]) for area in damage_areas}
-    for area in photo_areas:
-        location = _location_key(area["location"])
-        if location not in covered and location != "unknown":
-            covered.add(location)
-            damage_areas.append(area)
+    if not apply_codes:
+        return damage_areas + photo_areas
+    apply_damage_codes(app_metadata, damage_areas + photo_areas)
+    # A second view can establish another part in the same zone. Keep its own evidence link.
+    for photo in photo_areas:
+        location = _location_key(photo["location"])
+        if location == "unknown" and not photo["parts"] and app_metadata.persona != AUTOMOTIVE_PERSONA:
+            continue
+        # A shared side alone cannot identify an uncoded observation as a known part.
+        matching = [
+            area for area in damage_areas
+            if _location_key(area["location"]) == location
+            and set(area["parts"]) == set(photo["parts"])
+            and area.get("clarification_required") == photo.get("clarification_required")
+        ]
+        if not matching:
+            damage_areas.append(photo)
+            continue
+        for area in matching:
+            area["source_media_id"] = area.get("source_media_id") or photo["source_media_id"]
+            area["damage_types"] = list(dict.fromkeys(area["damage_types"] + photo["damage_types"]))
+            if photo["repair_method"] == "inspect" or (
+                photo["repair_method"] == "replace" and area["repair_method"] != "inspect"
+            ):
+                area["repair_method"] = photo["repair_method"]
+            if area["severity"] in SEVERITIES and photo["severity"] in SEVERITIES:
+                area["severity"] = max(area["severity"], photo["severity"], key=SEVERITIES.index)
 
     return damage_areas
 
@@ -271,12 +334,12 @@ def _extract_damage_areas_from_metadata(
 AUTOMOTIVE_PERSONA = "automotive_claims"
 
 
-def code_claim_damage(app_metadata, settings) -> bool:
+def code_claim_damage(app_metadata, settings, budget: StageBudget | None = None) -> bool:
     """Code a motor claim's free-text damage areas (one nano call); True when codes changed."""
     if getattr(app_metadata, "persona", None) != AUTOMOTIVE_PERSONA:
         return False
     areas = _extract_damage_areas_from_metadata(app_metadata, app_metadata.id, apply_codes=False)
-    return code_damage_areas(app_metadata, areas, settings)
+    return code_damage_areas(app_metadata, areas, settings, budget)
 
 
 def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
@@ -302,7 +365,7 @@ def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
     totals = estimate["totals"]
     settlement = estimate["settlement"]
     if settlement is None:
-        assessment["total_estimated_damage"] = None
+        assessment["total_estimated_damage"] = totals["total"] if estimate["priced"] else None
         assessment["payout_recommendation"] = {"recommended_amount": None}
         return
     deductible = settlement["deductible"]
@@ -328,7 +391,7 @@ def _apply_repair_estimate(assessment: dict, app_metadata) -> None:
     assessment["total_estimated_damage"] = totals["total"]
 
 
-def _get_assessment_from_files(claim_id: str) -> Optional[dict]:
+def _get_assessment_from_files(claim_id: str, app_metadata) -> Optional[dict]:
     """
     Generate assessment data from metadata.json with LLM outputs.
     This provides backward compatibility for claims created through the
@@ -337,12 +400,6 @@ def _get_assessment_from_files(claim_id: str) -> Optional[dict]:
     
     Uses storage provider abstraction to support both local and Azure Blob storage.
     """
-    settings = load_settings()
-    root = settings.app.storage_root
-    
-    # Use storage provider to load metadata (supports both local and blob storage)
-    app_metadata = load_application(root, claim_id)
-    
     if not app_metadata:
         return None
     
@@ -429,7 +486,7 @@ def _get_assessment_from_files(claim_id: str) -> Optional[dict]:
                     "supports_coverage": True,
                 })
         
-        if not policy_citations:
+        if not policy_citations and app_metadata.persona != AUTOMOTIVE_PERSONA:
             policy_citations = [{
                 "policy_id": "AC-DMG-001",
                 "policy_name": "Damage Assessment Standards",
@@ -451,7 +508,7 @@ def _get_assessment_from_files(claim_id: str) -> Optional[dict]:
                 "fault_determination": fault_parsed.get("fault_determination", fault_parsed.get("primary_fault", "Pending")),
                 "fault_percentage": fault_parsed.get("fault_percentage", fault_parsed.get("liability_percentage", 0)),
                 "contributing_factors": _extract_string_list(fault_parsed.get("contributing_factors", [])),
-                "liability_notes": fault_parsed.get("rationale", fault_parsed.get("summary", "Based on submitted incident documentation")),
+                "liability_notes": fault_parsed.get("rationale") or fault_parsed.get("summary"),
             },
             "fraud_indicators": fraud_indicators,
             "policy_citations": policy_citations,
@@ -499,31 +556,15 @@ def _extract_string_list(items: List[Any]) -> List[str]:
     return result
 
 
-def _extract_damage_areas(fields: dict) -> List[str]:
-    """Extract damage areas from fields."""
-    areas = []
-    damage_areas_field = fields.get("DamageAreas", {})
-    if isinstance(damage_areas_field, dict):
-        value = damage_areas_field.get("valueString", "")
-        if value:
-            areas = [a.strip() for a in value.split(",") if a.strip()]
-    return areas if areas else ["Front bumper", "Left fender"]
-
-
-def _get_media_from_files(claim_id: str) -> List[dict]:
+def _get_media_from_files(app_metadata) -> List[dict]:
     """
     Generate media list from storage (supports both local and Azure Blob storage).
     """
-    settings = load_settings()
-    root = settings.app.storage_root
-    
-    # Use storage provider to load metadata (supports both local and blob storage)
-    app_metadata = load_application(root, claim_id)
-    
     media_list = []
     
     if not app_metadata or not app_metadata.files:
         return media_list
+    claim_id = app_metadata.id
     
     # Content type mapping
     content_types = {
@@ -567,7 +608,7 @@ def _get_media_from_files(claim_id: str) -> List[dict]:
                 "url": url,
                 "processed": True,
                 "analysis_summary": None,
-                "uploaded_at": datetime.now(UTC).isoformat(),
+                "uploaded_at": app_metadata.created_at,
             })
     
     return media_list
@@ -704,46 +745,6 @@ def _get_keyframes_from_files(claim_id: str, media_id: str) -> tuple[List[dict],
         return [], video_duration
 
 
-def _get_damage_areas_from_files(claim_id: str, media_id: str) -> List[dict]:
-    """
-    Generate damage areas from content understanding data.
-    
-    Uses storage provider abstraction to support both local and Azure Blob storage.
-    """
-    settings = load_settings()
-    root = settings.app.storage_root
-    
-    # Use storage provider to load CU result (supports both local and blob storage)
-    cu_data = load_cu_result(root, claim_id)
-    
-    if not cu_data:
-        return []
-    
-    try:
-        result = cu_data.get("result", {})
-        contents = result.get("contents", [])
-        if not contents:
-            return []
-        
-        fields = contents[0].get("fields", {})
-        damage_areas = _extract_damage_areas(fields)
-        
-        return [
-            {
-                "area_id": str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{claim_id}-{i}")),
-                "location": area,
-                "severity": "moderate",
-                "confidence": 0.85,
-                "bounding_box": None,
-                "source_media_id": media_id,
-            }
-            for i, area in enumerate(damage_areas)
-        ]
-    except Exception as e:
-        logger.error(f"Failed to get damage areas from files: {e}")
-        return []
-
-
 # ============================================================================
 # Pydantic Models
 # ============================================================================
@@ -796,6 +797,7 @@ class DamageAreaItem(BaseModel):
     bounding_box: Optional[dict] = None
     source_media_id: Optional[str] = None
     parts: List[str] = []
+    clarification_required: bool = False
     damage_types: List[str] = []
     repair_method: Optional[str] = None
     # Repair cost reference: priced lines of the zone, and parts priced in another zone.
@@ -860,7 +862,7 @@ class ClaimAssessmentResponse(BaseModel):
 class AdjusterDecisionRequest(BaseModel):
     """Request for adjuster decision update."""
     decision: str = Field(..., description="approved, denied, pending_review")
-    approved_amount: Optional[float] = None
+    approved_amount: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     notes: Optional[str] = None
 
 
@@ -924,9 +926,11 @@ class DamageAreaResponse(BaseModel):
     area_id: str
     location: str
     severity: str
-    confidence: float
-    bounding_box: Optional[dict] = None
+    confidence: Optional[float] = None
+    bounding_box: Optional[dict | list[float]] = None
     source_media_id: str
+    parts: list[str] = Field(default_factory=list)
+    damage_types: list[str] = Field(default_factory=list)
 
 
 # ============================================================================
@@ -983,8 +987,7 @@ async def submit_claim(
     
     # Store claim metadata in database
     try:
-        settings = load_settings()
-        repository = ClaimsMediaRepository(settings)
+        repository = ClaimsMediaRepository()
         await repository.initialize_tables()
         
         # Save initial claim record
@@ -1159,6 +1162,45 @@ async def get_processing_status(claim_id: str) -> ProcessingStatusResponse:
 # Assessment Endpoints
 # ============================================================================
 
+def _assessment_from_database(row: dict, claim_id: str) -> dict:
+    """Project the repository's nested assessment onto the same fields as file storage."""
+    result = dict(row)
+    damage = row.get("damage_assessment") or {}
+    if damage:
+        result["overall_severity"] = damage.get("severity", "moderate").lower()
+        result["damage_areas"] = [
+            area for i, raw in enumerate(damage.get("damage_areas") or [])
+            if (area := _normalize_damage_area(raw, claim_id, i))
+        ]
+    liability = row.get("liability_assessment") or {}
+    if liability:
+        result["liability"] = {
+            "fault_determination": liability.get("determination", "Pending"),
+            "fault_percentage": liability.get("insured_fault_percentage") or 0,
+            "liability_notes": liability.get("rationale"),
+        }
+    fraud = row.get("fraud_assessment") or {}
+    if fraud:
+        result["fraud_indicators"] = [
+            {"description": item, "severity": fraud.get("risk_level", "low").lower()}
+            if isinstance(item, str) else item
+            for item in fraud.get("indicators") or []
+        ]
+    if row.get("payout_assessment"):
+        result["payout_recommendation"] = {
+            "recommended_amount": row["payout_assessment"].get("recommended_payout")
+        }
+    if isinstance(row.get("adjuster_decision"), str):
+        result["adjuster_decision"] = {
+            "decision": row["adjuster_decision"],
+            "notes": row.get("adjuster_notes"),
+            "decided_at": row.get("decided_at"),
+        }
+    if row.get("requires_adjuster_review") and not row.get("adjuster_decision"):
+        result["status"] = "needs_review"
+    return result
+
+
 @router.get("/{claim_id}/assessment", response_model=ClaimAssessmentResponse)
 async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     """
@@ -1176,21 +1218,32 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     
     # Try database first (if available)
     try:
-        repository = ClaimsMediaRepository(settings)
+        repository = ClaimsMediaRepository()
         assessment_data = await repository.get_claim_assessment(claim_id)
     except Exception as db_error:
         logger.debug(f"Database access failed for {claim_id}, using file fallback: {db_error}")
     
     # Fallback to file-based storage
-    if not assessment_data:
+    from_database = bool(assessment_data)
+    if not from_database:
         logger.info(f"Using file-based fallback for assessment {claim_id}")
-        assessment_data = _get_assessment_from_files(claim_id)
+        assessment_data = _get_assessment_from_files(claim_id, app_metadata)
     
     if not assessment_data:
         raise HTTPException(status_code=404, detail="Assessment not found")
 
     try:
+        if from_database:
+            assessment_data = _assessment_from_database(assessment_data, claim_id)
         if app_metadata and app_metadata.persona == AUTOMOTIVE_PERSONA:
+            if from_database:
+                areas = _extract_damage_areas_from_metadata(app_metadata, claim_id)
+                has_photos = any(
+                    isinstance(page, dict) and page.get("image_analysis")
+                    for page in app_metadata.markdown_pages or []
+                )
+                if areas or has_photos:
+                    assessment_data["damage_areas"] = areas
             _apply_repair_estimate(assessment_data, app_metadata)
 
         # Build damage areas
@@ -1282,26 +1335,53 @@ class RepairEstimateArea(BaseModel):
     """A damaged zone to price."""
     area_id: Optional[str] = None
     location: str = Field(..., description="Zone code (front_left, rear, hood...) or part code")
-    severity: str = "moderate"
+    severity: Literal["minor", "moderate", "severe", "total_loss"] = "moderate"
     parts: List[str] = Field(default_factory=list, description="Damaged part codes")
+    clarification_required: bool = Field(False, description="Do not price unresolved damage")
     damage_types: List[str] = Field(default_factory=list)
-    repair_method: Optional[str] = None
+    repair_method: Optional[Literal["repair", "replace", "inspect", "unknown"]] = None
 
 
 class RepairEstimateRequest(BaseModel):
     """Inputs of a standalone repair cost reference estimate."""
-    vehicle_type: VehicleType = Field(
-        "car", description="Explicit tariff, never inferred from the model"
+    vehicle_type: Optional[VehicleType] = Field(
+        None, description="Explicit tariff, otherwise an exact catalogue match when available"
     )
     make: str = ""
     model: str = ""
-    year: Optional[int] = None
+    year: Optional[int] = Field(None, ge=1950, le=2100)
     country: str = Field("FR", description="FR (EUR) or CH (CHF)")
     areas: List[RepairEstimateArea]
-    deductible: Optional[float] = None
-    quote_total: Optional[float] = None
+    deductible: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
+    quote_total: Optional[float] = Field(None, ge=0, allow_inf_nan=False)
     airbag_deployed: bool = False
     seed: str = Field("", description="Stable key, such as a claim id, for per-claim variation")
+
+    @field_validator("country")
+    @classmethod
+    def normalize_market(cls, value: str) -> str:
+        if value.upper() not in MARKETS:
+            raise ValueError("Unsupported market: expected FR or CH")
+        return value.upper()
+
+
+def repair_estimate_for_metadata(app_metadata) -> dict:
+    """Same normalized evidence for the API, agent tool and workflow context."""
+    areas = _extract_damage_areas_from_metadata(app_metadata, app_metadata.id)
+    estimate = estimate_for_application(app_metadata, areas)
+    estimate["claim_id"] = app_metadata.id
+    return estimate
+
+
+def check_motor_approval(app_metadata, decision: str) -> None:
+    """Recheck the current evidence, not a potentially stale approval shown in a tab."""
+    if not app_metadata or app_metadata.persona != AUTOMOTIVE_PERSONA:
+        return
+    if decision.strip().lower() not in {"approve", "approved", "approve_with_conditions"}:
+        return
+    flags = motor_review_flags(repair_estimate_for_metadata(app_metadata))
+    if flags:
+        raise HTTPException(status_code=409, detail={"code": "motor_estimate", "reasons": flags})
 
 
 def repair_estimate_for_claim(claim_id: str) -> Optional[dict]:
@@ -1310,10 +1390,7 @@ def repair_estimate_for_claim(claim_id: str) -> Optional[dict]:
     app_metadata = load_application(settings.app.storage_root, claim_id)
     if not app_metadata or app_metadata.persona != AUTOMOTIVE_PERSONA:
         return None
-    areas = _extract_damage_areas_from_metadata(app_metadata, app_metadata.id)
-    estimate = estimate_for_application(app_metadata, areas)
-    estimate["claim_id"] = app_metadata.id
-    return estimate
+    return repair_estimate_for_metadata(app_metadata)
 
 
 @router.get("/{claim_id}/repair-estimate")
@@ -1339,7 +1416,7 @@ async def create_repair_estimate(request: RepairEstimateRequest) -> dict:
         model=request.model,
         year=request.year,
         areas=[area.model_dump() for area in request.areas],
-        country=request.country.upper(),
+        country=request.country,
         seed=request.seed,
         deductible=request.deductible,
         quote_total=request.quote_total,
@@ -1356,22 +1433,29 @@ async def update_adjuster_decision(
     Update the adjuster's decision on a claim.
     """
     settings = load_settings()
-    repository = ClaimsMediaRepository(settings)
+    app_metadata = load_application(settings.app.storage_root, claim_id)
+    check_motor_approval(app_metadata, request.decision)
+    claim_id = app_metadata.id if app_metadata else claim_id
+    repository = ClaimsMediaRepository()
     
     try:
-        await repository.update_adjuster_decision(
+        updated = await repository.update_adjuster_decision(
             claim_id=claim_id,
             decision=request.decision,
             approved_amount=request.approved_amount,
             notes=request.notes,
         )
         
+        if not updated:
+            raise HTTPException(status_code=404, detail="Assessment not found")
         return {
             "claim_id": claim_id,
             "decision": request.decision,
             "updated_at": datetime.now(UTC).isoformat(),
             "message": "Decision updated successfully",
         }
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Failed to update decision: {e}")
         raise HTTPException(status_code=500, detail="Failed to update decision")
@@ -1384,8 +1468,7 @@ async def list_pending_claims(
     """
     List claims pending adjuster review.
     """
-    settings = load_settings()
-    repository = ClaimsMediaRepository(settings)
+    repository = ClaimsMediaRepository()
     
     try:
         pending = await repository.list_pending_assessments(limit=limit)
@@ -1479,39 +1562,25 @@ async def get_policy_context(
 
 @router.get("/{claim_id}/media", response_model=MediaListResponse)
 async def list_claim_media(claim_id: str) -> MediaListResponse:
-    """
-    List all media files for a claim.
-    
-    Falls back to file-based storage if database has no data (backward compatibility).
-    """
-    claim_id = _canonical_claim_id(claim_id)
-    media_list = None
-    
-    # Try database first (if available)
-    try:
-        settings = load_settings()
-        repository = ClaimsMediaRepository(settings)
-        media_list = await repository.get_claim_media(claim_id)
-    except Exception as db_error:
-        logger.debug(f"Database access failed for media {claim_id}, using file fallback: {db_error}")
-    
-    # Fallback to file-based storage
-    if not media_list:
-        logger.info(f"Using file-based fallback for media {claim_id}")
-        media_list = _get_media_from_files(claim_id)
+    """Use the same media identifiers as the application photo readings."""
+    app_metadata = load_application(load_settings().app.storage_root, claim_id)
+    claim_id = app_metadata.id if app_metadata else claim_id
+    media_list = _get_media_from_files(app_metadata)
+    if not media_list and not app_metadata:
+        media_list = await ClaimsMediaRepository().get_claim_media(claim_id)
     
     items = [
         MediaItemResponse(
-            media_id=m["media_id"],
+            media_id=str(m.get("media_id") or m["id"]),
             filename=m["filename"],
             content_type=m.get("content_type", "application/octet-stream"),
             media_type=m["media_type"],
             size=m.get("size", 0),
             thumbnail_url=m.get("thumbnail_url"),
-            url=m.get("url", ""),
+            url=m.get("url") or f"/api/applications/{claim_id}/files/{m['filename']}",
             processed=m.get("processed", True),
             analysis_summary=m.get("analysis_summary"),
-            uploaded_at=m["uploaded_at"],
+            uploaded_at=m.get("uploaded_at") or m["created_at"].isoformat(),
         )
         for m in media_list
     ]
@@ -1535,8 +1604,7 @@ async def get_media_keyframes(claim_id: str, media_id: str) -> KeyframesListResp
     
     # Try database first (if available)
     try:
-        settings = load_settings()
-        repository = ClaimsMediaRepository(settings)
+        repository = ClaimsMediaRepository()
         keyframes = await repository.get_keyframes(claim_id)
         # Filter by media_id if needed
         if keyframes:
@@ -1546,7 +1614,7 @@ async def get_media_keyframes(claim_id: str, media_id: str) -> KeyframesListResp
     
     # Fallback to file-based storage
     video_duration = 30.0  # Default duration
-    if keyframes is None:
+    if not keyframes:
         keyframes, video_duration = _get_keyframes_from_files(claim_id, media_id)
     
     def format_timestamp(seconds: float) -> str:
@@ -1576,79 +1644,43 @@ async def get_media_keyframes(claim_id: str, media_id: str) -> KeyframesListResp
     )
 
 
+async def _media_damage(claim_id: str, media_id: str | None = None) -> list[DamageAreaResponse]:
+    """Never attribute the first image's damage, or a declared loss, to another photo."""
+    metadata = load_application(load_settings().app.storage_root, claim_id)
+    if metadata:
+        areas = _photo_damage_areas(metadata, metadata.id)
+        apply_damage_codes(metadata, areas)
+    else:
+        areas = await ClaimsMediaRepository().get_damage_areas(claim_id)
+    result = []
+    for item in areas:
+        source = str(item.get("source_media_id") or item.get("media_id") or "")
+        if not source or (media_id is not None and source != media_id):
+            continue
+        box = item.get("bounding_box")
+        result.append(DamageAreaResponse(
+            area_id=str(item.get("area_id") or item["id"]),
+            location=item.get("location") or item.get("component") or "unknown",
+            severity=item.get("severity") or "unknown",
+            confidence=_damage_confidence(item.get("confidence")),
+            bounding_box=json.loads(box) if isinstance(box, str) else box,
+            source_media_id=source,
+            parts=item.get("parts") or [],
+            damage_types=item.get("damage_types") or [],
+        ))
+    return result
+
+
 @router.get("/{claim_id}/media/{media_id}/damage-areas", response_model=List[DamageAreaResponse])
 async def get_media_damage_areas(claim_id: str, media_id: str) -> List[DamageAreaResponse]:
-    """
-    Get detected damage areas from an image or video frame.
-    
-    Falls back to file-based storage if database has no data.
-    """
-    claim_id = _canonical_claim_id(claim_id)
-    damage_areas = None
-    
-    # Try database first (if available)
-    try:
-        settings = load_settings()
-        repository = ClaimsMediaRepository(settings)
-        damage_areas = await repository.get_damage_areas(claim_id, media_id)
-    except Exception as db_error:
-        logger.debug(f"Database access failed for damage areas {claim_id}, using fallback: {db_error}")
-    
-    # Fallback to file-based storage
-    if damage_areas is None:
-        damage_areas = _get_damage_areas_from_files(claim_id, media_id)
-    
-    return [
-        DamageAreaResponse(
-            area_id=da.get("area_id", str(uuid.uuid4())),
-            location=da.get("location", "Unknown"),
-            severity=da.get("severity", "moderate"),
-            confidence=da.get("confidence", 0.85),
-            bounding_box=da.get("bounding_box"),
-            source_media_id=media_id,
-        )
-        for da in damage_areas
-    ]
+    """Get damage observed on the requested image or video frame."""
+    return await _media_damage(claim_id, media_id)
 
 
 @router.get("/{claim_id}/damage-summary", response_model=List[DamageAreaResponse])
 async def get_claim_damage_summary(claim_id: str) -> List[DamageAreaResponse]:
-    """
-    Get aggregated damage summary across all media for a claim.
-    """
-    claim_id = _canonical_claim_id(claim_id)
-    settings = load_settings()
-    repository = ClaimsMediaRepository(settings)
-    
-    try:
-        # Get all damage areas from all media
-        pool = await get_pool()
-        async with pool.acquire() as conn:
-            rows = await conn.fetch(
-                """
-                SELECT da.*, cm.media_id
-                FROM workbenchiq.damage_areas da
-                JOIN workbenchiq.claim_media cm ON da.media_id = cm.id
-                WHERE cm.claim_id = $1
-                ORDER BY da.confidence DESC
-                """,
-                claim_id,
-            )
-        
-        return [
-            DamageAreaResponse(
-                area_id=str(row["id"]),
-                location=row["location"],
-                severity=row["severity"],
-                confidence=row["confidence"],
-                bounding_box=row.get("bounding_box"),
-                source_media_id=str(row["media_id"]),
-            )
-            for row in rows
-        ]
-    except Exception as e:
-        logger.error(f"Failed to get damage summary: {e}")
-        raise HTTPException(status_code=500, detail="Failed to retrieve damage summary")
+    """Get the source-linked observations across all media for a claim."""
+    return await _media_damage(claim_id)
 
 
 # ============================================================================
@@ -1978,22 +2010,92 @@ async def get_habitation_claims_analysis(claim_id: str) -> dict:
 # Fraud Detection Endpoint — 2-model pipeline (vision + reasoning)
 # ============================================================================
 
+def _vehicle_observations(damage: Any) -> list[str]:
+    """Keep vision's separate accounts, not inferred insurance roles."""
+    if not isinstance(damage, dict):
+        return []
+    others = damage.get("other_vehicles")
+    if not isinstance(others, list) or not others:
+        return []
+    observations = []
+    for vehicle in [damage, *others]:
+        if not isinstance(vehicle, dict):
+            continue
+        text = " — ".join(
+            value.strip()
+            for value in (vehicle.get("subject"), vehicle.get("summary"))
+            if isinstance(value, str) and value.strip()
+        )
+        if text:
+            observations.append(text)
+    return observations
+
+
 class ImageFraudResult(BaseModel):
     """Result for a single image authenticity analysis."""
     filename: str
     authenticity_score: float = 0.0
     is_likely_authentic: bool = True
     manipulation_indicators: List[dict] = []
+    vehicle_observations: list[str] = Field(default_factory=list)
     filename_concordance: Optional[dict] = None
     # C2PA Content Credentials of the photo (see app/provenance.py)
     provenance: Optional[dict] = None
     error: Optional[str] = None
 
 
+class StatementComparisonRequest(BaseModel, extra="forbid"):
+    other_claim_id: str = Field(min_length=1, max_length=128)
+    language: str = "en"
+
+
+@router.post("/{claim_id}/compare-statements", response_model=StatementComparison)
+def compare_claim_statements(
+    claim_id: str, request: StatementComparisonRequest, response: Response
+) -> StatementComparison:
+    """Compare two explicitly selected motor cases. Never save cross-customer evidence."""
+    from ..languages import UnsupportedLanguageError, require_language
+    from ..openai_client import OpenAIClientError
+
+    response.headers["Cache-Control"] = "private, no-store"
+    try:
+        language = require_language(request.language)
+    except UnsupportedLanguageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    settings = load_settings()
+    if claim_id == request.other_claim_id:
+        raise HTTPException(status_code=409, detail={"code": "same_claim"})
+    claims = []
+    for key in (claim_id, request.other_claim_id):
+        if len(key) > 128 or not all(c.isalnum() or c in "-_" for c in key):
+            raise HTTPException(status_code=400, detail="Invalid case identifier")
+        claim = load_application(settings.app.storage_root, key)
+        if not claim or claim.id != key or claim.persona != "automotive_claims":
+            raise HTTPException(status_code=404, detail={"code": "claim_not_found"})
+        claims.append(claim)
+    first, second = claims
+    left, right = written_statement(first), written_statement(second)
+    if not left or not right:
+        raise HTTPException(status_code=409, detail={"code": "statement_required"})
+    if same_claim(first, second) or left.split() == right.split():
+        raise HTTPException(status_code=409, detail={"code": "same_claim"})
+
+    try:
+        return compare_statements(settings.openai, left, right, language)
+    except OpenAIClientError as exc:
+        logger.warning("Motor statement comparison unavailable")
+        raise HTTPException(status_code=503, detail={"code": "comparison_unavailable"}) from exc
+    except ValueError as exc:
+        logger.warning("Invalid motor statement comparison: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail={"code": "unverified_comparison"}) from exc
+
+
 class DeclarationVerification(BaseModel):
     """Result of declaration vs photo cross-check."""
-    overall_consistent: bool = True
-    consistency_score: float = 0.0
+    overall_consistent: bool | None = None
+    consistency_score: float | None = None
+    clarification_questions: list[str] = Field(default_factory=list)
     discrepancies: List[dict] = []
     visual_observations: Any = []
 
@@ -2053,7 +2155,9 @@ async def get_fraud_analysis(
 async def run_fraud_analysis(
     claim_id: str,
     filename: Optional[str] = Query(None, description="Specific image to analyze"),
-    declaration_text: Optional[str] = None,
+    declaration_text: Optional[str] = Query(
+        None, description="Alternative statement for a comparison only; does not replace the saved report"
+    ),
     reasoning_effort: Optional[str] = Query("medium", description="Reasoning effort: low, medium, high"),
     language: str = Query("en", description="Generated-content language: en, fr, or de"),
 ) -> FraudAnalysisResponse:
@@ -2109,6 +2213,7 @@ def run_and_save_fraud_analysis(
 ) -> FraudAnalysisResponse:
     """Run the fraud pipeline on a claim and store the result the fraud panel shows.
 
+    An explicit alternative statement is a comparison, not evidence to persist on the claim.
     Shared by the fraud endpoint and the agent workflows. Blocking (30-90 s): call it from
     a worker thread, with a supported ``language``. Pipeline errors propagate.
     """
@@ -2117,9 +2222,10 @@ def run_and_save_fraud_analysis(
     from ..storage import fraud_source_revision, load_application, save_application_metadata
 
     locale = language
+    declaration_text = declaration_text.strip()
     # The analysis is current for the files and content it started from.
     before = load_application(settings.app.storage_root, claim_id)
-    revision = fraud_source_revision(before) if before else None
+    revision = fraud_source_revision(before, declaration_text=declaration_text) if before else None
     raw_result = analyze_image_fraud(
         application_id=claim_id,
         filename=filename,
@@ -2182,6 +2288,7 @@ def run_and_save_fraud_analysis(
             authenticity_score=score,
             is_likely_authentic=img.get("is_likely_authentic", True),
             manipulation_indicators=img.get("manipulation_indicators", []),
+            vehicle_observations=_vehicle_observations(img.get("visible_damage")),
             filename_concordance=img.get("filename_concordance"),
             provenance=img.get("provenance"),
             error=raw_error,
@@ -2192,8 +2299,9 @@ def run_and_save_fraud_analysis(
     if decl and not decl.get("parse_error"):
         decl_match = decl.get("declaration_match", decl)
         declaration = DeclarationVerification(
-            overall_consistent=decl_match.get("overall_consistent", True),
-            consistency_score=decl_match.get("consistency_score", 0.0),
+            overall_consistent=decl_match.get("overall_consistent"),
+            consistency_score=decl_match.get("consistency_score"),
+            clarification_questions=decl_match.get("clarification_questions") or [],
             discrepancies=decl_match.get("discrepancies", []),
             visual_observations=decl.get("visual_observations", []),
         )
@@ -2220,6 +2328,9 @@ def run_and_save_fraud_analysis(
         language=locale,
         source_revision=revision,
     )
+
+    if declaration_text:
+        return response
 
     # Persist results to application metadata so they survive page reloads
     try:

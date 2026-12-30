@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import {
   APIError,
   ClaimAssessmentResponse,
+  type FraudOverallAssessment,
   MediaItem,
   Keyframe,
   AdjusterDecisionRequest,
@@ -20,9 +21,11 @@ import {
 import type { ApplicationMetadata } from '@/lib/types';
 import { useToast } from '@/lib/ToastProvider';
 import { isWorkbenchSystem } from '@/lib/brand';
-import { applicationCurrency, formatAmount, parseAmount } from '@/lib/currency';
+import { applicationCurrency, formatAmount, isCurrencyCode, parseAmount } from '@/lib/currency';
+import { motorClaimDisplay, motorVehicleName } from '@/lib/motorEstimate';
+import { parseTimelineDate } from '@/lib/timelineDates';
 
-export default function useAutomotiveClaimData(applicationId: string) {
+export default function useAutomotiveClaimData(applicationId: string, fraud?: FraudOverallAssessment) {
   const { addToast } = useToast();
   const t = useTranslations('claims');
   const locale = useLocale();
@@ -40,6 +43,7 @@ export default function useAutomotiveClaimData(applicationId: string) {
   const [decisionNotes, setDecisionNotes] = useState('');
   const [adjustedAmount, setAdjustedAmount] = useState<number | undefined>();
   const [error, setError] = useState<string | null>(null);
+  const display = motorClaimDisplay(assessment, application, fraud);
 
   const fetchClaimData = useCallback(async () => {
     setIsRefreshing(true);
@@ -127,11 +131,12 @@ export default function useAutomotiveClaimData(applicationId: string) {
     decision: 'approve' | 'adjust' | 'deny' | 'investigate',
     callbacks?: { onApprove?: () => void; onAdjust?: () => void; onDeny?: () => void; onInvestigate?: () => void }
   ) => {
+    if (decision === 'approve' && display.needsReview) return;
     try {
       const request: AdjusterDecisionRequest = {
         decision,
         notes: decisionNotes || undefined,
-        adjusted_amount: decision === 'adjust' ? adjustedAmount : undefined,
+        approved_amount: decision === 'adjust' ? adjustedAmount : undefined,
       };
       await updateAdjusterDecision(applicationId, request);
       await fetchClaimData();
@@ -153,11 +158,6 @@ export default function useAutomotiveClaimData(applicationId: string) {
   const documents = mediaItems.filter((m) => m.media_type === 'document');
   const selectedVideo = mediaItems.find((m) => m.media_id === selectedVideoId);
 
-  // A deductible can reduce the net to zero. A missing settlement is not a zero payout.
-  const estimatedAmount = assessment?.repair_estimate
-    ? assessment.repair_estimate.settlement?.net ?? null
-    : assessment?.payout_recommendation?.recommended_amount ?? null;
-
   // Build timeline events from application metadata
   const timelineEvents = (() => {
     if (!application) return [];
@@ -170,64 +170,52 @@ export default function useAutomotiveClaimData(applicationId: string) {
       return '';
     };
     const fmtDate = (d: Date) => `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1).toString().padStart(2, '0')}`;
-    const dateSinistre = getField(['DateSinistre', 'date_sinistre']);
+    const dateSinistre = getField(['DateSinistre', 'date_sinistre', 'DateOfLoss']);
     const nature = getField(['NatureSinistre', 'CauseOfLoss']);
-    const vehicule = getField(['Vehicule', 'vehicule', 'MarqueVehicule']);
-    const montant = getField(['MontantEstime', 'montant_facture', 'montant_devis', 'MontantTotal']);
-    const dateDecl = getField(['DateDeclaration']);
+    const estimate = assessment?.repair_estimate;
+    const vehicle = display.unidentified ? '' : (estimate?.vehicle && motorVehicleName(estimate.vehicle))
+      || getField(['Vehicule', 'vehicule'])
+      || [getField(['VehicleMake', 'MarqueVehicule']), getField(['VehicleModel', 'ModeleVehicule'])].filter(Boolean).join(' ');
+    const dateDecl = getField(['DateDeclaration', 'DateReported']);
+    const policy = getField(['PolicyNumber', 'NumeroContrat', 'NumeroPolice']);
     const dateClot = getField(['DateCloture']);
 
-    let incidentDate: Date | null = null;
-    if (dateSinistre) {
-      const parts = dateSinistre.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
-      if (parts) incidentDate = new Date(Number(parts[3].length === 2 ? '20' + parts[3] : parts[3]), Number(parts[2]) - 1, Number(parts[1]));
-    }
+    const incidentDate = parseTimelineDate(dateSinistre);
     const createdDate = application.created_at ? new Date(application.created_at) : new Date();
     const events: { date: string; type: string; desc: string; impact: string; sort: number }[] = [];
 
     if (incidentDate) {
-      events.push({ date: fmtDate(incidentDate), type: t('timeline.incident', { nature: nature || 'Accident' }), desc: vehicule || '', impact: 'disputes', sort: incidentDate.getTime() });
+      events.push({ date: fmtDate(incidentDate), type: nature ? t('timeline.incident', { nature }) : t('timeline.incidentOnly'), desc: vehicle, impact: 'disputes', sort: incidentDate.getTime() });
     }
 
-    if (dateDecl) {
-      const parts = dateDecl.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
-      if (parts) {
-        const d = new Date(Number(parts[3].length === 2 ? '20' + parts[3] : parts[3]), Number(parts[2]) - 1, Number(parts[1]));
-        events.push({ date: fmtDate(d), type: t('timeline.declaration'), desc: t('timeline.declarationDescNoContract'), impact: 'supports', sort: d.getTime() });
-      }
-    } else if (incidentDate) {
-      const d = new Date(incidentDate.getTime() + 2 * 86400000);
-      events.push({ date: fmtDate(d), type: t('timeline.declaration'), desc: t('timeline.declarationDescNoContract'), impact: 'supports', sort: d.getTime() });
+    const declaration = parseTimelineDate(dateDecl);
+    if (declaration) {
+      events.push({ date: fmtDate(declaration), type: t('timeline.declaration'), desc: policy ? t('timeline.declarationDesc', { contract: policy }) : t('timeline.declarationDescNoContract'), impact: 'supports', sort: declaration.getTime() });
     }
 
-    if (montant) {
-      const amount = parseAmount(montant);
-      const formatted = Number.isFinite(amount) && amount > 0
-        ? formatAmount(amount, applicationCurrency(application), locale, { maximumFractionDigits: 0 })
-        : montant;
-      events.push({ date: fmtDate(createdDate), type: t('timeline.estimation', { amount: formatted }), desc: t('timeline.estimationDesc'), impact: 'neutral', sort: createdDate.getTime() });
+    const amount = estimate ? display.totalEstimate : parseAmount(getField(['MontantEstime', 'montant_facture', 'montant_devis', 'MontantTotal']));
+    if (!display.partial && amount != null && Number.isFinite(amount)) {
+      const currency = isCurrencyCode(estimate?.currency) ? estimate.currency : applicationCurrency(application);
+      const formatted = formatAmount(amount, currency, locale, { maximumFractionDigits: 0 });
+      const estimateDate = parseTimelineDate(getField(['EstimateReceivedDate'])) ?? createdDate;
+      events.push({ date: fmtDate(estimateDate), type: t('timeline.estimation', { amount: formatted }), desc: t('timeline.estimationDesc'), impact: 'neutral', sort: estimateDate.getTime() });
     }
 
     events.push({ date: fmtDate(createdDate), type: t('timeline.reception'), desc: t('timeline.receptionDesc'), impact: 'supports', sort: createdDate.getTime() + 1 });
 
-    if (application.status === 'completed' || application.llm_outputs) {
-      events.push({ date: fmtDate(new Date()), type: t('timeline.analysisComplete'), desc: t('timeline.analysisCompleteDesc', { count: (application.files || []).length }), impact: 'supports', sort: Date.now() });
+    const completedAt = application.orchestration?.stages?.analysis?.completed_at ?? assessment?.created_at;
+    if (completedAt) {
+      const completed = new Date(completedAt);
+      events.push({ date: fmtDate(completed), type: t('timeline.analysisComplete'), desc: t('timeline.analysisCompleteDesc', { count: (application.files || []).length }), impact: 'supports', sort: completed.getTime() });
     }
 
-    if (dateClot) {
-      const parts = dateClot.match(/(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/);
-      if (parts) {
-        const d = new Date(Number(parts[3].length === 2 ? '20' + parts[3] : parts[3]), Number(parts[2]) - 1, Number(parts[1]));
-        events.push({ date: fmtDate(d), type: t('timeline.closure'), desc: t('timeline.closureDesc'), impact: 'supports', sort: d.getTime() });
-      }
+    const closure = parseTimelineDate(dateClot);
+    if (closure) {
+      events.push({ date: fmtDate(closure), type: t('timeline.closure'), desc: t('timeline.closureDesc'), impact: 'supports', sort: closure.getTime() });
     }
 
-    // Merge action_history (same pattern as habitation PropertyCasualtyClaimsOverview)
-    if ((application as unknown as Record<string, unknown>)?.action_history) {
-      const actionHistory = (application as unknown as Record<string, unknown>).action_history as Array<{
-        at: string; label: string; performed?: string; systems?: string[];
-      }>;
-      for (const action of actionHistory) {
+    if (application.action_history) {
+      for (const action of application.action_history) {
         const actionDate = new Date(action.at);
         const systems = (action.systems || []).filter((s: string) => s && !isWorkbenchSystem(s));
         const badges = systems.map((s: string) => {
@@ -238,8 +226,9 @@ export default function useAutomotiveClaimData(applicationId: string) {
         }).join(' · ');
         events.push({
           date: fmtDate(actionDate),
-          type: action.label,
-          desc: badges || action.performed || 'Action',
+          type: action.decision && t.has(`timeline.decisions.${action.decision}`)
+            ? t(`timeline.decisions.${action.decision}`) : action.label,
+          desc: badges || action.performed || '',
           impact: action.performed === 'HITL' ? 'disputes' : 'supports',
           sort: actionDate.getTime(),
         });
@@ -251,6 +240,7 @@ export default function useAutomotiveClaimData(applicationId: string) {
   })();
 
   const claimSummaryText = (() => {
+    if (display.unidentified || display.partial || !display.priced) return '';
     const llm = (application as unknown as Record<string, unknown>)?.llm_outputs as
       | Record<string, Record<string, { parsed?: Record<string, unknown>; raw?: string }>>
       | undefined;
@@ -294,20 +284,21 @@ export default function useAutomotiveClaimData(applicationId: string) {
     return '';
   })();
 
-  const getRiskLevel = (severity: string | undefined) => {
-    const s = (severity || '').toLowerCase();
-    if (s.includes('high') || s.includes('severe') || s.includes('heavy'))
+  const getRiskLevel = (severity?: ClaimAssessmentResponse['overall_severity']) => {
+    if (severity === 'total_loss' || severity === 'severe')
       return { label: t('automotive.riskHigh'), bgColor: 'bg-rose-50', textColor: 'text-rose-700', borderColor: 'border-rose-200' };
-    if (s.includes('moderate') || s.includes('medium'))
+    if (severity === 'moderate')
       return { label: t('automotive.riskModerate'), bgColor: 'bg-amber-50', textColor: 'text-amber-700', borderColor: 'border-amber-200' };
-    return { label: t('automotive.riskLow'), bgColor: 'bg-emerald-50', textColor: 'text-emerald-700', borderColor: 'border-emerald-200' };
+    if (severity === 'minor')
+      return { label: t('automotive.riskLow'), bgColor: 'bg-emerald-50', textColor: 'text-emerald-700', borderColor: 'border-emerald-200' };
+    return { label: '—', bgColor: 'bg-slate-50', textColor: 'text-slate-700', borderColor: 'border-slate-200' };
   };
 
   return {
     assessment, application, mediaItems, keyframes, videoDuration, selectedVideoId, selectedVideo,
     policyResults, policyQuery, isSearchingPolicies, isRefreshing, isUploading,
     decisionNotes, adjustedAmount, error,
-    images, videos, documents, estimatedAmount, timelineEvents, claimSummaryText,
+    images, videos, documents, ...display, timelineEvents, claimSummaryText,
     severityInfo: getRiskLevel(assessment?.overall_severity),
     setPolicyQuery, setDecisionNotes, setAdjustedAmount, setError,
     fetchClaimData, handleFileUpload, handlePolicySearch, handleDecision,

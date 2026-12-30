@@ -21,6 +21,7 @@ import json
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx2 as httpx
 import pytest
@@ -165,6 +166,7 @@ def test_decisions_v1_wire_request(monkeypatch, entra):
         "auto",
         "analysis",
         "policy",
+        "fraud",
     }
 
 
@@ -176,7 +178,7 @@ def test_decisions_v1_wire_request(monkeypatch, entra):
     ],
 )
 def test_decisions_abstain(answer):
-    from unittest.mock import AsyncMock, MagicMock
+    from unittest.mock import MagicMock
     from app.agents.decisions import decide_route
 
     client = MagicMock()
@@ -188,7 +190,6 @@ def test_decisions_abstain(answer):
 
 
 def test_auto_routing_timeout_and_explicit_mode_precedence(monkeypatch):
-    from unittest.mock import AsyncMock
     from app.agents import agents, decisions
     from app.agents.api_integration import agent_chat
 
@@ -196,26 +197,65 @@ def test_auto_routing_timeout_and_explicit_mode_precedence(monkeypatch):
     monkeypatch.setenv("AGENTS_OPENAI_TRANSPORT", "v1")
     monkeypatch.setenv("AZURE_OPENAI_DECISIONS_DEPLOYMENT", "router")
     settings = load_settings()
-    router = AsyncMock(side_effect=TimeoutError)
+    router = AsyncMock(side_effect=["fraud", TimeoutError])
     agent = SimpleNamespace(run=AsyncMock(return_value="Response"))
     monkeypatch.setattr(decisions, "decide_route", router)
     monkeypatch.setattr(agents, "_get_chat_client", lambda *_: SimpleNamespace(client="client"))
     monkeypatch.setattr(agents, "_create_agent", lambda *args, **kwargs: agent)
     monkeypatch.setattr(agents, "create_chat_agent", AsyncMock(return_value=agent))
     monkeypatch.setattr(agent_tools, "get_application_summary", lambda **kwargs: "Not for routing")
-    monkeypatch.setattr(agent_tools, "analyze_image_fraud", lambda **kwargs: "{}")
+    fraud_calls = []
+
+    def check_photos(**kwargs):
+        fraud_calls.append(kwargs)
+        return json.dumps(
+            {
+                "overall_assessment": {"overall_fraud_risk": "LOW"},
+                "declaration_verification": {
+                    "declaration_match": {"clarification_questions": ["Quel véhicule ?"]},
+                    "visual_observations": {"cause_indicators": "Angle hors champ."},
+                },
+            }
+        )
+
+    monkeypatch.setattr(agent_tools, "analyze_image_fraud", check_photos)
 
     async def exercise():
         explicit = await agent_chat(settings, "case", "Fraude photo ?", agent_type="policy")
         assert explicit["agent"]["name"] == "PolicyAgent"
-        fraud = await agent_chat(settings, "case", "Fraude photo ?")
+        fraud = await agent_chat(settings, "case", "Vérifie ceci", agent_type="fraud")
         assert fraud["agent"]["name"] == "FraudDetectionAgent"
+        assert "Quel véhicule ?" in fraud["response"] and "Angle hors champ." in fraud["response"]
         router.assert_not_awaited()
-        fallback = await agent_chat(settings, "case", "Que faire ?")
+        routed = await agent_chat(settings, "case", "Sind die Aufnahmen echt?")
+        assert routed["agent"]["name"] == "FraudDetectionAgent"
+        assert len(fraud_calls) == 2
+        assert all(
+            c["application_id"] == "case" and not c.get("declaration_text") for c in fraud_calls
+        )
+        router.assert_awaited_once_with("client", "router", "Sind die Aufnahmen echt?")
+        fallback = await agent_chat(
+            settings, "case", "Pas de fraude photo, combien coûte la réparation ?"
+        )
         assert fallback["agent"]["name"] == "ChatAgent"
-        router.assert_awaited_once_with("client", "router", "Que faire ?")
+        assert router.await_count == 2
 
     asyncio.run(exercise())
+
+
+def test_chat_model_cannot_replace_uploaded_evidence(monkeypatch):
+    from app.agents import agents
+
+    _base_openai_env(monkeypatch)
+    monkeypatch.setattr(agents, "_get_chat_client", lambda *_: object())
+    monkeypatch.setattr(agents, "_create_agent", lambda *args, **kwargs: kwargs)
+    monkeypatch.setattr(agents, "_analyze_image_fraud", lambda app_id, **kwargs: (app_id, kwargs))
+    agent = asyncio.run(agents.create_chat_agent(load_settings(), language="fr"))
+    check = next(t for t in agent["tools"] if getattr(t, "__name__", "") == "analyze_image_fraud")
+    with pytest.raises(TypeError):
+        check("case", declaration_text="La photo a-t-elle été retouchée ?")
+    app_id, options = check("case", filename="voiture.jpg")
+    assert app_id == "case" and options["language"] == "fr" and "declaration_text" not in options
 
 
 def test_build_chat_client_api_key_path(monkeypatch):
@@ -828,6 +868,40 @@ def test_express_workflow_result_shape(monkeypatch):
     assert "[PolicyAgent] canned analysis" in prompts["DecisionAgent"]
 
 
+@pytest.mark.parametrize(
+    "factory", [wf.create_express_workflow, wf.create_complet_workflow, wf.create_fraud_workflow]
+)
+def test_motor_workflows_share_reference_and_cannot_drop_required_review(monkeypatch, factory):
+    from app.claims import api
+
+    prompts = {}
+    reads = []
+    claim = _claim_md(files=(), fields={"VehicleType": {"value": "motorcycle"}})
+    claim.llm_outputs = {
+        "damage_areas": [
+            {"location": "front", "parts": ["fork"]},
+            {"location": "right_side", "parts": ["frame"]},
+        ]
+    }
+
+    def reference(app_id):
+        reads.append(app_id)
+        return api.repair_estimate_for_metadata(claim)
+
+    async def run(agent, prompt, *, agent_name, language="en", max_retries=1):
+        prompts[agent_name] = prompt
+        return "No review marker from this agent"
+
+    _stub_workflow(monkeypatch, run, claim=claim)
+    monkeypatch.setattr(api, "repair_estimate_for_claim", reference)
+    result = asyncio.run(factory(object(), "APP-1", "automotive_claims"))
+    assert result["status"] == "needs_review"
+    assert reads == ["APP-1"]
+    synthesis = prompts[result["steps"][-1]["agent"]]
+    assert '"motorcycle"' in synthesis and '"fork"' in synthesis
+    assert '"inspection_required"' in synthesis and '"settlement": null' in synthesis
+
+
 def test_complet_runs_four_branches_concurrently_and_degrades(monkeypatch):
     # Wait for the fraud sub-workflow too, without assuming a scheduler latency.
     all_running = threading.Event()
@@ -860,8 +934,48 @@ def test_complet_runs_four_branches_concurrently_and_degrades(monkeypatch):
     assert result["summary"] == "[RiskAgent] ok"
 
 
+def test_revised_structured_photo_evidence_invalidates_stored_fraud_check():
+    claim = _claim_md(fraud=_fraud_result())
+    fields = {"VehicleType": "scooter", "DamageAreas": [{"parts": ["fork"]}]}
+    claim.markdown_pages = [{"file": "photo.jpg", "image_analysis": {"fields": fields}}]
+    claim.fraud_analysis["source_revision"] = fraud_source_revision(claim)
+    assert fraud_evidence.current_fraud_analysis(claim) is not None
+    fields["VehicleType"] = "motorcycle"
+    assert fraud_evidence.current_fraud_analysis(claim) is None
+
+
+def test_a_corrected_page_invalidates_the_report_even_with_stale_combined_markdown():
+    claim = _claim_md(files=("photo.jpg", "message.pdf"), fraud=_fraud_result())
+    claim.markdown_pages = [{"file": "message.pdf", "markdown": "Feu ARG"}]
+    claim.fraud_analysis["source_revision"] = fraud_source_revision(claim)
+    assert fraud_evidence.current_fraud_analysis(claim)
+    claim.markdown_pages[0]["markdown"] += "\nDésolé, je voulais dire ARD."
+    assert fraud_evidence.current_fraud_analysis(claim) is None
+
+
+def test_material_question_requests_review_without_a_fraud_referral():
+    result = _fraud_result()
+    question = "Sur quelle voiture avez-vous relevé la rayure ?"
+    result["declaration_verification"] = {
+        "overall_consistent": None,
+        "consistency_score": None,
+        "clarification_questions": [question],
+    }
+    evidence = fraud_evidence.FraudEvidence(fraud_evidence.STORED, result)
+    text = fraud_evidence.render_fraud_evidence(evidence, "fr")
+    assert fraud_evidence.needs_review(result)
+    assert "pas de transmission au SIU" in text and "comparaison non concluante" in text
+    assert question in text and "non concluante (" not in text
+
+
 def test_complet_reuses_a_current_fraud_analysis_without_running_the_pipeline(monkeypatch):
     stored = _fraud_result("MODERATE", 0.38)
+    cause = "Carter gauche compatible avec la chute ; côté droit hors champ."
+    stored["declaration_verification"] = {
+        "overall_consistent": True,
+        "consistency_score": 0.9,
+        "visual_observations": {"cause_indicators": cause},
+    }
     claim = _claim_md(fraud=stored)
     stored["source_revision"] = fraud_source_revision(claim)
     prompts = {}
@@ -879,6 +993,7 @@ def test_complet_reuses_a_current_fraud_analysis_without_running_the_pipeline(mo
     fraud_text = next(s["text"] for s in result["steps"] if s["agent"] == "FraudAgent")
     assert "Risque de fraude : modéré (38 %)" in fraud_text
     assert "analyse fraude enregistrée le 01/12/2026" in fraud_text
+    assert cause in fraud_text
     assert "requires_human_review: true" in fraud_text
     assert fraud_text in prompts["RiskAgent"]
     assert result["status"] == "needs_review"
@@ -987,7 +1102,8 @@ def test_fraud_workflow_skips_the_web_check_when_it_does_not_fit_the_claim(monke
     }
 
 
-def test_missing_workflow_context_is_not_reported_as_success(monkeypatch):
+@pytest.mark.parametrize("persona", ["habitation_claims", "automotive_claims"])
+def test_missing_workflow_context_is_not_reported_as_success(monkeypatch, persona):
     events = []
 
     async def run(*args, **kwargs):
@@ -1001,7 +1117,10 @@ def test_missing_workflow_context_is_not_reported_as_success(monkeypatch):
 
     _stub_workflow(monkeypatch, run)
     monkeypatch.setattr(wf, "_read_context", empty_context)
-    result = asyncio.run(wf.create_express_workflow(object(), "APP-1", on_event=emit))
+    reference = AsyncMock(return_value=("Repair cost reference", False))
+    monkeypatch.setattr(wf, "_motor_reference", reference)
+    result = asyncio.run(wf.create_express_workflow(object(), "APP-1", persona, on_event=emit))
+    assert reference.await_count == int(persona == "automotive_claims")
     assert result["status"] == "needs_review"
     assert {"type": "stage", "id": "context", "status": "failed"} in events
 

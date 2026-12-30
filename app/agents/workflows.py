@@ -33,6 +33,7 @@ event stream: ``executor_invoked`` and ``executor_completed``.
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -49,6 +50,7 @@ from agent_framework import (
     WorkflowExecutor,
     handler,
 )
+from azure.core.exceptions import AzureError
 
 from ..claim_checks import claim_search_place, web_check_relevant
 from ..config import Settings
@@ -338,6 +340,42 @@ async def _load_claim(settings: Settings, app_id: str) -> Any:
         return None
 
 
+async def _motor_reference(app_id: str) -> tuple[str, bool]:
+    """Read the same estimate as the API and chat tool once, without a model round trip."""
+    from ..claims.api import repair_estimate_for_claim
+    from ..claims.repair_costs import motor_review_flags
+
+    try:
+        estimate = await asyncio.wait_for(
+            asyncio.to_thread(repair_estimate_for_claim, app_id), CONTEXT_TIMEOUT_SECONDS
+        )
+    except (OSError, ValueError, RuntimeError, AzureError) as error:
+        logger.warning("Motor reference unavailable for %s: %s", app_id, type(error).__name__)
+        estimate = None
+    if estimate is None:
+        return "Repair reference unavailable. Request human review; do not estimate payment.", True
+
+    evidence = {
+        key: estimate[key]
+        for key in ("vehicle", "currency", "review_reasons", "quote", "settlement", "total_loss")
+    }
+    evidence["priced_subtotal"] = estimate["totals"]["total"] if estimate["priced"] else None
+    evidence["repairs"] = [
+        [zone["location"], line["part"], line["operation"]]
+        for zone in estimate["zones"]
+        for line in zone["lines"]
+    ]
+    review = bool(motor_review_flags(estimate))
+    return (
+        "Simulated motor repair reference (not a payment decision). Use only these repair "
+        "figures. No settlement means no payout proposal. Identity conflicts and unpriced "
+        "damage require review, not a fraud finding. "
+        + ("Human review required. " if review else "")
+        + json.dumps(evidence, ensure_ascii=False),
+        review,
+    )
+
+
 def _with_context(task: str, context: str) -> str:
     return f"{task}\n\n--- CONTEXTE DU DOSSIER ---\n{context or '(indisponible)'}\n--- FIN ---"
 
@@ -412,7 +450,9 @@ _OUTPUT_FORMAT = (
     "selected language, never machine keys such as conditions_or_franchise or next_steps. "
     "Order the content by importance: recommendation and review warnings, next actions, "
     "then reasoning, coverage conditions and supporting sources. Preserve names, filenames "
-    "and source quotations verbatim. "
+    "and source quotations verbatim. Respect explicit corrections and negations. Never treat "
+    "writing style, typos, abbreviations or fragmented accounts as evidence of fraud or fault. "
+    "Keep questions for clarification separate from factual discrepancies. "
 )
 
 
@@ -421,9 +461,17 @@ def _role(text: str, lang: str) -> str:
 
 
 def _result(
-    workflow: str, steps: list[tuple[str, str]], *, context_available: bool = True
+    workflow: str,
+    steps: list[tuple[str, str]],
+    *,
+    context_available: bool = True,
+    repair_review: bool = False,
 ) -> dict[str, Any]:
-    needs_review = not context_available or any(_requires_human_review(text) for _, text in steps)
+    needs_review = (
+        repair_review
+        or not context_available
+        or any(_requires_human_review(text) for _, text in steps)
+    )
     return {
         "workflow": workflow,
         "status": "needs_review" if needs_review else "completed",
@@ -445,7 +493,10 @@ class _Run:
 
     app_id: str
     language: str
+    persona: str
     context: str = ""
+    repair_reference: str = ""
+    repair_review: bool = False
 
 
 @dataclass(frozen=True)
@@ -468,7 +519,16 @@ class _ReadContext(Executor):
 
     @handler
     async def read(self, run: _Run, ctx: WorkflowContext[_Run]) -> None:
-        context = await _read_context(run.app_id, customer_history=self._customer_history)
+        dossier = _read_context(run.app_id, customer_history=self._customer_history)
+        if run.persona == "automotive_claims":
+            context, (reference, review) = await asyncio.gather(
+                dossier, _motor_reference(run.app_id)
+            )
+            run = replace(run, repair_reference=reference, repair_review=review)
+            if context:
+                context = f"{reference}\n\n{context}"
+        else:
+            context = await dossier
         if not context:
             logger.warning("Workflow has no readable context for %s", run.app_id)
         run = replace(run, context=context)
@@ -737,6 +797,7 @@ async def _run_graph(
     await emit({"type": "plan", "plan": workflow_plan(workflow_id)})
     steps: list[StepResult] | None = None
     context_available = False
+    repair_review = False
     stream = graph.run(run, stream=True)
     async for event in stream:
         executor_id = getattr(event, "executor_id", None)
@@ -747,6 +808,9 @@ async def _run_graph(
         elif event.type == "executor_completed" and executor_id == CONTEXT_STEP:
             context_available = any(
                 isinstance(message, _Run) and bool(message.context) for message in event.data or []
+            )
+            repair_review = any(
+                isinstance(message, _Run) and message.repair_review for message in event.data or []
             )
             status = "completed" if context_available else "failed"
             await emit({"type": "stage", "id": "context", "status": status})
@@ -769,6 +833,7 @@ async def _run_graph(
         workflow_id,
         [(step.agent, step.text) for step in steps],
         context_available=context_available,
+        repair_review=repair_review,
     )
 
 
@@ -849,7 +914,7 @@ async def create_express_workflow(
             ),
         ),
     )
-    return await _run_graph("express", graph, _Run(app_id, language), on_event)
+    return await _run_graph("express", graph, _Run(app_id, language, persona), on_event)
 
 
 async def create_complet_workflow(
@@ -937,12 +1002,12 @@ async def create_complet_workflow(
             "RiskAgent",
             lambda run, results: (
                 f"Consolidate the outputs for application {run.app_id} into a structured "
-                f"risk analysis.\n\n{_merged(results)}"
+                f"risk analysis.\n\n{run.repair_reference}\n\n{_merged(results)}"
             ),
         ),
         customer_history=True,
     )
-    return await _run_graph("complet", graph, _Run(app_id, language), on_event)
+    return await _run_graph("complet", graph, _Run(app_id, language, persona), on_event)
 
 
 async def create_fraud_workflow(
@@ -1028,7 +1093,7 @@ async def create_fraud_workflow(
         ),
         customer_history=True,
     )
-    return await _run_graph("fraude", graph, _Run(app_id, language), on_event)
+    return await _run_graph("fraude", graph, _Run(app_id, language, persona), on_event)
 
 
 # ── Workflow registry ────────────────────────────────────────────

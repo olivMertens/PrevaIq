@@ -60,6 +60,7 @@ class VehicleSummary:
     year: AggregatedField = field(default_factory=lambda: AggregatedField(value=None))
     color: AggregatedField = field(default_factory=lambda: AggregatedField(value=None))
     license_plate: AggregatedField = field(default_factory=lambda: AggregatedField(value=None))
+    vehicle_type: AggregatedField = field(default_factory=lambda: AggregatedField(value=None))
 
 
 @dataclass
@@ -206,6 +207,7 @@ class ResultAggregator:
                     self._update_field(vehicle, "year", data.vehicle.year, source)
                     self._update_field(vehicle, "color", data.vehicle.color, source)
                     self._update_field(vehicle, "license_plate", data.vehicle.license_plate, source)
+                    self._update_field(vehicle, "vehicle_type", data.vehicle.vehicle_type, source)
         
         # Extract from videos (lower confidence, supplementary)
         for result in video_results:

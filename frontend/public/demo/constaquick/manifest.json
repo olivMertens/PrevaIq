@@ -1,0 +1,277 @@
+{
+  "synthetic": true,
+  "simulated": true,
+  "source": "Constaquick POST /api/envoi (local run, no Azure service)",
+  "generator": "scripts/generate_constaquick_envois.py",
+  "insurer": "PrevaIQ Assurances",
+  "declarations": [
+    {
+      "id": "camille-durand-issy",
+      "reference": "CQ-20261215-78KED3",
+      "sentAt": "2026-12-15T08:44:08.168Z",
+      "arrival": "inbox",
+      "declarant": {
+        "name": "Camille Durand",
+        "vehicle": "Renault Clio bleue",
+        "plate": "EX-456-PL",
+        "contract": "HZ-2026-004512"
+      },
+      "otherParty": {
+        "name": "Paul Martin",
+        "vehicle": "Peugeot 208 grise",
+        "plate": "GH-482-KL",
+        "insurer": "Vigie Assurances (fictif)"
+      },
+      "accident": {
+        "date": "2026-12-15",
+        "time": "09:32",
+        "place": "Issy-les-Moulineaux (92130)"
+      },
+      "acknowledgement": {
+        "insurer": "PrevaIQ Assurances",
+        "caseNumber": "SIN-2026-465688",
+        "receivedAt": "2026-12-15T08:44:08.168Z",
+        "received": [
+          "Déclaration d’accident du 15 décembre 2026",
+          "2 véhicules",
+          "Croquis de l’accident",
+          "7 photos",
+          "Récit du conducteur"
+        ],
+        "toComplete": [
+          {
+            "section": 9,
+            "vehicule": "B",
+            "libelle": "Conducteur : nom, prénom, date de naissance, adresse"
+          },
+          {
+            "section": 9,
+            "vehicule": "B",
+            "libelle": "Permis de conduire : n°, catégorie, validité"
+          }
+        ],
+        "signaturesOnSite": 2,
+        "nextSteps": [
+          "Complétez les mentions manquantes avant de signer le constat.",
+          "Faites signer le constat par les deux conducteurs, sur place (papier ou application e-constat auto).",
+          "Déclarez le sinistre à votre assureur dans le délai de votre contrat (au moins 5 jours ouvrés)."
+        ]
+      },
+      "pages": 5,
+      "files": [
+        {
+          "path": "constaquick/camille-durand-issy/Constaquick-CQ-20261215-78KED3.pdf",
+          "name": "Constaquick-CQ-20261215-78KED3.pdf",
+          "kind": "declaration",
+          "sha256": "3a4d60965d0d838b7f31345008011b146bf0b5e2a310ba0f1b7f210409d4003d"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/vue-ensemble.jpg",
+          "name": "vue-ensemble.jpg",
+          "kind": "photo",
+          "sha256": "0b88bc11f6a57ec32ebdb4d31391bfc42b40e91694826a578f197821e1a7e364"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/degats-a.jpg",
+          "name": "degats-a.jpg",
+          "kind": "photo",
+          "sha256": "ed9355b9b30bd373f6c9b4215e0e6d5f8cf31471bc28ee0ae6ae3853c680231b"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/vehicule-b.jpg",
+          "name": "vehicule-b.jpg",
+          "kind": "photo",
+          "sha256": "c1df58d6d2c8acdd66b2e3b3e60fa9791239bcd7e2318b7cb23b69591b5d0805"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/signalisation.jpg",
+          "name": "signalisation.jpg",
+          "kind": "photo",
+          "sha256": "db10031ec7bb381132f36bd37edb72c693cfd37baf5de793d3317be2ab7be31a"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/attestation-b.jpg",
+          "name": "attestation-b.jpg",
+          "kind": "photo",
+          "sha256": "bf96400112078a3964fa12fadf8f6d63c796d9de162ebe977439e2e7436f1f86"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/carte-grise-b.jpg",
+          "name": "carte-grise-b.jpg",
+          "kind": "photo",
+          "sha256": "f15046a303ad189645e053e3b93ab41e9f8c5882b58c3a0c01244c3bbfd8c5a0"
+        },
+        {
+          "path": "constaquick/camille-durand-issy/permis-b.jpg",
+          "name": "permis-b.jpg",
+          "kind": "photo",
+          "sha256": "014eb929d8c06b2dae48768a647d11b094228089abacb4f05a6568a352ce2f3c"
+        }
+      ]
+    },
+    {
+      "id": "maelle-verdier-niort",
+      "reference": "CQ-20260423-7MTB6T",
+      "sentAt": "2026-04-23T14:12:06.086Z",
+      "arrival": "inbox",
+      "declarant": {
+        "name": "Maëlle Verdier",
+        "vehicle": "Renault Clio bleue",
+        "plate": "GE-274-VP",
+        "contract": "AUTO-PRV-7928146"
+      },
+      "otherParty": {
+        "name": "Luc Gautier",
+        "vehicle": "Peugeot 208 grise",
+        "plate": "FV-352-JH",
+        "insurer": "PrevaIQ Assurances"
+      },
+      "accident": {
+        "date": "2026-04-23",
+        "time": "15:20",
+        "place": "Niort (79000)"
+      },
+      "acknowledgement": {
+        "insurer": "PrevaIQ Assurances",
+        "caseNumber": "SIN-2026-302988",
+        "receivedAt": "2026-04-23T14:12:06.086Z",
+        "received": [
+          "Déclaration d’accident du 23 avril 2026",
+          "2 véhicules",
+          "Croquis de l’accident",
+          "1 photo",
+          "Récit du conducteur"
+        ],
+        "toComplete": [
+          {
+            "section": 6,
+            "vehicule": "B",
+            "libelle": "Preneur d’assurance : nom, prénom, adresse"
+          },
+          {
+            "section": 8,
+            "vehicule": "B",
+            "libelle": "Société d’assurance et n° de contrat (voir attestation)"
+          },
+          {
+            "section": 9,
+            "vehicule": "B",
+            "libelle": "Conducteur : nom, prénom, date de naissance, adresse"
+          },
+          {
+            "section": 9,
+            "vehicule": "B",
+            "libelle": "Permis de conduire : n°, catégorie, validité"
+          },
+          {
+            "section": 13,
+            "libelle": "Croquis : signaux routiers (ou « aucun » confirmé)"
+          }
+        ],
+        "signaturesOnSite": 2,
+        "nextSteps": [
+          "Complétez les mentions manquantes avant de signer le constat.",
+          "Faites signer le constat par les deux conducteurs, sur place (papier ou application e-constat auto).",
+          "Déclarez le sinistre à votre assureur dans le délai de votre contrat (au moins 5 jours ouvrés)."
+        ]
+      },
+      "pages": 3,
+      "files": [
+        {
+          "path": "constaquick/maelle-verdier-niort/Constaquick-CQ-20260423-7MTB6T.pdf",
+          "name": "Constaquick-CQ-20260423-7MTB6T.pdf",
+          "kind": "declaration",
+          "sha256": "9f79204c971b1c762258bb2f8fb7a5851e4c55fa2e2b78f704262260c846f56e"
+        },
+        {
+          "path": "motor/niort/scene.png",
+          "name": "photo-vue-ensemble.png",
+          "kind": "photo",
+          "sha256": "6738b478bea549dddde826953a038592faa594b5b356c69b359ca1d9a8742f1a"
+        }
+      ]
+    },
+    {
+      "id": "luc-gautier-niort",
+      "reference": "CQ-20260423-Q94PFP",
+      "sentAt": "2026-04-23T16:41:05.900Z",
+      "arrival": "live",
+      "declarant": {
+        "name": "Luc Gautier",
+        "vehicle": "Peugeot 208 grise",
+        "plate": "FV-352-JH",
+        "contract": "AUTO-PRV-7916532"
+      },
+      "otherParty": {
+        "name": "Maëlle Verdier",
+        "vehicle": "Renault Clio bleue",
+        "plate": "GE-274-VP",
+        "insurer": "PrevaIQ Assurances"
+      },
+      "accident": {
+        "date": "2026-04-23",
+        "time": "15:20",
+        "place": "Niort (79000)"
+      },
+      "acknowledgement": {
+        "insurer": "PrevaIQ Assurances",
+        "caseNumber": "SIN-2026-220712",
+        "receivedAt": "2026-04-23T16:41:05.900Z",
+        "received": [
+          "Déclaration d’accident du 23 avril 2026",
+          "2 véhicules",
+          "Croquis de l’accident",
+          "1 photo",
+          "Récit du conducteur"
+        ],
+        "toComplete": [
+          {
+            "section": 6,
+            "vehicule": "B",
+            "libelle": "Preneur d’assurance : nom, prénom, adresse"
+          },
+          {
+            "section": 8,
+            "vehicule": "B",
+            "libelle": "Société d’assurance et n° de contrat (voir attestation)"
+          },
+          {
+            "section": 9,
+            "vehicule": "B",
+            "libelle": "Conducteur : nom, prénom, date de naissance, adresse"
+          },
+          {
+            "section": 9,
+            "vehicule": "B",
+            "libelle": "Permis de conduire : n°, catégorie, validité"
+          },
+          {
+            "section": 13,
+            "libelle": "Croquis : signaux routiers (ou « aucun » confirmé)"
+          }
+        ],
+        "signaturesOnSite": 2,
+        "nextSteps": [
+          "Complétez les mentions manquantes avant de signer le constat.",
+          "Faites signer le constat par les deux conducteurs, sur place (papier ou application e-constat auto).",
+          "Déclarez le sinistre à votre assureur dans le délai de votre contrat (au moins 5 jours ouvrés)."
+        ]
+      },
+      "pages": 3,
+      "files": [
+        {
+          "path": "constaquick/luc-gautier-niort/Constaquick-CQ-20260423-Q94PFP.pdf",
+          "name": "Constaquick-CQ-20260423-Q94PFP.pdf",
+          "kind": "declaration",
+          "sha256": "c08acc127072d47260665e234f5f26d292003868794437eaeaaafb9f8d1ed24f"
+        },
+        {
+          "path": "motor/niort/scene.png",
+          "name": "photo-vue-ensemble.png",
+          "kind": "photo",
+          "sha256": "6738b478bea549dddde826953a038592faa594b5b356c69b359ca1d9a8742f1a"
+        }
+      ]
+    }
+  ]
+}

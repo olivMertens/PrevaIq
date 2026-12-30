@@ -22,16 +22,24 @@ import hashlib
 import math
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, Iterable, Literal, Mapping, Optional
+from typing import Any, Iterable, Literal, Optional
 
 from ..jurisdiction import application_jurisdiction, parse_amount
-from ..personas import VEHICLE_PARTS
+from ..personas import CAR_PARTS, MOTORCYCLE_PARTS, SCOOTER_PARTS
+from .motor_vehicles import (
+    TWO_WHEELERS,
+    VehicleType,
+    document_fields,
+    field_values,
+    first,
+    model_profile,
+    photo_evidence,
+    vehicle_evidence,
+)
 
 GENERATOR_NAME = "PrevaIQ repair cost reference"
-GENERATOR_VERSION = "2026.2"
+GENERATOR_VERSION = "2026.3"
 
-VehicleType = Literal["car", "hatchback", "sedan", "suv", "scooter"]
-# Relative cost of car parts and vehicle value. Untyped claims keep the original tariff.
 _CAR_FACTORS = {"car": 1.0, "hatchback": 0.85, "sedan": 1.0, "suv": 1.2}
 
 ZONES = (
@@ -66,6 +74,14 @@ _SCOOTER_TIERS = {
 _SCOOTER_BRANDS = {
     "generalist": ("Honda", "Yamaha", "Peugeot", "Piaggio", "Kymco", "SYM", "Suzuki"),
     "premium": ("BMW", "Vespa"),
+}
+_MOTORCYCLE_TIERS = {
+    "generalist": Tier(1.0, (74, 82, 94), (58, 67, 78), 68, 30, 8_200),
+    "premium": Tier(1.45, (94, 108, 122), (74, 85, 98), 89, 39, 17_500),
+}
+_MOTORCYCLE_BRANDS = {
+    "generalist": ("Honda", "Yamaha", "Kawasaki", "Suzuki", "Royal Enfield", "CFMoto"),
+    "premium": ("BMW", "Ducati", "Triumph", "Harley-Davidson", "KTM", "Aprilia"),
 }
 
 
@@ -112,12 +128,20 @@ _BRAND_INDEX: dict[str, tuple[str, str]] = {
 _SCOOTER_BRAND_INDEX = {
     _normalized(name): (name, tier) for tier, names in _SCOOTER_BRANDS.items() for name in names
 }
+_MOTORCYCLE_BRAND_INDEX = {
+    _normalized(name): (name, tier) for tier, names in _MOTORCYCLE_BRANDS.items() for name in names
+}
+_ALL_BRANDS = _MOTORCYCLE_BRAND_INDEX | _SCOOTER_BRAND_INDEX | _BRAND_INDEX
 
 
-def brand_tier(make: str, vehicle_type: VehicleType = "car") -> tuple[str, str, bool]:
+def brand_tier(make: str, vehicle_type: str = "car") -> tuple[str, str, bool]:
     """(brand, tier, known) for a make such as "BMW Série 3": the longest known brand prefix."""
     text = _normalized(make)
-    index = _SCOOTER_BRAND_INDEX if vehicle_type == "scooter" else _BRAND_INDEX
+    index = {
+        "scooter": _SCOOTER_BRAND_INDEX,
+        "motorcycle": _MOTORCYCLE_BRAND_INDEX,
+        "unknown": _ALL_BRANDS,
+    }.get(vehicle_type, _BRAND_INDEX)
     for key in sorted(index, key=len, reverse=True):
         if text == key or text.startswith(key + " "):
             name, tier = index[key]
@@ -166,9 +190,6 @@ PARTS: dict[str, Part] = {
     **{f"{name}_{side}": part for name, part in _SIDED_PARTS.items() for side in ("left", "right")},
     **{f"wheel_{axle}_{side}": _WHEEL for axle in ("front", "rear") for side in ("left", "right")},
 }
-if set(PARTS) != set(VEHICLE_PARTS):  # pragma: no cover - guarded by the test suite
-    raise RuntimeError("repair cost catalogue and VEHICLE_PARTS differ")
-
 _SCOOTER_PARTS = {
     "front_fairing": Part(185, 0.9, "T1", 1.0, 0.8),
     "front_mudguard": Part(85, 0.5, "T1", 0.5, 0.5),
@@ -182,6 +203,26 @@ _SCOOTER_PARTS = {
     **{f"fairing_{side}": Part(145, 0.7, "T1", 0.8, 0.7) for side in ("left", "right")},
     **{f"wheel_{axle}": Part(210, 0.7, "T2", 0, 0) for axle in ("front", "rear")},
 }
+_MOTORCYCLE_PARTS = {
+    **_SCOOTER_PARTS,
+    "fork": Part(890, 3.2, "T3", 0, 0),
+    "exhaust": Part(545, 0.9, "T1", 0, 0),
+    "headlight": Part(460, 0.9, "T1", 0, 0),
+    "handlebar": Part(145, 1.3, "T2", 0, 0),
+    "fuel_tank": Part(760, 1.4, "T2", 1.6, 2.0),
+    **{f"lever_{side}": Part(68, 0.3, "T1", 0, 0) for side in ("left", "right")},
+    **{f"footrest_{side}": Part(115, 0.5, "T1", 0, 0) for side in ("left", "right")},
+    **{f"engine_cover_{side}": Part(235, 1.1, "T2", 0, 0) for side in ("left", "right")},
+    **{f"pannier_{side}": Part(425, 0.4, "T1", 0.8, 1.2) for side in ("left", "right")},
+    **{f"wheel_{axle}": Part(510, 1.0, "T2", 0, 0) for axle in ("front", "rear")},
+}
+_INSPECTION_ONLY = {"frame"}
+if (
+    set(PARTS) != set(CAR_PARTS)
+    or set(_SCOOTER_PARTS) != set(SCOOTER_PARTS)
+    or set(_MOTORCYCLE_PARTS) | _INSPECTION_ONLY != set(MOTORCYCLE_PARTS)
+):
+    raise RuntimeError("Motor repair catalogues and photo schemas differ")
 
 _LEVEL_INDEX = {"T1": 0, "T2": 1, "T3": 2}
 
@@ -290,6 +331,50 @@ _SCOOTER_ZONES = {
     "rear_right": _mirror(_SCOOTER_REAR_LEFT),
 }
 
+_MOTO_LEFT = {
+    "minor": [("lever_left", "replace")],
+    "moderate": [
+        ("lever_left", "replace"),
+        ("footrest_left", "replace"),
+        ("mirror_left", "replace"),
+    ],
+    "severe": [
+        ("lever_left", "replace"),
+        ("footrest_left", "replace"),
+        ("handlebar", "replace"),
+        ("engine_cover_left", "replace"),
+        ("fuel_tank", "replace"),
+    ],
+}
+_MOTO_FRONT_LEFT = {
+    "minor": [("mirror_left", "replace")],
+    "moderate": [("mirror_left", "replace"), ("lever_left", "replace"), ("handlebar", "replace")],
+    "severe": [("mirror_left", "replace"), ("headlight", "replace"), ("fork", "replace")],
+}
+_MOTO_REAR_LEFT = {
+    "minor": [("rear_fairing", "repair")],
+    "moderate": [("rear_fairing", "replace"), ("footrest_left", "replace")],
+    "severe": [
+        ("rear_fairing", "replace"),
+        ("footrest_left", "replace"),
+        ("wheel_rear", "replace"),
+    ],
+}
+_MOTORCYCLE_ZONES = {
+    "front": {
+        "minor": [("front_mudguard", "repair")],
+        "moderate": [("front_mudguard", "replace"), ("headlight", "replace")],
+        "severe": [("front_mudguard", "replace"), ("headlight", "replace"), ("fork", "replace")],
+    },
+    "rear": _SCOOTER_ZONES["rear"],
+    "left_side": _MOTO_LEFT,
+    "right_side": _mirror(_MOTO_LEFT),
+    "front_left": _MOTO_FRONT_LEFT,
+    "front_right": _mirror(_MOTO_FRONT_LEFT),
+    "rear_left": _MOTO_REAR_LEFT,
+    "rear_right": _mirror(_MOTO_REAR_LEFT),
+}
+
 ZONE_PARTS: dict[str, dict[str, list[tuple[str, str]]]] = {
     "front": {
         "minor": [("front_bumper", "repair")],
@@ -373,6 +458,23 @@ _FEES = {
     "air_conditioning": 110.0,
 }
 _SCOOTER_FEES = {"towing": 95.0, "geometry": 55.0}
+_MOTORCYCLE_FEES = {"towing": 135.0, "geometry": 85.0}
+
+
+@dataclass(frozen=True)
+class Tariff:
+    catalogue: dict[str, Part]
+    zones: dict[str, dict[str, list[tuple[str, str]]]]
+    tiers: dict[str, Tier]
+    fees: dict[str, float]
+
+
+_CAR = Tariff(PARTS, ZONE_PARTS, TIERS, _FEES)
+_TARIFFS = {
+    **{kind: _CAR for kind in _CAR_FACTORS},
+    "scooter": Tariff(_SCOOTER_PARTS, _SCOOTER_ZONES, _SCOOTER_TIERS, _SCOOTER_FEES),
+    "motorcycle": Tariff(_MOTORCYCLE_PARTS, _MOTORCYCLE_ZONES, _MOTORCYCLE_TIERS, _MOTORCYCLE_FEES),
+}
 _ADAS_SINCE = 2018
 _ADAS_PARTS = {"windshield", "front_bumper", "grille"}
 _GEOMETRY_PARTS = {"front_crossmember", "rocker_panel_left", "rocker_panel_right"} | {
@@ -386,8 +488,8 @@ def _code(value: Any) -> str:
 
 
 def _severity(value: Any) -> str:
-    code = _code(value)
-    return code if code in SEVERITIES else "moderate"
+    code = _code(value) if value is not None else "moderate"
+    return code if code in SEVERITIES else "unknown"
 
 
 def _variation(seed: str, key: str, spread: float) -> float:
@@ -416,31 +518,64 @@ def _operation(part: Part, requested: str) -> str:
 def _requested_operation(area: dict, severity: str) -> str:
     damage = {_code(item) for item in area.get("damage_types") or []}
     method = _code(area.get("repair_method"))
-    if "replace" in method or severity in {"severe", "total_loss"} or damage & _SEVERE_DAMAGE:
+    if (
+        method in {"replace", "panel_replace"}
+        or severity in {"severe", "total_loss"}
+        or damage & _SEVERE_DAMAGE
+    ):
         return "replace"
     return "repair"
 
 
-def _area_parts(area: dict, severity: str, *, scooter: bool = False) -> list[tuple[str, str]]:
-    """Parts and operations of a damage area; empty when its location is not priceable."""
-    catalogue = _SCOOTER_PARTS if scooter else PARTS
-    parts = [_code(part) for part in area.get("parts") or []]
-    parts = [PART_ALIASES.get(part, part) for part in parts]
-    known = [part for part in dict.fromkeys(parts) if part in catalogue]
-    if known:
-        operation = _requested_operation(area, severity)
-        return [(part, operation) for part in known]
-    if parts and (scooter or any(part in _SCOOTER_PARTS for part in parts)):
-        return []
+def _named_parts(area: dict) -> list[str]:
+    parts = (_code(part) for part in area.get("parts") or [])
+    return list(dict.fromkeys(PART_ALIASES.get(part, part) for part in parts))
+
+
+def location_side(location: str) -> str | None:
+    """Read explicit side codes only, never infer a side from narrative text."""
+    code = _code(location)
+    code = PART_ALIASES.get(code, ZONE_ALIASES.get(code, code))
+    if code in ("left_side", "right_side"):
+        return code.split("_")[0]
+    if code in ZONES or code in PARTS or code in MOTORCYCLE_PARTS:
+        if code.endswith(("_left", "_right")):
+            return code.rsplit("_", 1)[1]
+    return None
+
+
+def _area_parts(
+    area: dict, severity: str, tariff: Tariff, *, allow_defaults: bool
+) -> tuple[list[tuple[str, str]], str | None]:
+    """Zone defaults are illustrative simulation inputs, not observations on an insured vehicle."""
+    if area.get("clarification_required"):
+        return [], "incomplete_damage"
     location = _code(area.get("location"))
     part = PART_ALIASES.get(location, location)
-    if part in catalogue:
-        return [(part, _requested_operation(area, severity))]
+    parts = _named_parts(area)
+    if (
+        _code(area.get("repair_method")) == "inspect"
+        or part in _INSPECTION_ONLY
+        or _INSPECTION_ONLY.intersection(parts)
+    ):
+        return [], "inspection_required"
+    if severity not in SEVERITIES:
+        return [], "incomplete_damage"
+    if not parts and part in tariff.catalogue:
+        parts = [part]
+    if parts:
+        if not all(code in tariff.catalogue for code in parts):
+            return [], "incompatible_parts"
+        side = location_side(location)
+        if side and any(location_side(code) not in (None, side) for code in parts):
+            return [], "side_conflict"
+        operation = _requested_operation(area, severity)
+        return [(code, operation) for code in parts], None
     zone = ZONE_ALIASES.get(location, location)
-    defaults = (_SCOOTER_ZONES if scooter else ZONE_PARTS).get(zone)
-    if not defaults:
-        return []
-    return list(defaults["severe" if severity == "total_loss" else severity])
+    defaults = tariff.zones.get(zone)
+    if not defaults or not allow_defaults:
+        return [], "incomplete_damage"
+    return defaults["severe" if severity == "total_loss" else severity], None
 
 
 def _specificity(area: dict, catalogue: dict[str, Part]) -> tuple[int, int]:
@@ -452,14 +587,28 @@ def _specificity(area: dict, catalogue: dict[str, Part]) -> tuple[int, int]:
     return (zone, 0 if area.get("parts") else 1)
 
 
-def is_priceable(area: dict) -> bool:
-    """Whether the reference can price an area: it names part codes, a part or a zone code."""
-    return bool(_area_parts(area, _severity(area.get("severity"))))
+def needs_damage_codes(area: dict) -> bool:
+    """Ask the model only about descriptions, never to override explicit part evidence."""
+    if area.get("clarification_required"):
+        return False
+    location = _code(area.get("location"))
+    part = PART_ALIASES.get(location, location)
+    if area.get("parts") or part in PARTS or part in MOTORCYCLE_PARTS:
+        return False
+    return bool(
+        area.get("components")
+        or _code(area.get("description")) not in {"", location}
+        or (location not in ZONES and location not in {"", "unknown"})
+    )
 
 
 def estimate_repair_costs(
     *,
-    vehicle_type: VehicleType = "car",
+    vehicle_type: VehicleType | Literal["unknown"] | None = None,
+    vehicle_source: str | None = None,
+    vehicle_conflict: bool = False,
+    unassigned_vehicle: bool = False,
+    inspection_required: bool = False,
     make: str = "",
     model: str = "",
     year: Any = None,
@@ -480,22 +629,53 @@ def estimate_repair_costs(
     or part are returned unpriced. Without repair lines there is no basis for a
     settlement, a quote comparison or an economic total loss assessment.
     """
-    market = MARKETS.get(country, MARKETS["FR"])
-    scooter = vehicle_type == "scooter"
-    catalogue = _SCOOTER_PARTS if scooter else PARTS
-    size_factor = 1.0 if scooter else _CAR_FACTORS[vehicle_type]
-    brand, tier_code, brand_known = brand_tier(make, vehicle_type)
-    tier = (_SCOOTER_TIERS if scooter else TIERS)[tier_code]
+    market = MARKETS[country]
+    items = [dict(area) for area in areas]
+    stored = vehicle_source is not None
     vehicle_year = _year(year)
+    profile = model_profile(make, model, vehicle_year)
+    if vehicle_type is None:
+        if profile:
+            vehicle_type, vehicle_source = profile.vehicle_type, "catalogue"
+        elif (
+            not model.strip()
+            and _normalized(make) in _BRAND_INDEX
+            and _normalized(make) not in _SCOOTER_BRAND_INDEX
+            and _normalized(make) not in _MOTORCYCLE_BRAND_INDEX
+        ):
+            vehicle_type, vehicle_source = "car", "legacy"
+        else:
+            vehicle_type, vehicle_source = "unknown", "unknown"
+    if profile and vehicle_type != profile.vehicle_type:
+        if vehicle_type == "car" and profile.vehicle_type not in TWO_WHEELERS:
+            vehicle_type, vehicle_source = profile.vehicle_type, "catalogue"
+        else:
+            vehicle_conflict = True
+    if vehicle_conflict:
+        vehicle_type, vehicle_source = "unknown", "unknown"
+    reasons: set[str] = set()
+    if vehicle_type == "unknown":
+        reasons.add("vehicle_conflict" if vehicle_conflict else "unknown_vehicle")
+    if inspection_required:
+        reasons.add("inspection_required")
+    if unassigned_vehicle:
+        reasons.add("unassigned_vehicle")
+    if not items:
+        reasons.add("incomplete_damage")
+    two_wheeler = vehicle_type in TWO_WHEELERS
+    tariff = _TARIFFS.get(vehicle_type)
+    catalogue = tariff.catalogue if tariff else {}
+    size_factor = _CAR_FACTORS.get(vehicle_type, 1.0)
+    brand, tier_code, brand_known = brand_tier(make, vehicle_type)
+    tier = tariff.tiers[tier_code] if tariff else None
     age = reference_year - vehicle_year if vehicle_year else None
     garage = "dealer" if tier_code == "luxury" or (age is not None and age <= 3) else "approved"
-    rates = tier.dealer if garage == "dealer" else tier.approved
+    rates = (tier.dealer if garage == "dealer" else tier.approved) if tier else ()
     rate_factor = market.rates * _variation(seed, "rates", 0.04)
-    hourly = {level: _money(rates[index] * rate_factor) for level, index in _LEVEL_INDEX.items()}
-    paint_rate = _money(tier.paint * rate_factor)
-    ingredient_rate = _money(tier.ingredients * market.rates)
+    hourly = {level: _money(rate * rate_factor) for level, rate in zip(_LEVEL_INDEX, rates)}
+    paint_rate = _money(tier.paint * rate_factor) if tier else 0
+    ingredient_rate = _money(tier.ingredients * market.rates) if tier else 0
 
-    items = [dict(area) for area in areas]
     # Repeated IDs must not make two zones share a bill, even in older assessments.
     used_ids: set[str] = set()
     next_id = len(items)
@@ -511,23 +691,38 @@ def estimate_repair_costs(
     zone_included: dict[str, list[str]] = {area["area_id"]: [] for area in items}
     unpriced: list[str] = []
 
+    work = []
+    replacements: set[str] = set()
     for area in sorted(items, key=lambda item: _specificity(item, catalogue)):
+        if not tariff or not tier:
+            unpriced.append(area["area_id"])
+            continue
         severity = _severity(area.get("severity"))
-        wanted = _area_parts(area, severity, scooter=scooter)
+        wanted, reason = _area_parts(area, severity, tariff, allow_defaults=not stored)
+        if reason:
+            reasons.add(reason)
         if not wanted:
             unpriced.append(area["area_id"])
             continue
+        work.append((area, severity, wanted))
+        if area.get("parts") or _code(area.get("location")) in catalogue:
+            replacements.update(code for code, op in wanted if op == "replace")
+
+    # A second view can establish replacement even if the more specific zone came first.
+    for area, severity, wanted in work:
         for code, requested in wanted:
             if code in priced_by:
                 zone_included[area["area_id"]].append(code)
                 continue
             priced_by[code] = area["area_id"]
             part = catalogue[code]
-            operation = _operation(part, requested)
+            operation = "replace" if code in replacements else _operation(part, requested)
             if operation == "replace":
                 level = part.fit_level
                 hours = part.fit_hours
                 parts_cost = part.price * tier.parts * market.parts * size_factor
+                if profile:
+                    parts_cost *= profile.parts_factor
                 parts_cost *= _variation(seed, code, 0.06)
             else:
                 level = "T2"
@@ -572,19 +767,19 @@ def estimate_repair_costs(
 
     lines = [line for zone in zones for line in zone["lines"]]
     replaced = {line["part"] for line in lines if line["operation"] == "replace"}
-    severe = any(zone["severity"] in {"severe", "total_loss"} for zone in zones)
+    severe = any(zone["priced"] and zone["severity"] in {"severe", "total_loss"} for zone in zones)
     fees = []
-    if lines and (severe or airbag_deployed):
+    if lines and (severe or (airbag_deployed and not two_wheeler)):
         fees.append("towing")
-    if not scooter and replaced & _ADAS_PARTS and vehicle_year and vehicle_year >= _ADAS_SINCE:
+    if not two_wheeler and replaced & _ADAS_PARTS and vehicle_year and vehicle_year >= _ADAS_SINCE:
         fees.append("adas_calibration")
-    geometry_parts = {"fork", "wheel_front", "wheel_rear"} if scooter else _GEOMETRY_PARTS
+    geometry_parts = {"fork", "wheel_front", "wheel_rear"} if two_wheeler else _GEOMETRY_PARTS
     if priced_by.keys() & geometry_parts:
         fees.append("geometry")
     if "radiator" in replaced:
         fees.append("air_conditioning")
     fee_items = []
-    fee_rates = _SCOOTER_FEES if scooter else _FEES
+    fee_rates = tariff.fees if tariff else {}
     for code in fees:
         amount = fee_rates[code] * market.rates
         if code == "adas_calibration" and tier_code in {"premium", "luxury"}:
@@ -611,11 +806,10 @@ def estimate_repair_costs(
         )
 
     total_loss = None
-    if lines and vehicle_year:
+    if lines and vehicle_year and tier:
         depreciation = max(0.15, 0.85 * 0.9 ** max(age - 1, 0)) if age and age > 0 else 0.92
         value = (
-            tier.new_price
-            * size_factor
+            (profile.new_price if profile else tier.new_price * size_factor)
             * market.parts
             * depreciation
             * _variation(seed, "value", 0.08)
@@ -623,7 +817,9 @@ def estimate_repair_costs(
         value = _money(value)
         ratio = round(grand_total / value, 3) if value else None
         status = "repairable"
-        if ratio is not None and ratio >= 1:
+        if reasons:
+            status = "review"
+        elif ratio is not None and ratio >= 1:
             status = "economic_total_loss"
         elif ratio is not None and ratio >= 0.7:
             status = "review"
@@ -631,8 +827,11 @@ def estimate_repair_costs(
 
     quote = None
     basis_amount, basis = grand_total, "reference"
-    if lines and quote_total and quote_total > 0 and grand_total > 0:
-        variance = round((quote_total - grand_total) / grand_total, 3)
+    if lines and not reasons and quote_total and quote_total > 0 and grand_total > 0:
+        # Compare actual cents, not the rounded percentage shown to the adjuster.
+        quote_total = _money(quote_total)
+        reference_cents = round(grand_total * 100)
+        variance = (round(quote_total * 100) - reference_cents) / reference_cents
         if variance > 0.25:
             status, rule = "independent_appraisal", "PAY-001-C"
         elif variance > 0.10:
@@ -641,13 +840,13 @@ def estimate_repair_costs(
             status, rule = "aligned", "PAY-001-A"
             basis_amount, basis = quote_total, "quote"
         quote = {
-            "amount": _money(quote_total),
-            "variance": variance,
+            "amount": quote_total,
+            "variance": round(variance, 3),
             "status": status,
             "rule": rule,
         }
     settlement = None
-    if lines:
+    if lines and not reasons:
         applied_deductible = _money(deductible) if deductible and deductible > 0 else 0.0
         settlement = {
             "basis": basis,
@@ -664,20 +863,25 @@ def estimate_repair_costs(
             "simulated": True,
         },
         "currency": market.currency,
-        "country": country if country in MARKETS else "FR",
+        "country": country,
         "vat_rate": vat,
+        "review_reasons": sorted(reasons),
         "vehicle": {
             "type": vehicle_type,
+            "source": vehicle_source or "explicit",
+            "generation": profile.generation if profile and tariff else None,
             "make": brand,
             "model": str(model or "").strip(),
             "year": vehicle_year,
-            "tier": tier_code,
+            "tier": tier_code if tier else None,
             "brand_known": brand_known,
         },
         "garage": {
             "type": garage,
             "rates": {**hourly, "paint": paint_rate, "ingredients": ingredient_rate},
-        },
+        }
+        if tariff
+        else None,
         "priced": bool(lines),
         "zones": zones,
         "fees": fee_items,
@@ -710,31 +914,14 @@ _MODEL_FIELDS = ("VehicleModel", "ModeleVehicule", "Modele")
 _YEAR_FIELDS = (
     "VehicleYear", "AnneeVehicule", "Annee", "DateMiseEnCirculation", "FirstRegistrationDate",
 )  # fmt: skip
-_QUOTE_FIELDS = ("EstimateTotal", "MontantReparation", "MontantDevis", "RepairEstimateTotal")
+_QUOTE_FIELDS = (
+    "EstimateTotal",
+    "MontantReparation",
+    "MontantDevis",
+    "RepairEstimateTotal",
+    "RepairInvoiceTotal",
+)
 _DEDUCTIBLE_FIELDS = ("Deductible", "FranchiseApplicable", "Franchise", "MontantFranchise")
-
-
-def _fields_by_name(extracted: Optional[Mapping[str, Any]]) -> dict[str, Any]:
-    """First non-empty value of each extracted field, by lower-case field name."""
-    values: dict[str, Any] = {}
-    for key, entry in (extracted or {}).items():
-        name = str(key).split(":")[-1]
-        value = entry
-        if isinstance(entry, Mapping):
-            name = str(entry.get("field_name") or name)
-            value = entry.get("value")
-        if value in (None, "", [], {}):
-            continue
-        values.setdefault(name.lower(), value)
-    return values
-
-
-def _first(values: dict[str, Any], names: Iterable[str]) -> Any:
-    for name in names:
-        value = values.get(name.lower())
-        if value not in (None, ""):
-            return value
-    return None
 
 
 def year_of(value: Any) -> Optional[int]:
@@ -764,37 +951,41 @@ def _flag(value: Any) -> bool:
 
 def application_estimate_inputs(app_md: Any) -> dict:
     """Vehicle, quote, deductible and market of a stored motor claim."""
-    values = _fields_by_name(getattr(app_md, "extracted_fields", None))
-    photo: dict[str, Any] = {}
-    for page in getattr(app_md, "markdown_pages", None) or []:
-        reading = page.get("image_analysis") if isinstance(page, dict) else None
-        for key, value in ((reading or {}).get("fields") or {}).items():
-            if value not in (None, "", [], {}):
-                photo.setdefault(key, value)
-
-    make = str(_first(values, _MAKE_FIELDS) or "").strip()
-    model = str(_first(values, _MODEL_FIELDS) or "").strip()
-    year = year_of(_first(values, _YEAR_FIELDS))
-    # The documents describe the insured vehicle; a photo may show another car.
-    vehicle = str(values.get("vehicule") or "").strip()
-    for described in (vehicle, str(photo.get("VehicleMakeModel") or "").strip()):
-        if make or not described:
+    extracted = document_fields(app_md)
+    values = field_values(extracted)
+    evidence = photo_evidence(app_md, values)
+    photos = [page["image_analysis"]["fields"] for page in evidence.insured]
+    make = str(first(values, *_MAKE_FIELDS) or "").strip()
+    model = str(first(values, *_MODEL_FIELDS) or "").strip()
+    year = year_of(first(values, *_YEAR_FIELDS))
+    vehicle = str(first(values, "Vehicule", "VehiculeAssure") or "").strip()
+    for described in (vehicle, *(str(p.get("VehicleMakeModel") or "").strip() for p in photos)):
+        if not described or (make and model):
             continue
-        brand, _, known = brand_tier(described)
-        if known:
+        brand, _, known = brand_tier(described, "unknown")
+        if known and (not make or _normalized(brand) == _normalized(make)):
             make = brand
             model = model or _model_after_brand(described, brand)
-    if year is None and vehicle:
-        year = year_of(vehicle)
-
-    deductible = parse_amount(_first(values, _DEDUCTIBLE_FIELDS))
+    if year is None and "(" in vehicle:
+        year = year_of(vehicle.partition("(")[2].partition(")")[0])
+    profile = model_profile(make, model, year)
+    kind, source, conflict = vehicle_evidence(values, photos, profile)
+    outputs = getattr(app_md, "llm_outputs", None) or {}
+    visual = ((outputs.get("damage_assessment") or {}).get("visual_damage_analysis") or {}).get(
+        "parsed"
+    ) or {}
+    if evidence.multiple_vehicles or not isinstance(visual, dict):
+        visual = {}
+    deductible = parse_amount(first(values, *_DEDUCTIBLE_FIELDS))
     if deductible is None:
         settlement = (
-            ((getattr(app_md, "llm_outputs", None) or {}).get("payout_recommendation") or {})
+            (outputs.get("payout_recommendation") or {})
             .get("settlement_analysis", {})
             .get("parsed")
         ) or {}
-        policy = settlement.get("policy_application") if isinstance(settlement, dict) else None
+        if not isinstance(settlement, dict):
+            settlement = {}
+        policy = settlement.get("policy_application")
         raw = (policy or {}).get("deductible") if isinstance(policy, dict) else None
         raw = raw if raw is not None else settlement.get("deductible")
         deductible = parse_amount(raw) if raw not in (None, "") else None
@@ -802,21 +993,53 @@ def application_estimate_inputs(app_md: Any) -> dict:
         if deductible is not None and deductible <= 0:
             deductible = None
 
+    quote = first(values, *_QUOTE_FIELDS)
+    if quote is None:
+        # Legacy, single repair invoice. Never treat a towing invoice as a garage quote.
+        invoice = extracted.get("montant_facture")
+        if isinstance(invoice, dict) and not invoice.get("source_file"):
+            quote = invoice.get("value")
     return {
+        "vehicle_type": kind,
+        "vehicle_source": source,
+        "vehicle_conflict": conflict,
+        "unassigned_vehicle": evidence.unassigned_vehicle,
+        "inspection_required": _flag(visual.get("structural_damage"))
+        or any(_flag(p.get("StructuralDamageSuspected")) for p in photos),
         "make": make,
         "model": model,
         "year": year,
         "country": application_jurisdiction(app_md).country,
         "deductible": deductible,
-        "quote_total": parse_amount(_first(values, _QUOTE_FIELDS)),
-        "airbag_deployed": _flag(photo.get("AirbagDeployed")),
+        "quote_total": parse_amount(quote),
+        "airbag_deployed": _flag(visual.get("airbag_deployment"))
+        or any(_flag(p.get("AirbagDeployed")) for p in photos),
     }
+
+
+def motor_review_flags(estimate: dict) -> list[str]:
+    """Reasons to consult a handler even when a comparison amount can be calculated."""
+    flags = list(estimate["review_reasons"])
+    quote = (estimate["quote"] or {}).get("status")
+    if quote in {"independent_appraisal", "justification_required"}:
+        flags.append(quote)
+    loss = (estimate["total_loss"] or {}).get("status")
+    if loss in {"review", "economic_total_loss"}:
+        flags.append(loss)
+    return flags
 
 
 def estimate_for_application(app_md: Any, areas: Iterable[dict]) -> dict:
     """Reference repair estimate of a stored motor claim's damage areas."""
+    items = list(areas)
+    inputs = application_estimate_inputs(app_md)
+    # Old analyses may only establish a car through unambiguous part codes.
+    if inputs["vehicle_type"] == "unknown" and not inputs["vehicle_conflict"]:
+        parts = {part for area in items for part in _named_parts(area)}
+        if parts <= PARTS.keys() and parts - set(MOTORCYCLE_PARTS):
+            inputs.update(vehicle_type="car", vehicle_source="legacy")
     return estimate_repair_costs(
-        **application_estimate_inputs(app_md),
-        areas=areas,
+        **inputs,
+        areas=items,
         seed=str(getattr(app_md, "id", "") or ""),
     )

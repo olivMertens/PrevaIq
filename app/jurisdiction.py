@@ -124,7 +124,16 @@ def detect_jurisdiction(
 
 def application_jurisdiction(app_md: Any) -> Jurisdiction:
     """Jurisdiction of a stored application (extracted fields only)."""
-    return detect_jurisdiction(getattr(app_md, "extracted_fields", None) or {})
+    fields = getattr(app_md, "extracted_fields", None) or {}
+    for key, entry in fields.items():
+        if _field_name(str(key), entry).lower().replace("_", "") == "claimcountry":
+            country = _field_value(entry).upper()
+            if country == "FR":
+                return FRANCE
+            if country == "CH":
+                postcode = detect_jurisdiction(fields).postal_code
+                return Jurisdiction("CH", swiss_language(postcode), "CHF", postcode)
+    return detect_jurisdiction(fields)
 
 
 _AMOUNT_RE = re.compile(r"[-+]?\d[\d\s'’ .,]*")

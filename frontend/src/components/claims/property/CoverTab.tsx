@@ -57,7 +57,7 @@ function LabelRow({ label }: { label: ContextLabel }) {
   );
 }
 
-function LabelSection({ title, labels }: { title: string; labels: ContextLabel[] }) {
+export function LabelSection({ title, labels }: { title: string; labels: ContextLabel[] }) {
   if (labels.length === 0) return null;
   return (
     <section>

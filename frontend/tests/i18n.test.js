@@ -266,6 +266,9 @@ test('demo tabs and selection instructions match the translated persona menu', (
     'habitation-ch': 'habitation_claims',
     'habitation-ch-watch': 'habitation_claims',
     auto: 'automotive_claims',
+    'auto-pair': 'automotive_claims',
+    'auto-cross': 'automotive_claims',
+    'auto-constaquick': 'automotive_claims',
     sante: 'underwriting',
     'sante-sinistre': 'life_health_claims',
     hypothecaire: 'mortgage',
@@ -278,6 +281,103 @@ test('demo tabs and selection instructions match the translated persona menu', (
       assert.ok(demo.label.startsWith(label), `${locale}.${scenario} tab must match the menu`);
       assert.ok(demo.steps[0].title.includes(label), `${locale}.${scenario} instruction must match the menu`);
     }
+  }
+});
+
+test('motor_estimate is a localized review reason, not a pipeline error', () => {
+  const { pipelineHealth } = load('pipelineHealth.ts', path.join(srcDir, 'components', 'case'));
+  const result = pipelineHealth({ orchestration: { review: { status: 'needs_review', reasons: [{ code: 'motor_estimate' }] } } });
+  assert.equal(result.status, 'review');
+  assert.deepEqual(result.reasons, ['motor_estimate']);
+  for (const locale of locales) {
+    const label = messages(locale).workbench.reviewReasons[result.reasons[0]];
+    assert.ok(label && label !== 'motor_estimate', locale);
+  }
+});
+
+test('motor guidance distinguishes two-wheelers from the actual car upload in each locale', () => {
+  for (const locale of locales) {
+    const { auth, demoGuide } = messages(locale);
+    const scenario = demoGuide.scenarios.auto;
+    const terms = { en: ['motorcycle', 'scooter'], fr: ['moto', 'scooter'], de: ['motorr', 'motorroller'] }[locale.split('-')[0]];
+    for (const term of terms) {
+      assert.ok(auth.splashPoint1.toLowerCase().includes(term), `${locale} login: ${term}`);
+      assert.ok(scenario.summary.toLowerCase().includes(term), `${locale} guide: ${term}`);
+    }
+    for (const model of ['PCX 125', 'CB500F']) {
+      assert.ok(scenario.steps[0].tip.includes(model), `${locale}: separate example ${model}`);
+      assert.ok(!scenario.steps[1].detail.includes(model), `${locale}: ${model} is not an upload choice`);
+    }
+    const folder = 'assets/demo-prevaiq/automotive-claims/parking-impact';
+    const upload = scenario.steps[1];
+    assert.ok(upload.tip.includes(folder));
+    for (const filename of ['thread2-01-client-accident-auto.pdf', 'thread2-02-prevaiq-reponse-auto.pdf', 'crash_portière_enfoncée.png']) {
+      assert.ok(upload.detail.includes(filename), `${locale}: ${filename}`);
+      assert.ok(fs.statSync(path.resolve(root, '..', folder, filename)).size > 0);
+    }
+  }
+});
+
+test('paired auto demo covers every downloadable scene and points to the fraud report', () => {
+  const demo = path.join(root, 'public', 'demo', 'motor');
+  const { scenes } = JSON.parse(fs.readFileSync(path.join(demo, 'manifest.json'), 'utf8'));
+  for (const locale of locales) {
+    const { demoGuide, fraudAnalysis } = messages(locale);
+    const guide = demoGuide.scenarios['auto-pair'];
+    assert.ok(guide.steps[1].detail.includes(fraudAnalysis.vehicleObservations));
+    assert.ok(guide.sketch && fraudAnalysis.causeIndicators && fraudAnalysis.clarificationQuestions);
+    assert.ok(guide.steps[0].detail.includes(guide.message) && guide.clarificationCase);
+    for (const { id, messageVariants, messagePreview } of scenes) {
+      assert.ok(guide.scenes[id].vehicles && guide.scenes[id].check, `${locale}.${id}`);
+      assert.ok(fs.statSync(path.join(demo, 'corrections', `${id}.svg`)).size > 0);
+      assert.ok(messagePreview);
+      const messageFiles = messageVariants.map(variant => `message-${variant}.pdf`);
+      for (const name of ['scene.png', 'declaration-a.pdf', 'declaration-b.pdf', ...messageFiles]) {
+        assert.ok(fs.statSync(path.join(demo, id, name)).size > 0);
+      }
+    }
+  }
+});
+
+test('the two-policyholder guide follows the localized comparison controls and actual downloads', () => {
+  const demo = path.join(root, 'public', 'demo', 'motor');
+  const {comparison, scenes} = JSON.parse(fs.readFileSync(path.join(demo, 'manifest.json'), 'utf8'));
+  assert.equal(new Set(comparison.claims.map(claim => claim.pdf)).size, 2);
+  assert.ok(fs.statSync(path.join(demo, comparison.photo)).size > 0);
+  const niort = scenes.find(scene => scene.id === 'niort');
+  assert.equal(comparison.claims.filter(claim =>
+    niort.messageVariants.some(variant => claim.pdf === `niort/message-${variant}.pdf`)).length, 1);
+  for (const {pdf, excerpt} of comparison.claims) {
+    assert.ok(fs.statSync(path.join(demo, pdf)).size > 0 && excerpt);
+  }
+  for (const locale of locales) {
+    const {demoGuide, caseCockpit, nav} = messages(locale);
+    const guide = demoGuide.scenarios['auto-cross'];
+    const comparisonStep = guide.steps[1];
+    assert.ok(comparisonStep.title.includes(`${nav.claims.analysis} → ${caseCockpit.drawer.tabs.comparison}`), locale);
+    assert.ok(comparisonStep.detail.includes(caseCockpit.comparison.compare), locale);
+    assert.ok(guide.download.includes('{name}') && guide.reveal && guide.why && guide.question && guide.limit, locale);
+    for (const {owner} of comparison.claims) assert.ok(guide.summary.includes(owner), locale);
+  }
+});
+
+test('the Constaquick guide follows the inbox controls and names every simulated sender', () => {
+  const {declarations} = JSON.parse(fs.readFileSync(path.join(root, 'public', 'demo', 'constaquick', 'manifest.json'), 'utf8'));
+  const {createTranslator} = require('use-intl/core');
+  const live = declarations.find(d => d.arrival === 'live');
+  const partner = declarations.find(d => d.arrival === 'inbox' && d.accident.date === live.accident.date);
+  for (const locale of locales) {
+    const {demoGuide, constaquick, nav, caseCockpit} = messages(locale);
+    const t = createTranslator({locale, messages: {constaquick}, namespace: 'constaquick'});
+    const guide = demoGuide.scenarios['auto-constaquick'];
+    const text = guide.steps.map(step => `${step.title} ${step.detail}`).join('\n');
+    for (const label of [constaquick.title, constaquick.createCase, constaquick.banner.title, constaquick.viewPdf,
+      t('simulate', {name: live.declarant.name}), t('sameAccident', {name: partner.declarant.name}),
+      `${nav.claims.analysis} → ${caseCockpit.drawer.tabs.comparison}`, caseCockpit.comparison.compare]) {
+      assert.ok(text.includes(label), `${locale}: ${label}`);
+    }
+    for (const {declarant} of declarations) assert.ok(guide.summary.includes(declarant.name), `${locale}: ${declarant.name}`);
+    assert.ok(guide.steps[0].tip.includes('frontend/public/demo/constaquick/'), locale);
   }
 });
 

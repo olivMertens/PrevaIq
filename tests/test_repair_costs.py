@@ -10,10 +10,11 @@ from app.claims.repair_costs import (
     PARTS,
     application_estimate_inputs,
     brand_tier,
+    estimate_for_application,
     estimate_repair_costs,
     year_of,
 )
-from app.personas import VEHICLE_PARTS
+from app.personas import CAR_PARTS, MOTORCYCLE_PARTS, SCOOTER_PARTS
 
 _FRONT = [
     {"area_id": "a", "location": "front", "severity": "severe"},
@@ -25,11 +26,123 @@ _FRONT = [
 def _estimate(**kwargs):
     kwargs.setdefault("areas", _FRONT)
     kwargs.setdefault("seed", "claim-1")
+    kwargs.setdefault("vehicle_type", "car")
     return estimate_repair_costs(**kwargs)
 
 
-def test_every_part_code_the_photo_analysis_may_return_has_a_price():
-    assert set(VEHICLE_PARTS) == set(PARTS)
+@pytest.mark.parametrize(
+    "kind,parts", [("car", CAR_PARTS), ("scooter", SCOOTER_PARTS), ("motorcycle", MOTORCYCLE_PARTS)]
+)
+def test_every_photo_part_is_priced_or_requires_a_structural_inspection(kind, parts):
+    estimate = _estimate(vehicle_type=kind, areas=[{"location": part} for part in parts])
+    by_zone = {z["location"]: z for z in estimate["zones"]}
+    for part in parts:
+        if part == "frame":
+            assert (
+                not by_zone[part]["priced"] and "inspection_required" in estimate["review_reasons"]
+            )
+        else:
+            assert by_zone[part]["lines"][0]["part"] == part and by_zone[part]["total"] > 0
+
+
+def test_motorcycle_uses_distinct_parts_rates_and_alignment_without_adas():
+    area = {"location": "front", "parts": ["fork", "wheel_front"], "severity": "severe"}
+    moto = _estimate(
+        vehicle_type="motorcycle", make="Honda", model="CB 500 F", year=2022, areas=[area]
+    )
+    scooter = _estimate(
+        vehicle_type="scooter", make="Honda", model="PCX 125", year=2022, areas=[area]
+    )
+    assert moto["totals"]["parts"] > scooter["totals"]["parts"]
+    assert moto["garage"]["rates"]["T3"] > scooter["garage"]["rates"]["T3"]
+    assert {fee["code"] for fee in moto["fees"]} == {"geometry", "towing"}
+    assert moto["total_loss"]["vehicle_value"] > scooter["total_loss"]["vehicle_value"]
+    assert not set(PARTS).intersection(line["part"] for line in moto["zones"][0]["lines"])
+
+
+def test_model_generations_affect_part_prices_even_in_the_same_workshop():
+    area = {"location": "rear_right", "parts": ["tail_light_right"]}
+    iv, v = [
+        _estimate(vehicle_type="hatchback", make="Renault", model=model, year=year, areas=[area])
+        for model, year in (("Clio IV", 2017), ("Clio V", 2021))
+    ]
+    assert iv["garage"] == v["garage"]
+    assert iv["totals"]["parts"] < v["totals"]["parts"]
+    assert [iv["vehicle"]["generation"], v["vehicle"]["generation"]] == ["Clio IV", "Clio V"]
+
+
+@pytest.mark.parametrize(
+    "key,amount",
+    [("montant_devis", "980,00 €"), ("devis:MontantDevis", "980 €"), ("montant_facture", 980)],
+)
+def test_old_repair_documents_reach_the_cost_engine(key, amount):
+    claim = SimpleNamespace(extracted_fields={key: {"value": amount}, "remorquage:Montant": 225})
+    assert application_estimate_inputs(claim)["quote_total"] == 980
+
+
+def test_unknown_operation_text_does_not_force_replacement():
+    area = {"location": "rear_bumper", "severity": "minor", "repair_method": "do not replace"}
+    assert _estimate(areas=[area])["zones"][0]["lines"][0]["operation"] == "repair"
+
+
+def test_motorcycle_contact_and_secondary_fall_can_affect_opposite_sides():
+    areas = [
+        {"location": "right_side", "parts": ["footrest_right"], "severity": "minor"},
+        {"location": "left_side", "parts": ["engine_cover_left"], "severity": "moderate"},
+    ]
+    estimate = _estimate(vehicle_type="motorcycle", areas=areas, deductible=150)
+    assert not estimate["review_reasons"] and estimate["settlement"] is not None
+    areas[1]["location"] = "right_side"
+    conflict = _estimate(vehicle_type="motorcycle", areas=areas, deductible=150)
+    assert conflict["review_reasons"] == ["side_conflict"] and conflict["settlement"] is None
+    assert [zone["priced"] for zone in conflict["zones"]] == [True, False]
+
+
+@pytest.mark.parametrize(
+    "fields,area,reason",
+    [
+        ({"VehicleType": "scooter"}, {"location": "right_side"}, "incomplete_damage"),
+        ({"VehicleType": "truck"}, {"parts": ["hood"]}, "vehicle_conflict"),
+        (
+            {"form:LicensePlate": "AA-123-AA", "quote:LicensePlate": "BB-123-BB"},
+            {"parts": ["hood"]},
+            "vehicle_conflict",
+        ),
+        (
+            {"form:VehicleMake": "Renault", "quote:VehicleMake": "Peugeot"},
+            {"parts": ["hood"]},
+            "vehicle_conflict",
+        ),
+        ({"VehicleType": "motorcycle"}, {"parts": ["front_door_right"]}, "incompatible_parts"),
+    ],
+)
+def test_stored_claim_requires_actual_compatible_parts_and_one_vehicle(fields, area, reason):
+    claim = SimpleNamespace(id="case", extracted_fields=fields)
+    estimate = estimate_for_application(claim, [area])
+    assert estimate["review_reasons"] == [reason]
+    assert not estimate["priced"] and estimate["settlement"] is None
+
+
+def test_unpriced_structural_work_blocks_settlement_but_keeps_observed_costs():
+    claim = SimpleNamespace(
+        id="case",
+        extracted_fields={
+            "VehicleType": "motorcycle",
+            "ClaimCountry": "CH",
+            "RepairInvoiceTotal": 1450,
+            "Franchise": 0,
+        },
+        markdown_pages=[{"image_analysis": {"fields": {"StructuralDamageSuspected": True}}}],
+    )
+    areas = [{"location": "front", "parts": ["fork"]}]
+    partial = estimate_for_application(claim, areas)
+    assert partial["currency"] == "CHF" and partial["totals"]["total"] > 0
+    assert partial["review_reasons"] == ["inspection_required"]
+    assert partial["settlement"] is partial["quote"] is None
+    claim.markdown_pages = []
+    complete = estimate_for_application(claim, areas)
+    assert complete["quote"]["amount"] == 1450
+    assert complete["settlement"]["deductible_known"] and complete["settlement"]["deductible"] == 0
 
 
 def test_the_same_claim_always_gets_the_same_estimate():
@@ -92,6 +205,17 @@ def test_a_part_named_by_two_zones_is_priced_in_the_narrower_one():
     ]
 
 
+def test_a_second_view_can_require_replacement_without_billing_the_part_twice():
+    areas = [
+        {"location": "rear_bumper", "severity": "minor"},
+        {"location": "rear", "parts": ["rear_bumper", "tail_light_left"], "severity": "severe"},
+    ]
+    for views in (areas, areas[::-1]):
+        zones = _estimate(areas=views)["zones"]
+        bumper = [line for zone in zones for line in zone["lines"] if line["part"] == "rear_bumper"]
+        assert [line["operation"] for line in bumper] == ["replace"]
+
+
 def test_scooter_corner_uses_the_right_side_and_never_bills_a_repeated_area_twice():
     area = {"area_id": "impact", "location": "front_right", "severity": "moderate"}
     vehicle = {"make": "Honda", "model": "PCX 125", "vehicle_type": "scooter", "deductible": 150}
@@ -144,6 +268,21 @@ def test_garage_quote_is_checked_against_the_reference(ratio, rule, basis):
     settlement = estimate["settlement"]
     assert settlement["basis"] == basis
     assert settlement["net"] == pytest.approx(settlement["gross"] - 300, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    "threshold,below,above",
+    [
+        (110, "aligned", "justification_required"),
+        (125, "justification_required", "independent_appraisal"),
+    ],
+)
+def test_quote_review_thresholds_do_not_round_away_a_cent(threshold, below, above):
+    vehicle = {"vehicle_type": "motorcycle", "areas": [{"location": "left_side"}]}
+    cents = round(_estimate(**vehicle)["totals"]["total"] * 100)
+    limit = cents * threshold // 100
+    assert _estimate(**vehicle, quote_total=limit / 100)["quote"]["status"] == below
+    assert _estimate(**vehicle, quote_total=(limit + 1) / 100)["quote"]["status"] == above
 
 
 def test_swiss_claims_are_priced_in_chf_with_swiss_rates_and_vat():

@@ -185,7 +185,7 @@ export default function WorkbenchView({
         <div className="flex min-h-0 flex-1 flex-col">
           <div className={activeView === 'source' ? 'hidden' : 'flex min-h-0 flex-1 flex-col'}>
             {currentPersona === 'automotive_claims' ? (
-              <AutomotiveClaimsWorkspace key={selectedApp.id} application={selectedApp} view={activeView}
+              <AutomotiveClaimsWorkspace key={selectedApp.id} application={selectedApp} applications={applications} view={activeView}
                 onChangeView={setActiveView} onApplicationUpdate={setSelectedApp} />
             ) : (
               <PropertyCasualtyClaimsOverview application={selectedApp} onApplicationUpdate={setSelectedApp}

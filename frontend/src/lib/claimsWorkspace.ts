@@ -11,6 +11,7 @@ export function claimViewForDetail(tab: DeepDiveTab): CaseView {
     case 'summary':
     case 'cover':
     case 'fraud':
+    case 'comparison':
     case 'web':
       return 'analysis';
     case 'evidence':

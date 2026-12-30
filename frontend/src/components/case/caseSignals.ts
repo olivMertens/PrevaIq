@@ -27,6 +27,7 @@ export type SignalSource =
 export type DeepDiveTab =
   | 'summary'
   | 'fraud'
+  | 'comparison'
   | 'web'
   | 'cover'
   | 'evidence'

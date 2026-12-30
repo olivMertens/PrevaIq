@@ -43,6 +43,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.seed_data.claims import get_claims_apps  # noqa: E402
 from scripts.seed_data.mortgage import get_mortgage_apps  # noqa: E402
+from scripts.seed_data.motor import MOTOR_BY_ID, MotorClaim, euros, french_date  # noqa: E402
 from scripts.seed_data.underwriting import get_underwriting_apps  # noqa: E402
 
 DEMO_DIR = ROOT / "assets" / "demo-prevaiq"
@@ -199,6 +200,10 @@ class Case:
     @property
     def created(self) -> str:
         return dt.date.fromisoformat(self.data["created_at"][:10]).strftime("%d/%m/%Y")
+
+    @property
+    def motor(self) -> MotorClaim:
+        return MOTOR_BY_ID[self.id]
 
 
 def seeded_cases() -> list[dict[str, Any]]:
@@ -3824,9 +3829,11 @@ def constat(
     )
 
 
-GARCIA = Person(
-    "M.", "GARCIA", "Antonio", "19/02/1983", "12 rue Bayard, 31000 Toulouse", "+33 6 39 98 90 26"
-)
+def _motor_customer(c: Case) -> Person:
+    p = c.motor.customer
+    return Person(p.title, p.last, p.first, french_date(p.born), p.address, p.phone)
+
+
 FABRE = Person(
     "M.",
     "FABRE",
@@ -3835,23 +3842,21 @@ FABRE = Person(
     "3 impasse des Lilas, 31500 Toulouse",
     "+33 6 39 98 90 41",
 )
-# The seed names a real insurer for the third party: same policy digits, fictitious insurer.
-GARCIA_THIRD_INSURER = "Mutuelle Garonnelle Assurances"
 
 
 def _garcia_vehicles(c: Case) -> tuple[Vehicle, Vehicle]:
+    owner = _motor_customer(c)
     a = Vehicle(
-        GARCIA.check(c.field("constat:NomAssure")),
-        f"{c.field('constat:MarqueVehicule')} {c.field('constat:ModeleVehicule')} "
-        f"({c.field('constat:AnneeVehicule')})",
+        owner,
+        c.motor.vehicle.label,
         c.field("constat:Immatriculation"),
         PREVAIQ,
-        c.field("constat:NumeroPolice"),
-        "Du 01/03/2024 au 28/02/2025",
+        c.field("PolicyNumber"),
+        c.motor.policy.period,
         "Arrière",
         "Pare-chocs arrière, hayon (coffre)",
         "J'étais arrêté au feu rouge ; le véhicule B m'a percuté à l'arrière.",
-        licence(GARCIA, "2001"),
+        licence(owner, "2001"),
     )
     target = c.parsed("payout_recommendation", "settlement_analysis")["subrogation_target"]
     policy = "MGA-" + re.search(r"(\d{4}-\d+)$", target).group(1)
@@ -3859,7 +3864,7 @@ def _garcia_vehicles(c: Case) -> tuple[Vehicle, Vehicle]:
         FABRE,
         "Peugeot 308 (2019)",
         "EZ-318-PD",
-        GARCIA_THIRD_INSURER,
+        c.field("rapport:AssureurTiers"),
         policy,
         "Du 01/06/2024 au 31/05/2025",
         "Avant",
@@ -4025,7 +4030,7 @@ def _garcia_quote(c: Case) -> DocSpec:
                 ]
             ),
             Section("Détail des réparations"),
-            *quote_blocks(lines, "0.20", c.money("devis:MontantReparation"), f"{c.id} devis"),
+            *quote_blocks(lines, "0.20", c.money("EstimateTotal"), f"{c.id} devis"),
             Para(
                 "Pièces d'origine constructeur. Main-d'œuvre T2 à 60,00 € HT de l'heure. "
                 "Immobilisation estimée : 3 jours. Règlement direct par l'assureur (cession de "
@@ -4042,9 +4047,6 @@ def _garcia_quote(c: Case) -> DocSpec:
     )
 
 
-ARNAUD = Person(
-    "M.", "ARNAUD", "Thierry", "11/11/1979", "27 rue de la Hache, 54000 Nancy", "+33 6 39 98 04 62"
-)
 PRESTIGE = company(
     "Prestige Carrosserie Nancy",
     "Carrosserie — peinture — véhicules premium",
@@ -4056,19 +4058,19 @@ PRESTIGE = company(
 
 
 def _arnaud_vehicle(c: Case) -> Vehicle:
+    owner = _motor_customer(c)
     return Vehicle(
-        ARNAUD.check(c.field("constat:NomAssure")),
-        f"{c.field('constat:MarqueVehicule')} {c.field('constat:ModeleVehicule')} "
-        f"({c.field('constat:AnneeVehicule')})",
+        owner,
+        c.motor.vehicle.label,
         c.field("constat:Immatriculation"),
         PREVAIQ,
-        c.field("constat:NumeroPolice"),
-        "Du 15/01/2024 au 14/01/2025",
+        c.field("PolicyNumber"),
+        c.motor.policy.period,
         "Avant",
         "Pare-chocs, calandre, capot, deux optiques, ailes avant",
         f"{c.field('constat:Circonstances')} : un chevreuil a traversé, j'ai donné un coup "
         "de volant. Véhicule remorqué.",
-        licence(ARNAUD, "1998"),
+        licence(owner, "1998"),
     )
 
 
@@ -4104,7 +4106,7 @@ def _arnaud_constat(c: Case) -> DocSpec:
 def _arnaud_quote(c: Case) -> DocSpec:
     a = _arnaud_vehicle(c)
     estimate = c.parsed("damage_assessment", "estimate_validation")
-    hours, rate = str(estimate["labor_hours"]), str(estimate["labor_rate_per_hour"])
+    hours, rate = str(estimate["labor_hours"]), str(D(estimate["labor_rate_per_hour"]) / D("1.20"))
     lines = [
         Line("Bouclier avant complet", "1", "u", "1180"),
         Line("Calandre", "1", "u", "420"),
@@ -4148,7 +4150,7 @@ def _arnaud_quote(c: Case) -> DocSpec:
                 ]
             ),
             Section("Détail des réparations"),
-            *quote_blocks(lines, "0.20", c.money("devis:MontantReparation"), f"{c.id} devis"),
+            *quote_blocks(lines, "0.20", c.money("EstimateTotal"), f"{c.id} devis"),
             Para(
                 "Pièces d'origine constructeur. Immobilisation estimée : 12 jours ouvrés. Devis "
                 "établi sous réserve de dommages cachés constatés au démontage.",
@@ -4212,27 +4214,25 @@ def _arnaud_towing(c: Case) -> DocSpec:
     )
 
 
-BERNARD = Person(
-    "M.", "BERNARD", "Thomas", "02/03/2001", "8 rue Garibaldi, 69006 Lyon", "+33 6 39 98 13 97"
-)
 ROCHE = Person(
     "Mme", "ROCHE", "Chloé", "15/09/1987", "14 cours Gambetta, 69007 Lyon", "+33 6 39 98 13 64"
 )
 
 
 def _bernard_vehicles(c: Case) -> tuple[Vehicle, Vehicle]:
+    owner = _motor_customer(c)
     a = Vehicle(
-        BERNARD.check(c.field("assure")),
-        c.field("vehicule"),
-        "FS-234-AB",
+        owner,
+        c.motor.vehicle.label,
+        c.motor.vehicle.plate,
         PREVAIQ,
-        "AUTO-PRV-3318460",
-        "Du 01/04/2025 au 31/03/2026",
+        c.motor.policy.number,
+        c.motor.policy.period,
         "Avant droit",
         "Aile avant droite rayée et enfoncée (40 cm), pare-chocs avant droit déformé",
         "En sortant de la place en marche arrière, mon avant droit a accroché l'arrière "
         "gauche du véhicule B en stationnement.",
-        licence(BERNARD, "2022"),
+        licence(owner, "2022"),
     )
     b = Vehicle(
         ROCHE,
@@ -4252,15 +4252,16 @@ def _bernard_vehicles(c: Case) -> tuple[Vehicle, Vehicle]:
 @pdf("app-auto-003", "constat_amiable.pdf")
 def _bernard_constat(c: Case) -> DocSpec:
     a, b = _bernard_vehicles(c)
+    day = french_date(c.motor.loss)
     return constat(
         c,
         [
-            ("Sinistre", "SIN-TB-250612-01"),
+            ("Sinistre", c.motor.number),
             ("Contrat A", a.contract),
-            ("Date de l'accident", "11/06/2025"),
+            ("Date de l'accident", day),
         ],
-        "11/06/2025",
-        "11/06/2025 vers 16h30",
+        day,
+        f"{day} vers 16h30",
         "Parking du centre commercial de la Part-Dieu, niveau -2, 69003 Lyon",
         "Aucun",
         "Non",
@@ -4272,7 +4273,7 @@ def _bernard_constat(c: Case) -> DocSpec:
             "A quitte sa place en marche arrière et accroche, avec son avant droit, "
             "l'arrière gauche de B, stationné sur la place voisine.",
         ),
-        "Lyon, le 11/06/2025",
+        f"Lyon, le {day}",
     )
 
 
@@ -4320,7 +4321,7 @@ def _bernard_quote(c: Case) -> DocSpec:
                 ]
             ),
             Section("Détail des réparations"),
-            *quote_blocks(lines, "0.20", c.money("montant_devis"), f"{c.id} devis"),
+            *quote_blocks(lines, "0.20", c.money("EstimateTotal"), f"{c.id} devis"),
             Para(
                 "Immobilisation estimée : 2 jours. Franchise éventuelle selon votre contrat.",
                 7.8,
@@ -4335,14 +4336,6 @@ def _bernard_quote(c: Case) -> DocSpec:
     )
 
 
-LEFEBVRE = Person(
-    "Mme",
-    "LEFEBVRE",
-    "Nathalie",
-    "13/01/1980",
-    "19 rue Solférino, 59000 Lille",
-    "+33 6 39 98 28 84",
-)
 # The file name is the one referenced by the seed; the glazier itself is fictitious.
 GLAZIER = company(
     "Vitrages Express Atlantique",
@@ -4356,13 +4349,13 @@ GLAZIER = company(
 
 @pdf("app-auto-004", "declaration_bris_glace.pdf")
 def _lefebvre_declaration(c: Case) -> DocSpec:
-    p = LEFEBVRE.check(c.field("assure"))
+    p = _motor_customer(c)
     day = c.field("DateDeclaration")
     return DocSpec(
         "Déclaration de sinistre — bris de glace",
         PRV_AUTO,
         day,
-        [("N° sinistre", "SIN-NL-251008-01"), ("Déclaré le", day), ("Contrat", "AUTO-PRV-4410276")],
+        [("N° sinistre", c.motor.number), ("Déclaré le", day), ("Contrat", c.motor.policy.number)],
         [
             Section("Assurée"),
             Fields(
@@ -4372,14 +4365,14 @@ def _lefebvre_declaration(c: Case) -> DocSpec:
                     ("Adresse", p.address),
                     ("Téléphone", p.phone),
                     ("E-mail", p.email),
-                    ("Contrat", "AUTO-PRV-4410276 — tous risques"),
+                    ("Contrat", f"{c.motor.policy.number} — tous risques"),
                 ]
             ),
             Section("Véhicule"),
             Fields(
                 [
-                    ("Véhicule", c.field("vehicule")),
-                    ("Immatriculation", "EK-567-CD"),
+                    ("Véhicule", c.motor.vehicle.label),
+                    ("Immatriculation", c.motor.vehicle.plate),
                     ("Usage", "Privé et trajet travail"),
                     ("Kilométrage", "61 300 km"),
                 ]
@@ -4387,7 +4380,7 @@ def _lefebvre_declaration(c: Case) -> DocSpec:
             Section("Sinistre"),
             Fields(
                 [
-                    ("Date et heure", "05/10/2025 vers 15h10"),
+                    ("Date et heure", f"{french_date(c.motor.loss)} vers 15h10"),
                     ("Lieu", "Autoroute A1 Lille → Paris, km 178"),
                     ("Cause", "Projection de gravillons par un poids lourd"),
                     ("Élément touché", "Pare-brise athermique"),
@@ -4407,7 +4400,7 @@ def _lefebvre_declaration(c: Case) -> DocSpec:
                 [
                     ("Réparateur", f"{GLAZIER.name} (centre de Lille Euralille)"),
                     ("Intervention", "Remplacement du pare-brise le 08/10/2025"),
-                    ("Montant", f"{c.field('montant_facture')} TTC"),
+                    ("Montant", f"{euros(c.motor.amount)} TTC"),
                     ("Franchise", "0,00 € — garantie bris de glace sans franchise"),
                     ("Règlement", "Direct au réparateur (cession de créance)"),
                 ]
@@ -4421,8 +4414,8 @@ def _lefebvre_declaration(c: Case) -> DocSpec:
 
 @pdf("app-auto-004", "facture_carglass.pdf")
 def _lefebvre_invoice(c: Case) -> DocSpec:
-    p = LEFEBVRE.check(c.field("assure"))
-    total = c.money("montant_facture")
+    p = _motor_customer(c)
+    total = c.money("RepairInvoiceTotal")
     lines = [
         Line("Pare-brise athermique avec bande pare-soleil", "1", "u", "372.17"),
         Line("Kit de collage polyuréthane et joint d'encadrement", "1", "u", "24.50"),
@@ -4438,7 +4431,7 @@ def _lefebvre_invoice(c: Case) -> DocSpec:
         "Facture n° VEA-LIL-2025-10-0412",
         GLAZIER,
         "08/10/2025",
-        [("Date", "08/10/2025"), ("Véhicule", "EK-567-CD"), ("Sinistre", "SIN-NL-251008-01")],
+        [("Date", c.created), ("Véhicule", c.motor.vehicle.plate), ("Sinistre", c.motor.number)],
         [
             Columns(
                 [
@@ -4446,9 +4439,9 @@ def _lefebvre_invoice(c: Case) -> DocSpec:
                     (
                         "Véhicule et assurance",
                         [
-                            ("", f"{c.field('vehicule')} — EK-567-CD"),
+                            ("", f"{c.motor.vehicle.label} — {c.motor.vehicle.plate}"),
                             ("", f"Assureur : {PREVAIQ}"),
-                            ("", "Contrat AUTO-PRV-4410276"),
+                            ("", f"Contrat {c.motor.policy.number}"),
                         ],
                     ),
                 ]
@@ -4472,14 +4465,10 @@ def _lefebvre_invoice(c: Case) -> DocSpec:
     )
 
 
-ROUX = Person(
-    "M.", "ROUX", "Frédéric", "27/06/1986", "6 rue Victor Hugo, 33000 Bordeaux", "+33 6 39 98 35 09"
-)
-
-
 @pdf("app-auto-005", "depot_plainte.pdf")
 def _roux_complaint(c: Case) -> DocSpec:
-    p = ROUX.check(c.field("assure"))
+    p = _motor_customer(c)
+    day = french_date(c.motor.loss)
     issuer = Party(
         "Police nationale",
         "Commissariat central de Bordeaux — accueil des plaintes",
@@ -4489,10 +4478,10 @@ def _roux_complaint(c: Case) -> DocSpec:
     return DocSpec(
         "Récépissé de dépôt de plainte",
         issuer,
-        c.field("date_vol"),
+        day,
         [
             ("N° de procédure", "2026/033/001954"),
-            ("Date", f"{c.field('date_vol')} à 10h20"),
+            ("Date", f"{day} à 10h20"),
             ("Unité", "Accueil — plaintes"),
         ],
         [
@@ -4509,9 +4498,9 @@ def _roux_complaint(c: Case) -> DocSpec:
             Fields(
                 [
                     ("Qualification", "Vol de véhicule"),
-                    ("Date des faits", f"Nuit du 14 au {c.field('date_vol')}"),
-                    ("Lieu", f"{c.field('lieu_vol')} — voie publique, devant le domicile"),
-                    ("Véhicule", f"{c.field('vehicule')} — gris foncé — FT-890-EF"),
+                    ("Date des faits", f"Nuit du 14 au {day}"),
+                    ("Lieu", f"{p.address} — voie publique, devant le domicile"),
+                    ("Véhicule", f"{c.motor.vehicle.label} — gris foncé — {c.motor.vehicle.plate}"),
                     ("Kilométrage déclaré", "48 210 km"),
                     ("Clés", "Les deux clés sont en possession du plaignant"),
                     ("Mode opératoire", "Inconnu — aucun débris de verre constaté sur la place"),
@@ -4535,7 +4524,7 @@ def _roux_complaint(c: Case) -> DocSpec:
                     ("Le plaignant", p.full),
                     ("L'agent de police judiciaire", "Gardien de la paix A. LACOSTE"),
                 ],
-                f"Bordeaux, le {c.field('date_vol')}",
+                f"Bordeaux, le {day}",
             ),
         ],
         subtitle="Article 15-3 du Code de procédure pénale",
@@ -4544,7 +4533,7 @@ def _roux_complaint(c: Case) -> DocSpec:
 
 @pdf("app-auto-005", "rapport_expert.pdf")
 def _roux_expert(c: Case) -> DocSpec:
-    p = ROUX.check(c.field("assure"))
+    p = _motor_customer(c)
     damage = c.parsed("damage_assessment", "visual_damage_analysis")
     lines = [
         Line("Colonne de direction et antivol (neiman)", "1", "u", "1050"),
@@ -4559,14 +4548,14 @@ def _roux_expert(c: Case) -> DocSpec:
         "Rapport d'expertise — véhicule volé retrouvé",
         MONDEAL,
         "20/02/2026",
-        [("Rapport", "EXP-2026-0871"), ("Date", "20/02/2026"), ("Sinistre", "SIN-FR-260218-01")],
+        [("Rapport", "EXP-2026-0871"), ("Date", "20/02/2026"), ("Sinistre", c.motor.number)],
         [
             Fields(
                 [
                     ("Mandant", f"{PREVAIQ} — Service Sinistres Automobile"),
                     ("Assuré", p.full),
-                    ("Véhicule", f"{c.field('vehicule')} — FT-890-EF"),
-                    ("Contrat", "AUTO-PRV-5172938"),
+                    ("Véhicule", f"{c.motor.vehicle.label} — {c.motor.vehicle.plate}"),
+                    ("Contrat", c.motor.policy.number),
                     ("Examen", "19/02/2026, contradictoire, garage de Mérignac"),
                     ("Expert", "Sébastien LAFFONT, expert automobile"),
                 ]
@@ -4574,7 +4563,7 @@ def _roux_expert(c: Case) -> DocSpec:
             Section("Historique"),
             Bullets(
                 [
-                    f"{c.field('date_vol')} : vol déclaré (plainte n° 2026/033/001954), kilométrage "
+                    f"{french_date(c.motor.loss)} : vol déclaré (plainte n° 2026/033/001954), kilométrage "
                     "déclaré 48 210 km.",
                     "17/02/2026 : véhicule retrouvé abandonné sur un parking de zone industrielle "
                     "à Mérignac, à environ 15 km du domicile.",
@@ -4610,9 +4599,6 @@ def _roux_expert(c: Case) -> DocSpec:
     )
 
 
-VINCENT = Person(
-    "Mme", "VINCENT", "Émilie", "01/12/1990", "15 rue de France, 06000 Nice", "+33 6 39 98 47 31"
-)
 GIORDANO = Person(
     "M.", "GIORDANO", "Lucas", "23/04/1995", "8 avenue Borriglione, 06100 Nice", "+33 6 39 98 47 58"
 )
@@ -4620,17 +4606,19 @@ GIORDANO = Person(
 
 @pdf("app-auto-006", "constat_amiable.pdf")
 def _vincent_constat(c: Case) -> DocSpec:
+    owner = _motor_customer(c)
+    day = french_date(c.motor.loss)
     a = Vehicle(
-        VINCENT.check(c.field("assure")),
-        c.field("vehicule"),
-        "GH-123-IJ",
+        owner,
+        c.motor.vehicle.label,
+        c.motor.vehicle.plate,
         PREVAIQ,
-        "AUTO-PRV-6024517",
-        "Du 01/02/2025 au 31/01/2026",
+        c.motor.policy.number,
+        c.motor.policy.period,
         "Côté droit",
         "Portière passager rayée, rétroviseur droit cassé",
         "B a changé de file sans clignotant et m'a accrochée sur le côté droit.",
-        licence(VINCENT, "2009"),
+        licence(owner, "2009"),
     )
     b = Vehicle(
         GIORDANO,
@@ -4670,7 +4658,7 @@ def _vincent_constat(c: Case) -> DocSpec:
                 ("Date", "13/08/2025"),
             ]
         ),
-        *quote_blocks(lines, "0.20", c.money("montant_devis"), f"{c.id} devis"),
+        *quote_blocks(lines, "0.20", c.money("EstimateTotal"), f"{c.id} devis"),
         Para(
             "Recours à exercer contre l'assureur du véhicule B (responsabilité du tiers : 100 %).",
             7.8,
@@ -4681,12 +4669,12 @@ def _vincent_constat(c: Case) -> DocSpec:
     return constat(
         c,
         [
-            ("Sinistre", "SIN-EV-250814-01"),
+            ("Sinistre", c.motor.number),
             ("Contrat A", a.contract),
-            ("Date de l'accident", "12/08/2025"),
+            ("Date de l'accident", day),
         ],
-        "12/08/2025",
-        "12/08/2025 vers 18h20",
+        day,
+        f"{day} vers 18h20",
         "Promenade des Anglais, à hauteur du boulevard Gambetta, 06000 Nice",
         "M. Paul ROSSI (+33 6 39 98 14 52)",
         "Non",
@@ -4698,7 +4686,7 @@ def _vincent_constat(c: Case) -> DocSpec:
             "A circule dans la file de gauche ; B, dans la file de droite, change de file "
             "et accroche le côté droit de A.",
         ),
-        "Nice, le 12/08/2025",
+        f"Nice, le {day}",
         annex,
     )
 
@@ -4707,8 +4695,8 @@ def _vincent_constat(c: Case) -> DocSpec:
 def _fournier_declaration(c: Case) -> DocSpec:
     if c.data.get("status") != "error":
         raise ValueError(f"{c.id}: expected the unreadable-scan scenario (status error)")
-    p, day = FOURNIER, c.created
-    model, plate, contract = "Peugeot 2008 (2021)", "GB-318-TC", "AUTO-PRV-7350184"
+    p, day = _motor_customer(c), c.created
+    model, plate, contract = c.motor.vehicle.label, c.motor.vehicle.plate, c.motor.policy.number
     return DocSpec(
         "Déclaration de sinistre automobile",
         PRV_AUTO,
@@ -4736,7 +4724,7 @@ def _fournier_declaration(c: Case) -> DocSpec:
             Section("Sinistre"),
             Fields(
                 [
-                    ("Date et heure", "28/11/2025 vers 18h10"),
+                    ("Date et heure", f"{french_date(c.motor.loss)} vers 18h10"),
                     ("Lieu", "Parking d'un centre commercial, avenue de la Somme, 33700 Mérignac"),
                     ("Nature", "Choc contre un plot en béton en marche arrière"),
                     ("Tiers", "Aucun"),
@@ -4756,20 +4744,10 @@ def _fournier_declaration(c: Case) -> DocSpec:
     )
 
 
-RENARD = Person(
-    "M.",
-    "RENARD",
-    "Christophe",
-    "14/08/1976",
-    "7 rue Ampère, ZA de la Croix-Blanche, 49070 Beaucouzé",
-    "+33 6 39 98 59 68",
-)
-
-
 @pdf("app-auto-008", "declaration_flotte.pdf")
 def _renard_declaration(c: Case) -> DocSpec:
-    RENARD.check(c.field("assure"))
-    company_name = re.search(r"\((?:flotte )?(.+)\)", c.field("assure")).group(1)
+    owner = _motor_customer(c)
+    company_name = "SARL Renard Transport"
     day = c.field("DateDeclaration")
     lines = [
         Line("Bouclier arrière", "1", "u", "520"),
@@ -4782,9 +4760,9 @@ def _renard_declaration(c: Case) -> DocSpec:
         PRV_PRO,
         day,
         [
-            ("N° sinistre", "SIN-CR-260322-01"),
+            ("N° sinistre", c.motor.number),
             ("Déclaré le", day),
-            ("Contrat flotte", "FLT-PRO-2024-0318"),
+            ("Contrat flotte", c.motor.policy.number),
         ],
         [
             Section("Souscripteur"),
@@ -4792,17 +4770,17 @@ def _renard_declaration(c: Case) -> DocSpec:
                 [
                     ("Entreprise", company_name),
                     ("SIRET", fake_siret(company_name)),
-                    ("Adresse", RENARD.address),
-                    ("Gestionnaire", f"{RENARD.full} (gérant)"),
-                    ("Téléphone", RENARD.phone),
+                    ("Adresse", owner.address),
+                    ("Gestionnaire", f"{owner.full} (gérant)"),
+                    ("Téléphone", owner.phone),
                     ("E-mail", "flotte@renard-transport.example.fr"),
                 ]
             ),
             Section("Véhicule et conducteur"),
             Fields(
                 [
-                    ("Véhicule", c.field("vehicule")),
-                    ("Immatriculation", "HJ-456-KL"),
+                    ("Véhicule", c.motor.vehicle.label),
+                    ("Immatriculation", c.motor.vehicle.plate),
                     ("N° de parc", "V07 — utilitaire de livraison"),
                     ("Kilométrage", "68 940 km"),
                     ("Conducteur", "M. Kévin ROBIN, chauffeur-livreur (salarié)"),
@@ -4812,7 +4790,7 @@ def _renard_declaration(c: Case) -> DocSpec:
             Section("Sinistre"),
             Fields(
                 [
-                    ("Date et heure", "20/03/2026 vers 10h15"),
+                    ("Date et heure", f"{french_date(c.motor.loss)} vers 10h15"),
                     (
                         "Lieu",
                         "Quai de livraison d'un client, zone industrielle, 49124 "
@@ -4830,7 +4808,7 @@ def _renard_declaration(c: Case) -> DocSpec:
                 "recul, sont cassés."
             ),
             Section("Chiffrage initial (devis du garage partenaire)"),
-            *quote_blocks(lines, "0.20", c.money("montant_devis"), f"{c.id} devis"),
+            *quote_blocks(lines, "0.20", c.money("EstimateTotal"), f"{c.id} devis"),
             Note(
                 "Validation du responsable de flotte",
                 "En attente : la réparation sera lancée "
@@ -4850,6 +4828,123 @@ def _renard_declaration(c: Case) -> DocSpec:
             ),
         ],
         subtitle="PrevaIQ PRO — flotte automobile",
+    )
+
+
+@pdf("app-auto-009", "declaration_sinistre.pdf")
+@pdf("app-auto-010", "declaration_sinistre.pdf")
+def _two_wheeler_declaration(c: Case) -> DocSpec:
+    case, owner = c.motor, _motor_customer(c)
+    kind = "scooter" if case.vehicle.kind == "scooter" else "moto"
+    return DocSpec(
+        f"Déclaration de sinistre — {kind}",
+        PRV_AUTO,
+        c.created,
+        [("N° sinistre", case.number), ("Déclaré le", c.created), ("Contrat", case.policy.number)],
+        [
+            *declaration_blocks(
+                owner,
+                "Propriétaire",
+                case.policy.number,
+                case.policy.product,
+                french_date(case.customer.since),
+            ),
+            Fields(
+                [
+                    ("Période de garantie", case.policy.period),
+                    ("Franchise dommages", euros(case.policy.deductible)),
+                ]
+            ),
+            Section("Deux-roues assuré"),
+            Fields(
+                [
+                    ("Type", kind.capitalize()),
+                    ("Marque et modèle", case.vehicle.label),
+                    ("Immatriculation", case.vehicle.plate),
+                    ("Usage", "Privé et trajet travail"),
+                ]
+            ),
+            Section("Circonstances"),
+            Fields([("Date du sinistre", french_date(case.loss)), ("Commune", case.customer.city)]),
+            Para(case.summary),
+            Section("Dommages déclarés"),
+            Bullets([area.description for area in case.areas]),
+            Note("Justificatifs", "Devis de l’atelier à transmettre. Aucune photo jointe."),
+            *sworn(case.customer.city, c.created, owner),
+        ],
+    )
+
+
+@pdf("app-auto-009", "devis_reparation.pdf")
+@pdf("app-auto-010", "devis_reparation.pdf")
+def _two_wheeler_quote(c: Case) -> DocSpec:
+    case, owner = c.motor, _motor_customer(c)
+    day = french_date(case.estimate_received)
+    if case.vehicle.kind == "scooter":
+        garage = company(
+            "Atelier des Arceaux",
+            "Entretien et réparation de scooters",
+            "17 rue de la Pinède, 34000 Montpellier",
+            "+33 4 65 71 84 12",
+            "atelier@arceaux.example.fr",
+            "#0E7490",
+        )
+        reference = "AA-260407-48"
+        lines = [
+            Line("Carénage latéral droit", "1", "u", "148"),
+            Line("Rétroviseur droit complet", "1", "u", "54"),
+            Line("Dépose, repose et ajustement des éléments", "1.5", "h", "60"),
+            Line("Fixations et raccord de peinture du carénage", "1", "forfait", "38"),
+        ]
+    else:
+        garage = company(
+            "Moto Atelier de l’Erdre",
+            "Réparation et entretien de motocycles",
+            "9 quai des Ateliers, 44000 Nantes",
+            "+33 2 52 81 59 24",
+            "atelier@erdre.example.fr",
+            "#3B4A5A",
+        )
+        reference = "MAE-260520-17"
+        lines = [
+            Line("Levier d’embrayage gauche", "1", "u", "68"),
+            Line("Rétroviseur gauche complet", "1", "u", "92"),
+            Line("Repose-pied gauche et platine", "1", "u", "116"),
+            Line("Carter moteur gauche", "1", "u", "236"),
+            Line("Dépose, remontage, réglage et contrôle d’étanchéité", "4", "h", "78"),
+            Line("Joint de carter, huile et petites fournitures", "1", "forfait", "76"),
+        ]
+    return DocSpec(
+        f"Devis de réparation n° {reference}",
+        garage,
+        day,
+        [("Date", day), ("Immatriculation", case.vehicle.plate), ("Sinistre", case.number)],
+        [
+            Columns(
+                [
+                    ("Client", [("", owner.full), ("", owner.address), ("", owner.phone)]),
+                    (
+                        "Véhicule",
+                        [
+                            ("", case.vehicle.label),
+                            ("", f"Contrat {case.policy.number}"),
+                            ("", f"Sinistre du {french_date(case.loss)}"),
+                        ],
+                    ),
+                ]
+            ),
+            Section("Détail des réparations"),
+            *quote_blocks(lines, "0.20", c.money("EstimateTotal"), f"{c.id} devis"),
+            Note(
+                "Réserves",
+                "Devis valable 30 jours, sous réserve de démontage et de contrôle. "
+                "Ce devis ne vaut pas accord de prise en charge par l’assureur.",
+            ),
+            Signatures(
+                [("L’atelier", garage.name), ("Bon pour accord", "")],
+                f"{case.customer.city}, le {day}",
+            ),
+        ],
     )
 
 

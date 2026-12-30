@@ -34,6 +34,7 @@ from app.brands import DEFAULT_BRAND, get_brand_profile, get_current_brand_profi
 from app.agents.errors import AgentServiceError
 from app.config import load_settings, validate_settings
 from app.claim_checks import external_checks
+from app.intake import IntakeError, parse_intake
 from app.jurisdiction import application_jurisdiction
 from app.languages import (
     UnsupportedLanguageError,
@@ -326,6 +327,8 @@ class ApplicationListItem(BaseModel):
     protected: bool = False
     file_count: int = 0
     key_fields: Optional[Dict[str, str]] = None
+    # Channel and reference of the send the case was opened from (app/intake.py)
+    intake: Optional[Dict[str, str]] = None
 
 
 class AnalyzeRequest(BaseModel):
@@ -482,6 +485,8 @@ def application_to_dict(app_md: ApplicationMetadata) -> dict:
         "document_stats": app_md.document_stats,
         "batch_summaries": app_md.batch_summaries,
         "orchestration": app_md.orchestration,
+        # Channel the declaration came through (simulated Constaquick send), or None
+        "intake": app_md.intake,
     }
 
 
@@ -1224,6 +1229,7 @@ async def get_applications(
                 protected=a["id"] in PROTECTED_APP_IDS,
                 file_count=a.get("file_count", 0),
                 key_fields=a.get("key_fields"),
+                intake=a.get("intake"),
             )
             for a in apps
         ]
@@ -1423,6 +1429,11 @@ async def submit_application_decision(app_id: str, body: DecisionRequest):
         app_md = load_application(settings.app.storage_root, app_id)
         if not app_md:
             raise HTTPException(status_code=404, detail="Dossier introuvable")
+
+        if app_md.persona == "automotive_claims":
+            from app.claims.api import check_motor_approval
+
+            check_motor_approval(app_md, body.decision)
 
         # Persist decision in application metadata (JSON/Blob)
         if app_md.llm_outputs is None:
@@ -1872,11 +1883,20 @@ async def create_application(
     files: List[UploadFile] = File(...),
     external_reference: Optional[str] = Form(None),
     persona: Optional[str] = Form(None),
+    intake: Optional[str] = Form(None),
 ):
-    """Create a new application with uploaded PDF files."""
+    """Create a new application with uploaded PDF files.
+
+    ``intake`` (JSON, optional) describes the channel the declaration came through, such as a
+    simulated Constaquick send (app/intake.py); it is validated and kept with the case.
+    """
     try:
         if not files:
             raise HTTPException(status_code=400, detail="Aucun fichier fourni")
+        try:
+            intake_record = parse_intake(intake)
+        except IntakeError as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid intake: {exc}") from exc
 
         # Validate file extensions against persona-supported formats
         target_persona = persona or "underwriting"
@@ -1912,6 +1932,7 @@ async def create_application(
             stored_files,
             external_reference=external_reference,
             persona=persona or "underwriting",  # Default to underwriting for backward compat
+            intake=intake_record,
         )
 
         logger.info(
@@ -2380,11 +2401,13 @@ async def analyze_sentiment(app_id: str, force: bool = False):
                 context_parts.append(
                     f"- [{item.get('priority', '')}] {item.get('label', '')}: {item.get('detail', '')}"
                 )
-            dv = fa.get("declaration_verification", {})
+            dv = fa.get("declaration_verification") or {}
             if dv.get("consistency_score") is not None:
                 context_parts.append(
                     f"Concordance déclaration: {round(dv['consistency_score'] * 100)}%"
                 )
+            for question in dv.get("clarification_questions") or []:
+                context_parts.append(f"À préciser avec l’assuré (sans présumer de fraude) : {question}")
 
         # Files info
         n_files = len(app_md.files or [])

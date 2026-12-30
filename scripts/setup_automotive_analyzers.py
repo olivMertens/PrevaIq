@@ -30,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from dotenv import load_dotenv
 
 from app.personas import (  # noqa: E402
+    AUTOMOTIVE_CLAIMS_FIELD_SCHEMA,
     AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA,
     AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION,
 )
@@ -69,6 +70,23 @@ AUTO_CLAIMS_DOC_ANALYZER_SCHEMA = {
         },
         
         # Vehicle Information
+        "ClaimCountry": {
+            "type": "string",
+            "method": "classify",
+            "enum": AUTOMOTIVE_CLAIMS_FIELD_SCHEMA["fields"]["ClaimCountry"]["enum"],
+            "description": AUTOMOTIVE_CLAIMS_FIELD_SCHEMA["fields"]["ClaimCountry"]["description"],
+        },
+        "VehicleType": {
+            "type": "string",
+            "method": "classify",
+            "enum": AUTOMOTIVE_CLAIMS_FIELD_SCHEMA["fields"]["VehicleType"]["enum"],
+            "description": "Insured vehicle only, not the third party. If not established use unknown.",
+        },
+        "LicensePlateNumber": {
+            "type": "string",
+            "method": "extract",
+            "description": "Registration of the insured vehicle only.",
+        },
         "VehicleVIN": {
             "type": "string",
             "method": "extract",
@@ -77,12 +95,12 @@ AUTO_CLAIMS_DOC_ANALYZER_SCHEMA = {
         "VehicleMake": {
             "type": "string",
             "method": "extract",
-            "description": "Vehicle manufacturer (Ford, Toyota, etc.)",
+            "description": "Insured vehicle manufacturer, not the third party.",
         },
         "VehicleModel": {
             "type": "string",
             "method": "extract",
-            "description": "Vehicle model name",
+            "description": "Insured vehicle model and generation if stated.",
         },
         "VehicleYear": {
             "type": "integer",
@@ -173,7 +191,12 @@ AUTO_CLAIMS_DOC_ANALYZER_SCHEMA = {
         "EstimateTotal": {
             "type": "number",
             "method": "extract",
-            "description": "Total repair estimate amount in dollars",
+            "description": AUTOMOTIVE_CLAIMS_FIELD_SCHEMA["fields"]["EstimateTotal"]["description"],
+        },
+        "RepairInvoiceTotal": {
+            "type": "number",
+            "method": "extract",
+            "description": AUTOMOTIVE_CLAIMS_FIELD_SCHEMA["fields"]["RepairInvoiceTotal"]["description"],
         },
         "LaborCost": {
             "type": "number",

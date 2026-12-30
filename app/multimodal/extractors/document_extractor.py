@@ -53,6 +53,7 @@ class VehicleInfo:
     color: Optional[str] = None
     mileage: Optional[int] = None
     license_plate: Optional[str] = None
+    vehicle_type: Optional[str] = None
 
 
 @dataclass
@@ -249,7 +250,8 @@ class DocumentExtractor:
             year=self._get_int(fields, "VehicleYear"),
             color=self._get_string(fields, "VehicleColor"),
             mileage=self._get_int(fields, "VehicleMileage"),
-            license_plate=self._get_string(fields, "LicensePlateNumber"),
+            license_plate=self._get_string(fields, "LicensePlateNumber") or self._get_string(fields, "LicensePlate"),
+            vehicle_type=self._get_string(fields, "VehicleType"),
         )
     
     def _extract_incident(self, fields: Dict[str, Any]) -> IncidentInfo:

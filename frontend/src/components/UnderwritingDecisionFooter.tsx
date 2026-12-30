@@ -13,6 +13,8 @@ interface Props {
   applicationId: string;
   riskLevel?: string;
   hasBlockingFindings?: boolean;
+  /** A motor claim awaiting review cannot be approved even with conditions. */
+  blockConditionalApproval?: boolean;
   onDecisionSubmitted?: (decision: DecisionType) => void;
   position?: 'top' | 'bottom';
 }
@@ -35,6 +37,7 @@ export default function UnderwritingDecisionFooter({
   applicationId,
   riskLevel,
   hasBlockingFindings = false,
+  blockConditionalApproval = false,
   onDecisionSubmitted,
   position = 'bottom',
 }: Props) {
@@ -45,9 +48,15 @@ export default function UnderwritingDecisionFooter({
   const [conditions, setConditions] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const isBlocked = (id: DecisionType) => hasBlockingFindings && (
+    buttons.some(button => button.id === id && button.canBlock)
+    || (blockConditionalApproval && id === 'approve_with_conditions')
+  );
+  // A refresh can require review after an approval was selected, but before submission.
+  const approvalBlocked = isBlocked(decision);
 
   const handleSubmit = async () => {
-    if (!decision) return;
+    if (!decision || approvalBlocked) return;
     setIsSubmitting(true);
     try {
       await submitApplicationDecision(applicationId, {
@@ -86,8 +95,8 @@ export default function UnderwritingDecisionFooter({
       {/* Decision buttons */}
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-sm font-medium text-slate-600 mr-2">{t('yourDecision')}</span>
-        {buttons.map(({ id, Icon, active, idle, canBlock }) => {
-          const disabled = canBlock && hasBlockingFindings;
+        {buttons.map(({ id, Icon, active, idle }) => {
+          const disabled = isBlocked(id);
           return (
             <button
               key={id}
@@ -132,7 +141,7 @@ export default function UnderwritingDecisionFooter({
           </div>
           <button
             onClick={handleSubmit}
-            disabled={isSubmitting}
+            disabled={isSubmitting || approvalBlocked}
             className="self-end flex items-center gap-2 px-5 py-2.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 disabled:opacity-50 transition-colors font-medium"
           >
             <Send className="w-4 h-4" />

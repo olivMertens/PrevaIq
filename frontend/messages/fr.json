@@ -118,12 +118,12 @@
     "alreadyConnected": "Ce compte est déjà utilisé. Veuillez réessayer ou contacter l'administrateur.",
     "splashTitle": "L'atelier IA de l'assurance",
     "splashLead": "Extrayez, analysez et vérifiez les dossiers avec des agents IA coordonnés.",
-    "splashPoint1": "Extraction des documents, analyse des photos et chiffrage auto simulé",
-    "splashPoint2": "Analyse des risques, fraudes et garanties",
+    "splashPoint1": "Documents, photos et chiffrage simulé des réparations auto, moto et scooter",
+    "splashPoint2": "Recevez les constats Constaquick (envoi simulé) et comparez les récits de deux assurés, même en style SMS",
     "splashPoint3": "Réponses sourcées dans les contrats",
     "splashPoint4": "Validation humaine des alertes et de la décision finale (human-in-the-loop)",
     "splashPoint5": "Signalement des incohérences de la déclaration et des suspicions de fraude",
-    "splashFraudNotice": "Toute alerte fraude exige une validation humaine.",
+    "splashFraudNotice": "Une alerte fraude ou un doute sur le véhicule exige une vérification humaine.",
     "entraButton": "Se connecter avec Microsoft Entra ID",
     "entraHint": "Utilisez un compte Microsoft approuvé.",
     "or": "ou",
@@ -166,6 +166,15 @@
     "aiConfidence": "Confiance IA",
     "viewSourceEvidence": "Voir la photo source",
     "vehicleDamageMap": "Localisation des dommages",
+    "vehicleTypes": {
+      "car": "Voiture",
+      "hatchback": "Voiture à hayon",
+      "sedan": "Berline",
+      "suv": "SUV",
+      "scooter": "Scooter",
+      "motorcycle": "Moto",
+      "unknown": "Véhicule non identifié"
+    },
     "bySeverity": "Par gravité",
     "sortBySeverity": "Trier par gravité",
     "sortByCost": "Trier par coût",
@@ -212,6 +221,8 @@
       "unknown": "Zone non précisée"
     },
     "terms": {
+      "inspect": "Inspection requise",
+      "unknown": "Méthode à déterminer",
       "crack": "Fissure",
       "dent": "Enfoncement",
       "scratch": "Rayure",
@@ -226,7 +237,7 @@
       "repair": "Réparation",
       "replace": "Remplacement"
     },
-    "assessmentNote": "Gauche et droite se lisent depuis le siège conducteur. Comparez les dommages aux photos et à la déclaration. Les montants viennent du chiffrage de référence simulé.",
+    "assessmentNote": "Avant en haut, gauche et droite dans le sens de la marche. Sélectionnez un numéro pour vérifier les justificatifs et le chiffrage simulé de la zone.",
     "repairParts": {
       "front_bumper": "Pare-chocs avant",
       "rear_bumper": "Pare-chocs arrière",
@@ -254,6 +265,28 @@
       "rear_quarter_right": "Aile arrière droite",
       "mirror_left": "Rétroviseur gauche",
       "mirror_right": "Rétroviseur droit",
+      "fairing_left": "Carénage gauche",
+      "fairing_right": "Carénage droit",
+      "fork": "Fourche",
+      "front_mudguard": "Garde-boue avant",
+      "headlight": "Phare avant",
+      "tail_light": "Feu arrière",
+      "wheel_front": "Roue avant",
+      "wheel_rear": "Roue arrière",
+      "exhaust": "Échappement",
+      "front_fairing": "Carénage avant",
+      "rear_fairing": "Carénage arrière",
+      "handlebar": "Guidon",
+      "lever_left": "Levier gauche",
+      "lever_right": "Levier droit",
+      "footrest_left": "Repose-pied gauche",
+      "footrest_right": "Repose-pied droit",
+      "engine_cover_left": "Carter moteur gauche",
+      "engine_cover_right": "Carter moteur droit",
+      "fuel_tank": "Réservoir de carburant",
+      "pannier_left": "Valise latérale gauche",
+      "pannier_right": "Valise latérale droite",
+      "frame": "Cadre",
       "side_window_left": "Vitre latérale gauche",
       "side_window_right": "Vitre latérale droite",
       "rocker_panel_left": "Bas de caisse gauche",
@@ -268,11 +301,30 @@
       "includedIn": "Déjà chiffré avec : {zones}",
       "included": "Déjà inclus",
       "notPriced": "Non chiffré",
-      "notPricedHint": "Emplacement trop imprécis pour être chiffré."
+      "notPricedHint": "Vérifiez les justificatifs avant de chiffrer cette zone."
     },
     "estimate": {
       "title": "Chiffrage de référence",
       "simulatedBadge": "Simulé",
+      "subtotal": "Sous-total chiffré TTC",
+      "review": "Vérification humaine requise. Aucune indemnité proposée.",
+      "reason": {
+        "vehicle_conflict": "Les informations sur le véhicule se contredisent. Vérifiez les documents d’origine.",
+        "unknown_vehicle": "Type de véhicule indéterminé. Confirmez-le avant de chiffrer les réparations.",
+        "unassigned_vehicle": "Plusieurs véhicules sur la photo. Demandez une vue qui identifie le véhicule assuré avant de chiffrer ses dégâts.",
+        "incompatible_parts": "Certaines pièces ne correspondent pas au véhicule identifié.",
+        "side_conflict": "Une pièce et sa zone indiquent des côtés opposés. Vérifiez la gauche et la droite depuis le poste de conduite avant de chiffrer.",
+        "inspection_required": "Une inspection est nécessaire pour évaluer les réparations.",
+        "incomplete_damage": "Le relevé des dommages est incomplet."
+      },
+      "source": {
+        "document": "Identification : document",
+        "photo": "Identification : photo",
+        "catalogue": "Identification : catalogue",
+        "explicit": "Identification : type déclaré",
+        "legacy": "Identification : ancien dossier",
+        "unknown": "Source d’identification inconnue"
+      },
       "missingParts": "Aucune pièce à réparer n’a pu être identifiée. Ajoutez une photo plus précise ou un devis détaillé avant d’évaluer l’indemnisation.",
       "intro": "Tarifs inventés mais cohérents : prix des pièces selon la gamme de la marque, taux horaires T1 à T3 du garage, peinture, ingrédients et TVA {vat}. Le même dossier donne toujours le même chiffrage.",
       "vehicle": "Véhicule",
@@ -307,6 +359,7 @@
       "deductible": "Franchise",
       "deductibleUnknown": "Franchise non trouvée dans le dossier",
       "net": "Net à indemniser",
+      "referenceNet": "Net indicatif — validation en attente",
       "feeCodes": {
         "towing": "Remorquage",
         "adas_calibration": "Calibrage des aides à la conduite (ADAS)",
@@ -331,7 +384,7 @@
         "review": "À vérifier : proche de la valeur du véhicule",
         "economic_total_loss": "Véhicule économiquement irréparable (VEI)"
       },
-      "unpriced": "{count, plural, one {# zone non chiffrée} other {# zones non chiffrées}} : emplacement trop imprécis"
+      "unpriced": "{count, plural, one {# zone non chiffrée} other {# zones non chiffrées}}"
     }
   },
   "labs": {
@@ -432,7 +485,7 @@
     "descriptions": {
       "underwriting": "Poste de travail de souscription pour le traitement des demandes et documents médicaux",
       "life_health_claims": "Poste de travail de traitement des sinistres santé : vérification d'éligibilité et adjudication",
-      "automotive_claims": "Poste de travail multimodal d'évaluation des dommages automobiles avec traitement d'images, vidéos et documents",
+      "automotive_claims": "Évaluation des dommages auto, moto et scooter à partir de photos, vidéos et documents",
       "property_casualty_claims": "Ancien module IARD : utiliser Sinistres Habitation à la place",
       "habitation_claims": "Poste de travail de traitement des sinistres habitation : dégâts des eaux, tempêtes et catastrophes naturelles, avec photos et documents",
       "mortgage": "Poste de travail de souscription hypothécaire avec vérifications de conformité HCSF"
@@ -1007,6 +1060,7 @@
       "low_extraction_quality": "Qualité d'extraction faible",
       "unverified_llm_fields": "Champs extraits par LLM à vérifier",
       "low_confidence": "Confiance moyenne faible",
+      "motor_estimate": "Chiffrage du véhicule à vérifier",
       "composite_conflict": "Document composite à contrôler",
       "extraction_budget_exhausted": "Budget d'extraction épuisé",
       "analysis_errors": "Erreurs d'analyse",
@@ -1185,6 +1239,9 @@
     },
     "fields": {
       "NomAssure": "Nom de l'assuré",
+      "Claimant": "Déclarant",
+      "CauseOfLoss": "Cause du sinistre",
+      "TimeOfLoss": "Heure du sinistre",
       "AssuréNom": "Nom de l'assuré",
       "AssuréPrenom": "Prénom de l'assuré",
       "AdresseAssure": "Adresse de l'assuré",
@@ -1344,6 +1401,7 @@
     "timeline": {
       "waiting": "En attente de traitement des documents",
       "incident": "Sinistre : {nature}",
+      "incidentOnly": "Sinistre",
       "incidentLocation": "Survenu — {location}",
       "incidentNoLocation": "Survenu",
       "damage": "Constatation des dégâts",
@@ -3011,9 +3069,13 @@
     "riskScore": "Score de risque",
     "siuReferral": "⚠ Renvoi recommandé au Service Investigation (SIU)",
     "imageAnalysis": "Analyse d'authenticité des images",
+    "vehicleObservations": "Observations par véhicule",
+    "causeIndicators": "Compatibilité avec le récit et limites",
     "declarationCheck": "Vérification déclaration vs preuves",
     "declarationConsistent": "Déclaration cohérente avec les preuves visuelles",
     "declarationInconsistent": "Incohérences détectées entre déclaration et photos",
+    "declarationUnresolved": "Informations insuffisantes pour conclure",
+    "clarificationQuestions": "À préciser avec l’assuré",
     "declared": "Déclaré",
     "observed": "Observé",
     "indicators": "Indicateurs de fraude",
@@ -3366,13 +3428,13 @@
       },
       "auto": {
         "label": "Sinistres Auto",
-        "summary": "Collision déclarée — portière enfoncée — email client, réponse assureur et photo du dégât\nDémo parking-impact — 2 PDF + 1 photo ; constat signé et informations véhicule non fournis",
+        "summary": "Démo à déposer « parking-impact » : portière de voiture enfoncée, deux courriels PDF et une photo. Ni constat signé ni renseignements sur le véhicule. Les dossiers moto et scooter sont distincts et ne sont pas proposés dans ce dépôt.",
         "emptyDemo": "Client 360 préchargé",
         "steps": [
           {
             "title": "1. Sélectionner \"Sinistres Auto\"",
             "detail": "Sélecteur de persona en haut → groupe \"Sinistres\" → \"Sinistres Auto\" (pictogramme voiture).",
-            "tip": "Le RAG cherche dans les CG Auto et CG Flotte Auto indexées."
+            "tip": "Deux dossiers français distincts comportent chacun une déclaration et un devis en PDF, sans photo : scooter Honda PCX 125 (côté droit, 246 € versés) et moto Honda CB500F (côté gauche, expertise en attente). Aucun des deux ne fait partie de ce dépôt."
           },
           {
             "title": "2. Uploader les documents",
@@ -3381,12 +3443,12 @@
           },
           {
             "title": "3. Traitement IA multimodal",
-            "detail": "① Extraction → lit les deux emails PDF\n② Analyse multimodale → analyse la photo du dégât déposée séparément\n③ Faites défiler l’aperçu Auto jusqu’au schéma du véhicule. Ouvrez une zone pour comparer la réparation proposée et ses pièces chiffrées avec la photo et la déclaration. Gauche et droite se lisent depuis le siège conducteur.\n\nLes pièces jointes mentionnées dans les emails ne sont pas intégrées aux PDF. La demande d'attestation scolaire est distincte du sinistre auto."
+            "detail": "Dans l’aperçu, comparez la déclaration et la photo déposée séparément. Les PDF ne contiennent pas les pièces jointes citées dans les courriels. Vérifiez le type de véhicule et la source d’identification. Si le véhicule est identifié, le schéma montre la voiture, le scooter ou la moto de dessus, avant en haut. Sélectionnez un numéro pour voir la zone, la réparation ou le remplacement et la photo source si elle existe."
           },
           {
             "title": "4. Résultats & responsabilité",
-            "detail": "• Responsabilité → à établir à partir du constat signé et des circonstances\n• Réparations → chiffrage de référence simulé des pièces endommagées (pièces, main-d'œuvre, peinture, TVA, franchise). Sans informations véhicule, il applique des tarifs généralistes ; à valider par un expert\n• IRSA → vérifier l'applicabilité ; aucune répartition automatique sans tiers documenté\n• Indicateurs de fraude → comparer déclaration et photo ; une pièce manquante ne prouve pas une fraude",
-            "tip": "Sur le schéma et les fiches, « Déjà inclus » indique un coût compté dans une autre zone. « Non chiffré » signifie que les informations sont insuffisantes. Si aucune zone ne peut être chiffrée, aucune indemnité n’est proposée."
+            "detail": "Comparez le chiffrage simulé au devis : pièces, main-d’œuvre, peinture, TVA et, le cas échéant, remorquage ou contrôle de géométrie. « Déjà inclus » indique un coût compté dans une autre zone. « Non chiffré » ne veut pas dire zéro. Vérifiez la responsabilité et l’application de l’IRSA à partir du constat signé et des informations sur le tiers. Une pièce manquante ne prouve pas une fraude.",
+            "tip": "Véhicule inconnu ou informations contradictoires : vérifiez les documents avant tout chiffrage. Dommages incomplets, pièces incompatibles ou inspection requise : le sous-total éventuel n’est pas une indemnité. Laissez la décision en attente de vérification humaine."
           },
           {
             "title": "5. Ask IQ — Questions auto",
@@ -3395,6 +3457,95 @@
           {
             "title": "6. Décision sinistre auto",
             "detail": "Garder la décision en attente jusqu'à vérification du constat signé, des informations véhicule, du contrat et du devis. Ne pas inventer de franchise, d'article de police, de verdict de réparabilité ou de recours tiers à partir de la seule photo."
+          }
+        ]
+      },
+      "auto-pair": {
+        "label": "Sinistres Auto · Deux véhicules",
+        "summary": "Quatre accidents fictifs, chacun raconté sur formulaire et en style SMS. Comparez les faits, pas l’orthographe. La photo montre les véhicules après déplacement. Pour la gauche et la droite, regardez vers l’avant de chaque véhicule, même en marche arrière.",
+        "choose": "Choisir un lieu de sinistre",
+        "enlarge": "Agrandir la scène de {city} dans un nouvel onglet",
+        "formatLabel": "Forme du récit",
+        "declaration": "Formulaire",
+        "message": "Message de l’assuré",
+        "preview": "Extrait du message original",
+        "instructions": "A, B et C sont des versions du récit du même assuré. Créez un dossier par essai avec la photo et un seul PDF. Pour confronter deux conducteurs, ouvrez « Deux assurés ».",
+        "photo": "Photo commune (PNG)",
+        "pdf": "Déclaration {variant} (PDF)",
+        "messagePdf": "Message {variant} (PDF)",
+        "reveal": "Voir le corrigé après les essais",
+        "expected": "Récit compatible avec la photo : {variant}.",
+        "clarificationCase": "Message C : « PC a drte » ne permet pas d’identifier le véhicule ni le point de vue. Demandez : « De quel véhicule parlez-vous et de quel côté, depuis le siège du conducteur ? » Laissez la comparaison en attente, sans noter d’écart.",
+        "sketch": "Premier contact possible, vu de dessus, sans échelle. Bleu : assuré. Vert : tiers. Triangle : avant du véhicule. Flèche : déplacement, sans flèche : à l’arrêt. Point orange : contact. La photo ne prouve pas les trajectoires.",
+        "scenes": {
+          "niort": { "vehicles": "Clio bleue et citadine grise", "check": "Selon Maëlle, la Clio recule vers la Peugeot arrêtée, décalée à droite. Arrière droit de la Clio contre avant gauche de la Peugeot : les frottements et le feu droit cassé concordent avec A. La photo prise après déplacement ne prouve pas que la Peugeot était à l’arrêt." },
+          "chauray": { "vehicles": "Scooter blanc et voiture rouge", "check": "La voiture rouge foncé, et non bleue, sort en biais de la droite. Son avant droit peut frôler le carénage arrière droit du scooter. Les traces blanches et rouges concordent. La chute à l’arrêt est distincte du choc ; la cause du bris du rétroviseur reste à vérifier." },
+          "la-rochelle": { "vehicles": "Moto rouge et fourgonnette blanche", "check": "En longeant la fourgonnette par la gauche, la moto lui présente son côté droit, hors champ. Le flanc gauche de la fourgonnette est marqué et enfoncé. Le carter gauche de la moto a pu racler le sol lors de la chute, pas le flanc du fourgon." },
+          "nantes": { "vehicles": "SUV jaune et citadine noire", "check": "La citadine vient de gauche et tourne à sa droite. Son avant gauche peut toucher la porte avant gauche du SUV. Le SUV continue d’avancer : les traces se prolongent vers la porte arrière. Les portes ne sont pas intactes." }
+        },
+        "steps": [
+          {
+            "title": "1. Dans Sinistres Auto, créer un dossier par récit",
+            "detail": "Choisissez un lieu puis un format. Déposez le PNG original et un seul PDF, sans archive ni capture d’écran. Pour un essai supplémentaire, choisissez Niort → Message de l’assuré → Message C.",
+            "tip": "Les photos générées par IA portent des identifiants de contenu C2PA. Réutilisez la même photo du lieu à chaque essai. Ne l’ajoutez pas aux dossiers Honda sans photo."
+          },
+          {
+            "title": "2. Lancer l’analyse fraude et comparer les rapports",
+            "detail": "Dans le rapport complet, consultez Observations par véhicule puis Vérification déclaration vs preuves. À lettre identique, les faits retenus devraient rester les mêmes, y compris après une rectification. Distinguez les questions à poser des écarts entre Déclaré et Observé. Un écart ne prouve pas une fraude."
+          },
+          {
+            "title": "3. Ask IQ → Investigation Fraude",
+            "detail": "Demandez : « Quelles zones ont pu se toucher ? Distingue le premier contact, une éventuelle chute et les positions après déplacement. Quelle vue manque ? » Ouvrez ensuite le corrigé. Le croquis illustre une hypothèse, pas une décision de l’agent."
+          }
+        ]
+      },
+        "auto-constaquick": {
+          "label": "Sinistres Auto · Réception Constaquick",
+          "summary": "Un gestionnaire reçoit des constats amiables envoyés depuis Constaquick, l’application mobile de constat. Camille Durand (Issy-les-Moulineaux) et Maëlle Verdier (Niort) ont déjà envoyé leur déclaration ; celle de Luc Gautier, l’autre conducteur de Niort, arrive pendant la démo. Envois simulés, personnes fictives.",
+          "steps": [
+            {
+              "title": "1. Sinistres Auto → Déclarations reçues",
+              "detail": "Sur l’accueil Sinistres Auto, chaque déclaration indique le véhicule, l’accident, la référence CQ-…, les cases du constat encore à compléter et les signatures à recueillir. « Voir le PDF » ouvre la déclaration telle que Constaquick l’a produite.",
+              "tip": "Les PDF viennent du vrai générateur de Constaquick (scripts/generate_constaquick_envois.py) ; les fichiers sont dans frontend/public/demo/constaquick/."
+            },
+            {
+              "title": "2. Créer le dossier de Maëlle",
+              "detail": "Cliquez sur « Créer le dossier » : PrevaIQ crée un dossier avec le PDF et la photo, puis lance l’extraction et l’analyse. Le dossier ouvert affiche le bandeau « Reçu via Constaquick » avec la référence, l’heure d’envoi et les cases à compléter."
+            },
+            {
+              "title": "3. Simuler l’envoi de Luc",
+              "detail": "De retour à l’accueil, cliquez sur « Simuler l’envoi de Luc Gautier ». Sa déclaration arrive et sa ligne indique « Même accident que la déclaration de Maëlle Verdier » : même date, et chacun cite la plaque de l’autre. Créez son dossier.",
+              "tip": "Le rapprochement est seulement signalé : PrevaIQ ne relie ni ne fusionne les dossiers."
+            },
+            {
+              "title": "4. Analyse et faits → Rapprochement",
+              "detail": "Dans le dossier de Maëlle, sélectionnez celui de Luc puis cliquez sur « Comparer les déclarations ». Lisez les extraits en vis-à-vis : Maëlle pense que la 208 était arrêtée, Luc dit qu’il avançait encore. Rien n’est enregistré dans les dossiers."
+            }
+          ]
+        },
+      "auto-cross": {
+        "label": "Sinistres Auto · Deux assurés",
+        "summary": "Niort, le 23/04/2026. Maëlle Verdier conduisait la Clio et Luc Gautier la 208. Ces deux clients fictifs déclarent chacun le même accident. Quel point faut-il éclaircir avant de se prononcer ?",
+        "enlarge": "Agrandir la photo commune de Niort dans un nouvel onglet",
+        "caption": "Photo de synthèse après déplacement des voitures. Ce n’est pas une vue du choc.",
+        "download": "Déclaration de {name} (PDF)",
+        "reveal": "Voir les points à relever dans cet exercice",
+        "why": "Même date, même lieu et conducteurs cités réciproquement. 15 h 20 et environ 15 h 22 sont compatibles. Les deux récits situent le contact entre l’arrière droit de la Clio qui reculait et l’avant gauche de la 208.",
+        "question": "Au premier contact, la 208 était-elle déjà arrêtée ? Maëlle le pense. Luc dit qu’il freinait mais avançait encore.",
+        "limit": "Luc dit ne pas avoir regardé le feu de la Clio. Il ne nie pas qu’il soit cassé. La photo prise après le demi-tour ne permet pas de départager les récits. Aucun de ces éléments ne prouve une fraude.",
+        "steps": [
+          {
+            "title": "1. Dans Sinistres Auto, créer deux dossiers distincts",
+            "detail": "Créez un dossier avec le PDF de Maëlle (Clio) et un autre avec celui de Luc (208). Joignez le même PNG original à chacun. Attendez la fin du traitement des deux dossiers.",
+            "tip": "Le PDF de Maëlle reprend son message A. Son message B n’est pas la déclaration de Luc."
+          },
+          {
+            "title": "2. Analyse et faits → Rapprochement",
+            "detail": "Ouvrez le dossier de Maëlle, sélectionnez celui de Luc et cliquez sur « Comparer les déclarations ». Dépliez les repères de l’accident puis lisez les extraits en vis-à-vis. Le rapprochement ne modifie aucun dossier."
+          },
+          {
+            "title": "3. Demander une précision à chacun",
+            "detail": "Distinguez le premier contact des manœuvres qui ont suivi. Demandez à chacun de décrire le mouvement des véhicules à cet instant, sans lui communiquer la version de l’autre. Le corrigé est pédagogique, pas une réponse de l’IA."
           }
         ]
       },
@@ -4074,6 +4225,7 @@
       "tabs": {
         "summary": "Synthèse IA",
         "fraud": "Fraude",
+        "comparison": "Rapprochement",
         "web": "Vérification Web IQ",
         "cover": "Couverture et montants",
         "evidence": "Pièces",
@@ -4090,6 +4242,51 @@
       "conditions": "Conditions",
       "cancel": "Annuler",
       "saving": "Enregistrement…"
+    },
+    "comparison": {
+      "title": "Deux déclarations, un même accident ?",
+      "scope": "L’IA compare uniquement les récits écrits des dossiers choisis. Elle ne fusionne pas les dossiers et n’y enregistre pas le résultat.",
+      "current": "Dossier ouvert",
+      "other": "Dossier de l’autre assuré",
+      "choose": "Choisir un autre dossier auto",
+      "empty": "Aucun autre dossier auto n’est prêt. Ajoutez la déclaration de l’autre assuré dans un dossier distinct et attendez la fin du traitement.",
+      "compare": "Comparer les déclarations",
+      "loading": "Lecture des deux récits…",
+      "match": {
+        "possible": "Même accident possible, à confirmer",
+        "insufficient": "Repères insuffisants pour rapprocher les dossiers",
+        "incompatible": "Les repères de l’accident divergent"
+      },
+      "review": "Vérifiez les extraits avant de contacter chacun séparément. Un écart ne prouve ni fraude ni responsabilité.",
+      "noComparison": "Vérifiez les repères ci-dessous. Les circonstances et dégâts ne sont pas comparés.",
+      "noDetails": "Les récits ne permettent pas de comparer d’autres faits.",
+      "anchors": "Repères de l’accident",
+      "toCheck": "Points à éclaircir",
+      "common": "Points communs et précisions compatibles",
+      "noQuote": "Aucun extrait sur ce point",
+      "status": {
+        "agreement": "Concordance",
+        "compatible": "Compatible",
+        "conflict": "Désaccord",
+        "unclear": "À préciser"
+      },
+      "topic": {
+        "date": "Date",
+        "time": "Heure",
+        "location": "Lieu",
+        "parties": "Conducteurs et véhicules",
+        "movement": "Mouvement au premier contact",
+        "contact": "Zones de contact",
+        "damage": "Dégâts signalés",
+        "sequence": "Moment de la prise de vue"
+      },
+      "errors": {
+        "same_claim": "Ces dossiers renvoient au même assuré, au même sinistre déclaré ou au même texte. Choisissez la déclaration de l’autre conducteur.",
+        "statement_required": "Il faut une déclaration écrite exploitable dans chaque dossier. Vérifiez les pièces et terminez leur extraction.",
+        "claim_not_found": "Un dossier auto n’est plus accessible. Actualisez la liste des dossiers.",
+        "unverified_comparison": "La réponse de l’IA n’a pas pu être vérifiée dans les documents. Relancez la comparaison ou consultez les originaux.",
+        "comparison_unavailable": "La comparaison est indisponible. Réessayez dans un instant."
+      }
     },
     "fraudTab": {
       "rerun": "Relancer l'analyse",
@@ -4253,5 +4450,55 @@
     "presentation": "Les mentions démo et simulation sont réservées à l'administration. Les vues client utilisent des libellés neutres de perspectives météo. La provenance synthétique reste conservée dans les données et le contexte des agents.",
     "guideTitle": "Guide administrateur",
     "guide": "Autoriser les résultats synthétiques, choisir le scénario correspondant à la chocolaterie, à l'horlogerie ou à la cave à vin, puis enregistrer et valider la simulation. Dans Météo et carte, le client peut générer des perspectives météo et explorer graphique horaire, chronologie, provenance et suggestions de revue. Les détails du mode sont visibles uniquement ici dans l'administration ; les données et le contexte des agents conservent la provenance synthétique. Les preuves réelles restent séparées. Désactiver la simulation et enregistrer pour revenir au modèle réel. Tester la connexion Azure réelle effectue de vrais contrôles des dépendances."
-  }
+  },
+    "constaquick": {
+      "title": "Déclarations reçues",
+      "source": "Constaquick · envoi simulé, données fictives",
+      "intro": "Constats amiables préparés dans l’application Constaquick et adressés à {insurer}. Créez un dossier pour lancer l’extraction et l’analyse.",
+      "simulate": "Simuler l’envoi de {name}",
+      "receiving": "Réception en cours…",
+      "received": "Nouvelle déclaration Constaquick : {name}",
+      "loadError": "Les déclarations Constaquick de démonstration sont introuvables.",
+      "openError": "Impossible de récupérer les pièces de la déclaration {reference}.",
+      "new": "Nouveau",
+      "accident": "Accident du {date} à {time} · {place}",
+      "otherParty": "Autre conducteur : {name}, {vehicle} ({insurer})",
+      "sameAccident": "Même accident que la déclaration de {name}",
+      "toComplete": "À compléter sur le constat",
+      "box": "Case {section} · {name}",
+      "boxVehicle": "Case {section} {vehicle} · {name}",
+      "signatures": "{count, plural, =0 {Aucune signature à recueillir} one {# signature à recueillir sur place} other {# signatures à recueillir sur place}}",
+      "sentAt": "Envoyée le {date}",
+      "content": "{pages, plural, one {PDF d’# page} other {PDF de # pages}} · {photos, plural, one {# photo} other {# photos}}",
+      "viewPdf": "Voir le PDF",
+      "createCase": "Créer le dossier",
+      "creating": "Création…",
+      "openCase": "Ouvrir le dossier",
+      "banner": {
+        "title": "Reçu via Constaquick",
+        "simulated": "Envoi simulé",
+        "reference": "Référence {reference}",
+        "sentAt": "Envoyé le {date}",
+        "caseNumber": "N° dans l’accusé de réception : {caseNumber}",
+        "incomplete": "Constat incomplet à l’envoi",
+        "complete": "Aucune case signalée à compléter à l’envoi"
+      },
+      "boxes": {
+        "1": "Date et heure de l’accident",
+        "2": "Lieu",
+        "3": "Blessés même légers",
+        "4": "Dégâts matériels autres qu’aux véhicules A et B",
+        "5": "Témoins",
+        "6": "Preneur d’assurance / assuré",
+        "7": "Véhicule",
+        "8": "Société d’assurance",
+        "9": "Conducteur",
+        "10": "Point de choc initial",
+        "11": "Dégâts apparents",
+        "12": "Circonstances",
+        "13": "Croquis de l’accident",
+        "14": "Mes observations",
+        "15": "Signature des conducteurs"
+      }
+    }
 }

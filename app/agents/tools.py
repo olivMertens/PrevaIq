@@ -17,6 +17,12 @@ import time
 from typing import Any, Iterable
 
 from ..claim_checks import claim_search_place, extracted_value, search_place, web_check_relevant
+from ..claim_narrative import (
+    MOTOR_READING_RULES,
+    READING_RULES,
+    declaration_excerpt,
+    declaration_source_text as _declaration_source_text,
+)
 from ..jurisdiction import FRANCE, Jurisdiction, application_jurisdiction
 from ..telemetry import record_span_error, start_span
 from ..utils import setup_logging
@@ -107,6 +113,32 @@ def _fraud_risk_band(score: float) -> str:
     return "LOW"
 
 
+def _declaration_match(declaration: dict) -> dict:
+    """Normalize both model and saved shapes before scoring a declaration."""
+    if not isinstance(declaration, dict):
+        raise ValueError("Expected an object for declaration verification")
+    match = declaration.get("declaration_match", declaration)
+    if not isinstance(match, dict):
+        raise ValueError("Expected an object for declaration_match")
+    questions = match.get("clarification_questions")
+    if isinstance(questions, str):
+        questions = [questions]
+    if questions is not None:
+        if not isinstance(questions, list) or not all(isinstance(q, str) for q in questions):
+            raise ValueError("Expected clarification questions as text")
+        match["clarification_questions"] = list(
+            dict.fromkeys(q.strip() for q in questions if q.strip())
+        )[:3]
+        if match["clarification_questions"]:
+            # An unresolved point cannot lower consistency or erase a separate contradiction.
+            match["overall_consistent"] = False if match.get("discrepancies") else None
+    if match.get("overall_consistent") is None and (
+        "overall_consistent" in match or "consistency_score" in match
+    ):
+        match["consistency_score"] = None
+    return match
+
+
 def _reconcile_fraud_assessment(data: Any, language: str = "en") -> Any:
     """Deterministically reconcile fraud output so verdicts, the overall risk score
     and the risk band stay coherent with the underlying evidence.
@@ -171,11 +203,19 @@ def _reconcile_fraud_assessment(data: Any, language: str = "en") -> Any:
     decl = data.get("declaration_verification")
     decl_consistency = 1.0
     decl_inconsistent = False
+    decl_scored = False
     if isinstance(decl, dict):
-        decl_match = decl.get("declaration_match")
-        decl_match = decl_match if isinstance(decl_match, dict) else decl
+        decl_match = _declaration_match(decl)
+        decl_scored = decl_match.get("consistency_score") is not None
         decl_consistency = _clamp01(_safe_float(decl_match.get("consistency_score"), 1.0))
         decl_inconsistent = decl_match.get("overall_consistent") is False
+        concordance = overall.get("dossier_concordance")
+        if (
+            decl_match.get("overall_consistent") is None
+            and isinstance(concordance, dict)
+            and not concordance.get("field_checks")
+        ):
+            overall.pop("dossier_concordance")
 
     floor = 0.0
     if analysed_count:
@@ -232,9 +272,13 @@ def _reconcile_fraud_assessment(data: Any, language: str = "en") -> Any:
                 {
                     "label": localized_message("fraud_inconsistent_declaration_label", language),
                     "priority": "medium",
-                    "detail": localized_message(
-                        "fraud_inconsistent_declaration_detail", language
-                    ).format(score=int(decl_consistency * 100)),
+                    "detail": (
+                        localized_message("fraud_inconsistent_declaration_detail", language).format(
+                            score=int(decl_consistency * 100)
+                        )
+                        if decl_scored
+                        else localized_message("fraud_declaration_unscored", language)
+                    ),
                 }
             )
         if synthesised:
@@ -407,7 +451,7 @@ def _fallback_policy_search(settings, query: str, category: str, jurisdiction: s
     )
 
 
-def get_application_summary(application_id: str) -> str:
+def get_application_summary(application_id: str, *, include_fraud: bool = True) -> str:
     """Retrieve a comprehensive summary of the insurance application or claim.
 
     Use this tool when the user asks about a specific application's
@@ -416,6 +460,7 @@ def get_application_summary(application_id: str) -> str:
 
     Args:
         application_id: The application ID (e.g. 'a1b2c3d4').
+        include_fraud: Include the previous fraud report unless running a fresh comparison.
 
     Returns:
         Formatted summary including extracted fields, AI analysis,
@@ -447,6 +492,8 @@ def get_application_summary(application_id: str) -> str:
         try:
             section_lines: list[str] = []
             for section, subs in app_md.llm_outputs.items():
+                if not include_fraud and section == "fraud_detection":
+                    continue
                 if not subs or not isinstance(subs, dict):
                     continue
                 for sub, output in subs.items():
@@ -489,7 +536,7 @@ def get_application_summary(application_id: str) -> str:
 
     # ── Fraud analysis ──
     fa = app_md.fraud_analysis
-    if fa:
+    if fa and include_fraud:
         try:
             oa = fa.get("overall_assessment", {}) or {}
             parts.append("\n### Analyse anti-fraude")
@@ -517,6 +564,8 @@ def get_application_summary(application_id: str) -> str:
             dv = fa.get("declaration_verification", {}) or {}
             if dv.get("consistency_score") is not None:
                 parts.append(f"- **Concordance déclaration** : {_pct(dv['consistency_score'])}%")
+            for question in dv.get("clarification_questions") or []:
+                parts.append(f"- **À préciser avec l’assuré** : {question}")
 
             # Web intelligence (nested in fraud_analysis)
             wi = fa.get("web_intelligence")
@@ -720,6 +769,7 @@ def analyze_section(
         doc_md,
         underwriting_policies=policies,
         language=language,
+        persona=persona,
     )
 
     # Store result
@@ -993,9 +1043,7 @@ def get_image_descriptions(application_id: str) -> str:
     # Image pages hold the vision description (structured for vehicle photos).
     image_descriptions = []
     for page in app_md.markdown_pages or []:
-        if not str(page.get("file", "")).lower().endswith(
-            (".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp")
-        ):
+        if os.path.splitext(str(page.get("file", "")))[1].lower() not in _FRAUD_IMAGE_EXTENSIONS:
             continue
         description = str(page.get("markdown") or "").strip()
         if description:
@@ -1374,11 +1422,11 @@ def get_document_sentiment(application_id: str) -> str:
 def get_repair_estimate(application_id: str) -> str:
     """Get the reference repair estimate of a motor claim: parts, labour, paint, VAT, payout.
 
-    Use this tool for automotive claims when the user asks how much the repairs cost, how
+    Use this tool for car, motorcycle and scooter claims when the user asks how much repairs cost, how
     the damage amount or the payout is computed, whether the garage quote is consistent,
     which parts are replaced or repaired, or whether the vehicle is an economic total loss.
     The prices are simulated but consistent with the make, the vehicle age and the market;
-    say so when quoting them.
+    say so when quoting them. Report review_reasons. Never infer a payment when settlement is null.
 
     Args:
         application_id: The application ID.
@@ -1414,7 +1462,41 @@ def get_damage_areas_multimodal(application_id: str) -> str:
     if not app_md:
         return f"Application {application_id} introuvable."
 
-    # Extract damage areas from extracted_fields (automotive-specific)
+    if app_md.persona == "automotive_claims":
+        from ..claims.api import _extract_damage_areas_from_metadata
+        from ..claims.motor_vehicles import insured_photos
+        from ..vehicle_photo_analysis import damage_summary_text
+
+        areas = _extract_damage_areas_from_metadata(app_md, app_md.id)
+        photos = [
+            {"file": page.get("file"), "observations": damage_summary_text(page["image_analysis"])}
+            for page in insured_photos(app_md)
+            if page["image_analysis"]["fields"].get("DamageDetected") is not False
+        ]
+        evidence_keys = (
+            "location",
+            "severity",
+            "parts",
+            "damage_types",
+            "description",
+            "source_media_id",
+            "clarification_required",
+        )
+        return json.dumps(
+            {
+                "damage_areas": [
+                    {key: area[key] for key in evidence_keys if key in area} for area in areas
+                ],
+                "photo_evidence": photos[:10],
+                "instructions": (
+                    "Only photo_evidence describes observations on images. Ask about unresolved "
+                    "areas instead of guessing parts. For costs use get_repair_estimate."
+                ),
+            },
+            ensure_ascii=False,
+        )
+
+    # Legacy non-motor files store observations as extracted fields.
     damage_areas = []
     if app_md.extracted_fields:
         for key, field in app_md.extracted_fields.items():
@@ -2020,8 +2102,8 @@ def analyze_image_fraud(
     Args:
         application_id: The application/claim ID.
         filename: Specific image filename to analyze (if empty, analyzes all images).
-        declaration_text: Customer's written claim declaration to cross-check
-                         against photos. If empty, uses the extracted document text.
+        declaration_text: Explicit alternative customer statement only. Leave empty to check
+                         the uploaded documents. Never pass a handler's question or chat history.
         reasoning_effort: Reasoning effort for the reasoning model (low, medium, high).
                          Higher effort = more thorough but slower analysis.
 
@@ -2167,7 +2249,9 @@ async def _fraud_orchestrator(
     async def _context_branch() -> dict:
         context = {}
         try:
-            summary = await asyncio.to_thread(get_application_summary, application_id)
+            summary = await asyncio.to_thread(
+                get_application_summary, application_id, include_fraud=False
+            )
             context["application_summary"] = summary
         except Exception as exc:
             logger.warning("Context: app summary failed: %s", exc)
@@ -2359,7 +2443,9 @@ def _fraud_orchestrator_sync(
             vision_futures[future] = fname
 
         # Submit context tasks
-        ctx_summary_future = executor.submit(get_application_summary, application_id)
+        ctx_summary_future = executor.submit(
+            get_application_summary, application_id, include_fraud=False
+        )
 
         customer_id = _extract_customer_id(app_md)
         ctx_history_future = None
@@ -2799,6 +2885,7 @@ _VISIBLE_DAMAGE_LABELS = (
     ("damage_types", "types"),
     ("impact_height", "hauteur"),
     ("force_direction", "sens de la déformation"),
+    ("scrape_axis", "axe des stries"),
     ("transfer_marks", "traces de transfert"),
     ("debris", "débris"),
     ("severity", "gravité"),
@@ -2810,6 +2897,18 @@ def _visible_damage_text(visible_damage: Any) -> str:
     """Phase 1 damage description in the text the text-only phase 2 model reasons on."""
     if not isinstance(visible_damage, dict):
         return "non décrits par l'analyse vision"
+    descriptions = [_damage_subject_text(visible_damage)]
+    others = visible_damage.get("other_vehicles")
+    if isinstance(others, list):
+        descriptions.extend(
+            f"autre véhicule : {_damage_subject_text(other)}"
+            for other in others
+            if isinstance(other, dict)
+        )
+    return "\n  ".join(descriptions)
+
+
+def _damage_subject_text(visible_damage: dict) -> str:
     parts = []
     for key, label in _VISIBLE_DAMAGE_LABELS:
         value = visible_damage.get(key)
@@ -2833,38 +2932,6 @@ def _with_extraction_damage(image_analyses: list, app_md) -> list:
         else image
         for image in image_analyses
     ]
-
-
-_MEDIA_EXTENSIONS = (
-    ".jpg",
-    ".jpeg",
-    ".png",
-    ".gif",
-    ".webp",
-    ".bmp",
-    ".mp4",
-    ".mov",
-    ".avi",
-    ".webm",
-)
-
-
-def _declaration_source_text(app_md) -> str:
-    """Claim text written by people (forms, e-mails, accident report), without photo descriptions.
-
-    The photo descriptions come from the same images that phase 2 checks: using them as the
-    declaration would make the check circular. Dossiers stored without pages keep the markdown.
-    """
-    pages = getattr(app_md, "markdown_pages", None) or []
-    if not pages:
-        return getattr(app_md, "document_markdown", None) or ""
-    return "\n\n".join(
-        page["markdown"]
-        for page in pages
-        if isinstance(page, dict)
-        and page.get("markdown")
-        and not str(page.get("file", "")).lower().endswith(_MEDIA_EXTENSIONS)
-    )
 
 
 def _analyze_single_image(
@@ -2957,6 +3024,9 @@ def _cross_check_declaration(
     system_prompt = decl_prompts.get(
         "system_prompt", "Compare la déclaration avec les descriptions d'images."
     )
+    system_prompt += "\n\n" + (
+        MOTOR_READING_RULES if claim_type == "automotive_claims" else READING_RULES
+    )
     user_template = decl_prompts.get("user_prompt_template", "Vérifie: {declaration_text}")
 
     # Build image descriptions summary from Phase 1 results
@@ -2992,7 +3062,7 @@ def _cross_check_declaration(
                 )
                 image_descriptions.append(
                     f"  Relevé structuré de l'extraction ({source}) : "
-                    f"{damage_summary_text(reading)}"
+                    f"{damage_summary_text(reading, include_others=True)}"
                 )
     image_desc_text = (
         "\n".join(image_descriptions)
@@ -3002,11 +3072,11 @@ def _cross_check_declaration(
 
     # Use .replace() instead of .format() — templates contain literal {/} in JSON examples
     user_text = (
-        user_template.replace("{declaration_text}", declaration_text[:4000])
-        .replace("{claim_type}", claim_type)
+        user_template.replace("{claim_type}", claim_type)
         .replace("{claim_date}", claim_date)
         .replace("{declared_amount}", declared_amount)
         .replace("{image_count}", str(len(image_analyses)))
+        .replace("{declaration_text}", declaration_excerpt(declaration_text))
     )
     # Append image descriptions for reasoning context
     user_text += f"\n\n--- DESCRIPTIONS DES IMAGES (analyse vision) ---\n{image_desc_text}"
@@ -3028,7 +3098,9 @@ def _cross_check_declaration(
     )
 
     content = raw.get("content", "")
-    return _parse_json_robust(content)
+    result = _parse_json_robust(content)
+    _declaration_match(result)
+    return result
 
 
 def _assess_overall_fraud(

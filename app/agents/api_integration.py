@@ -68,6 +68,7 @@ def _format_fraud_response(raw_output: str, language: str) -> str:
             "suspicion": "suspicion score",
             "findings": "Findings",
             "consistency": "Declaration/photo consistency",
+            "clarify": "Questions for the policyholder",
         },
         "fr": {
             "title": "Analyse fraude photo",
@@ -83,6 +84,7 @@ def _format_fraud_response(raw_output: str, language: str) -> str:
             "suspicion": "score suspicion",
             "findings": "Points relevés",
             "consistency": "Cohérence déclaration/photos",
+            "clarify": "À préciser avec l’assuré",
         },
         "de": {
             "title": "Betrugsanalyse der Fotos",
@@ -98,6 +100,7 @@ def _format_fraud_response(raw_output: str, language: str) -> str:
             "suspicion": "Verdachtswert",
             "findings": "Festgestellte Punkte",
             "consistency": "Konsistenz von Meldung und Fotos",
+            "clarify": "Rückfragen an die versicherte Person",
         },
     }[locale]
     try:
@@ -116,8 +119,12 @@ def _format_fraud_response(raw_output: str, language: str) -> str:
 
     overall = payload.get("overall_assessment") or {}
     if isinstance(overall, dict):
-        risk_level = overall.get("fraud_risk_level") or overall.get("risk_level")
-        score = overall.get("fraud_score") or overall.get("risk_score")
+        risk_level = (
+            overall.get("overall_fraud_risk")
+            or overall.get("fraud_risk_level")
+            or overall.get("risk_level")
+        )
+        score = overall.get("risk_score", overall.get("fraud_score"))
         summary = (
             overall.get("summary") or overall.get("overall_summary") or overall.get("assessment")
         )
@@ -178,10 +185,17 @@ def _format_fraud_response(raw_output: str, language: str) -> str:
 
     declaration = payload.get("declaration_verification") or {}
     if isinstance(declaration, dict):
-        decl_summary = declaration.get("summary") or declaration.get("consistency_summary")
+        match = declaration.get("declaration_match") or declaration
+        observations = declaration.get("visual_observations")
+        cause = observations.get("cause_indicators") if isinstance(observations, dict) else None
+        details = [declaration.get("summary") or declaration.get("consistency_summary") or cause]
+        if isinstance(match, dict) and match.get("clarification_questions"):
+            questions = " ".join(match["clarification_questions"])
+            details.append(f"{labels['clarify']}: {questions}")
+        decl_summary = " ".join(text.strip() for text in details if isinstance(text, str))
         if decl_summary:
             parts.append("")
-            parts.append(f"{labels['consistency']}: {decl_summary}")
+            parts.append(f"{labels['consistency']}: {' '.join(decl_summary.splitlines())}")
 
     if len(parts) == 1:
         return raw_output
@@ -246,6 +260,7 @@ async def agent_chat(
         get_risk_analysis,
         get_customer360_overview,
         get_extracted_fields,
+        get_repair_estimate,
     )
 
     imports_ms = round((time.perf_counter() - started) * 1000, 1)
@@ -302,25 +317,7 @@ async def agent_chat(
         )
 
     # ── Route based on agent_type ──
-    fraud_terms = {
-        "fraude",
-        "fraud",
-        "truqu",
-        "authentic",
-        "authenticit",
-        "manipul",
-        "retouch",
-        "faux",
-    }
-    image_terms = {"photo", "photos", "image", "images", "png", "jpg", "jpeg", "capture"}
-    lowered_message = message.lower()
-    looks_like_fraud = agent_type in {"fraud", "fraud_detection"} or (
-        agent_type == "auto"
-        and any(term in lowered_message for term in fraud_terms)
-        and any(term in lowered_message for term in image_terms)
-    )
-
-    if agent_type == "auto" and not looks_like_fraud and 0 < len(message) <= 2000:
+    if agent_type == "auto" and 0 < len(message) <= 2000:
         deployment = settings.foundry.decisions_deployment
         if deployment:
             from openai import OpenAIError
@@ -335,11 +332,12 @@ async def agent_chat(
             except (OpenAIError, TimeoutError, ValueError, TypeError, AttributeError) as exc:
                 logger.warning("Decisions unavailable (%s); retaining Auto", type(exc).__name__)
 
+    fraud_requested = agent_type in {"fraud", "fraud_detection"}
     agent = None
     agent_name = "ChatAgent"
     tools_available: list[str] = []
 
-    if looks_like_fraud:
+    if fraud_requested:
         agent_name = "FraudDetectionAgent"
         tools_available = ["analyze_image_fraud", "get_application_summary", "search_policies"]
 
@@ -373,6 +371,7 @@ async def agent_chat(
         tools_available = [
             "analyze_section",
             "list_available_analyses",
+            "get_repair_estimate",
             "get_extracted_fields",
             "search_policies",
             "get_application_summary",
@@ -389,6 +388,7 @@ async def agent_chat(
             "get_risk_analysis",
             "get_customer360_overview",
             "get_extracted_fields",
+            "get_repair_estimate",
         ]
         agent = _create_agent(
             _get_chat_client(settings),
@@ -403,6 +403,9 @@ async def agent_chat(
                 "N'affiche pas d'identifiants techniques (identifiant de dossier, persona, statut "
                 "brut, numéro d'entreprise).\n"
                 "Utilise les outils pour récupérer les données du dossier et du client.\n"
+                "Pour l'auto, la moto et le scooter, utilise get_repair_estimate. Distingue le "
+                "devis du chiffrage simulé, explique review_reasons et ne propose aucun "
+                "versement si settlement est nul.\n"
                 "Format : un titre court puis un tableau Markdown à deux colonnes (indicateur, "
                 "valeur), avec le titre, les en-têtes et les libellés dans la langue de "
                 "réponse demandée.\n"
@@ -415,6 +418,7 @@ async def agent_chat(
                 get_risk_analysis,
                 get_customer360_overview,
                 get_extracted_fields,
+                get_repair_estimate,
             ],
         )
 
@@ -481,7 +485,7 @@ async def agent_chat(
             "workbenchiq.agent_type": agent_type,
         },
     ) as span:
-        if looks_like_fraud:
+        if fraud_requested:
             tools_called = ["analyze_image_fraud"]
             with _tool_span("analyze_image_fraud") as tool_span:
                 try:
@@ -489,7 +493,6 @@ async def agent_chat(
                         asyncio.to_thread(
                             analyze_image_fraud,
                             application_id=app_id,
-                            declaration_text=message,
                             reasoning_effort="low",
                             language=language,
                         ),

@@ -1,35 +1,30 @@
-"""Seed data for 3 claims applications (1 health + 2 automotive).
+"""Seed data for habitation, health and motor claims.
 
 Provides rich, realistic data matching French insurance scenarios (PrevaIQ demo brand).
 Uses PRV-xxx customer references (Customer 360 seed data).
 """
 
+from __future__ import annotations
+
 from typing import Any, Dict, List
+
+from scripts.seed_data.motor import MOTOR_BY_ID, MOTOR_CLAIMS
+from scripts.seed_data.motor_applications import motor_application
 
 
 def _garcia_antonio_auto() -> Dict[str, Any]:
     """PRV-007 GARCIA Antonio — collision arrière mineure à Toulouse, tiers responsable."""
-    return {
-        "id": "app-sc-auto-001",
-        "created_at": "2024-11-18T14:32:00Z",
-        "external_reference": "PRV-007",
-        "status": "completed",
-        "persona": "automotive_claims",
-        "files": [
-            {"filename": "constat_amiable.pdf", "path": "applications/app-sc-auto-001/constat_amiable.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "rapport_police.pdf", "path": "applications/app-sc-auto-001/rapport_police.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "photo_pare_chocs_arriere.jpg", "path": "applications/app-sc-auto-001/photo_pare_chocs_arriere.jpg", "content_type": "image/jpeg", "media_type": "image"},
-            {"filename": "photo_coffre.jpg", "path": "applications/app-sc-auto-001/photo_coffre.jpg", "content_type": "image/jpeg", "media_type": "image"},
-            {"filename": "devis_reparation.pdf", "path": "applications/app-sc-auto-001/devis_reparation.pdf", "content_type": "application/pdf", "media_type": "document"},
-        ],
-        "llm_outputs": {
+    case = MOTOR_BY_ID["app-sc-auto-001"]
+    return motor_application(
+        case,
+        {
             "damage_assessment": {
                 "visual_damage_analysis": {
                     "section": "damage_assessment",
                     "subsection": "visual_damage_analysis",
                     "raw": (
-                        "Véhicule assuré : Renault Clio V (2021), photographié au garage AD "
-                        "Toulouse Sud. Impact localisé à l'arrière du véhicule. Le pare-chocs arrière "
+                        "Scénario fictif : Renault Clio V (2021), Carrosserie Toulouse Sud. "
+                        "Impact localisé à l'arrière du véhicule. Le pare-chocs arrière "
                         "présente une déformation modérée avec fissuration le long du bord inférieur "
                         "et un transfert de peinture du véhicule percuteur. Le coffre montre un léger "
                         "flambage sur le bord arrière avec écaillage mineur de peinture. Aucune intrusion "
@@ -38,12 +33,6 @@ def _garcia_antonio_auto() -> Dict[str, Any]:
                     "parsed": {
                         "summary": "Dommages modérés par impact arrière, limités au pare-chocs et au coffre. Cohérent avec une collision à basse vitesse.",
                         "overall_severity": "moderate",
-                        "damage_areas": [
-                            {"location": "Pare-chocs arrière", "severity": "moderate", "description": "Déformation et fissuration le long du bord inférieur avec transfert de peinture", "estimated_cost": 850.00, "confidence": 0.92},
-                            {"location": "Coffre", "severity": "minor", "description": "Léger flambage sur le bord arrière avec écaillage de peinture ; mécanisme de verrouillage fonctionnel", "estimated_cost": 620.00, "confidence": 0.89},
-                            {"location": "Traverse arrière", "severity": "minor", "description": "Légère flexion détectée ; remplacement recommandé", "estimated_cost": 430.00, "confidence": 0.85},
-                        ],
-                        "total_damage_estimate": 1900.00,
                         "airbag_deployment": False,
                         "vehicle_drivable": True,
                         "recommended_action": "Approuver la réparation",
@@ -53,15 +42,13 @@ def _garcia_antonio_auto() -> Dict[str, Any]:
                     "section": "damage_assessment",
                     "subsection": "estimate_validation",
                     "raw": (
-                        "Devis du garage AD Toulouse Sud vérifié par rapport aux barèmes PrevaIQ. "
-                        "Le tarif des pièces pour Renault Clio V — pare-chocs arrière, traverse et "
-                        "coffre — est conforme aux prix catalogue constructeur. La main-d'œuvre de "
-                        "6,5 heures correspond aux standards du métier pour démontage/remontage du "
-                        "pare-chocs, remise en état et remplacement du coffre. L'allocation peinture "
-                        "et matériaux est raisonnable. Aucune substitution de pièces adaptables notée."
+                        "Le devis de la Carrosserie Toulouse Sud prévoit le remplacement du "
+                        "pare-chocs arrière, de la traverse et du hayon. La tôlerie représente "
+                        "6,5 heures ; les deux heures de peinture sont comptées avec les ingrédients. "
+                        "Le garage indique utiliser des pièces d'origine constructeur."
                     ),
                     "parsed": {
-                        "summary": "Devis conforme aux barèmes pour les réparations décrites sur une Renault Clio V 2021.",
+                        "summary": "Devis cohérent avec le chiffrage indicatif de démonstration pour la Renault Clio V 2021.",
                         "estimate_id": "DEV-AG-2024-0472",
                         "parts_breakdown": 1050.00,
                         "labor_hours": 6.5,
@@ -70,7 +57,7 @@ def _garcia_antonio_auto() -> Dict[str, Any]:
                         "sublet_items": [],
                         "paint_materials": 382.00,
                         "estimate_accuracy": "Conforme",
-                        "comparison_market": "Dans la fourchette du marché",
+                        "comparison_market": "Dans la fourchette indicative de démonstration",
                         "recommended_action": "Approuver",
                     },
                 },
@@ -103,9 +90,8 @@ def _garcia_antonio_auto() -> Dict[str, Any]:
                     "raw": (
                         "Aucun indicateur de fraude détecté pour ce sinistre. Le schéma de dommages "
                         "est entièrement cohérent avec la collision arrière décrite. La déclaration "
-                        "a été rapide (le jour même). Le constat amiable est conforme et corrobore "
-                        "le récit de l'assuré. Aucun antécédent préoccupant. Le devis est dans "
-                        "les normes du marché. Aucun lien entre les parties identifié."
+                        "a été effectuée trois jours après le choc. Le constat amiable corrobore "
+                        "le récit de l'assuré. Le devis est cohérent avec le chiffrage indicatif."
                     ),
                     "parsed": {
                         "summary": "Aucun indicateur de fraude. Circonstances, dommages et documentation cohérents et crédibles.",
@@ -124,66 +110,40 @@ def _garcia_antonio_auto() -> Dict[str, Any]:
                         "Indemnisation recommandée de 1 900 € pour réparation du pare-chocs arrière, "
                         "de la traverse et du coffre. L'assuré bénéficie d'une franchise de 300 € ; "
                         "cependant, comme il est 0 % responsable, un recours sera engagé contre "
-                        "l'assureur du tiers (MAIF, police n° MAIF-2019-337841) pour récupérer "
-                        "l'intégralité de l'indemnisation plus la franchise. Aucun dommage corporel."
+                        "l'assureur du tiers (Mutuelle Garonnelle Assurances, MGA-2019-337841) "
+                        "pour récupérer l'indemnisation intégrale, sans déduction. Aucun blessé."
                     ),
                     "parsed": {
                         "summary": "Approuver l'indemnisation de 1 900 €. Recours contre l'assureur du tiers.",
-                        "recommended_amount": 1900.00,
-                        "deductible": 300.00,
+                        "recommended_amount": case.paid,
+                        "deductible": case.deductible,
                         "insured_responsibility": 0.00,
-                        "subrogation_target": "MAIF — police MAIF-2019-337841",
+                        "subrogation_target": "Mutuelle Garonnelle Assurances — police MGA-2019-337841",
                         "final_approval": True,
                         "rationale": "Assuré non responsable. Dommages vérifiés, devis conforme. Recours engagé pour récupération intégrale.",
                         "policy_citations": [
-                            {"policy_id": "AC-PRV-001", "title": "Conditions Générales Auto PrevaIQ — Art. 8.2", "section": "Garantie Dommages Collision", "text": "Prise en charge des dommages matériels en cas de collision avec un tiers identifié, sous déduction de la franchise contractuelle.", "relevance": 0.95},
-                            {"policy_id": "AC-PRV-002", "title": "Conditions Générales Auto PrevaIQ — Art. 12.1", "section": "Recours et Subrogation", "text": "L'assureur exerce un recours contre le tiers responsable ou son assureur pour le montant des indemnités versées.", "relevance": 0.92},
+                            {
+                                "policy_id": "LIA-001-A",
+                                "title": "Relecture de démonstration — référentiel auto 2026",
+                                "section": "Responsabilité",
+                                "text": "Choc arrière sans faute du véhicule de tête : le véhicule suiveur est entièrement responsable.",
+                            },
+                            {
+                                "policy_id": "PAY-001-A",
+                                "title": "Relecture de démonstration — référentiel auto 2026",
+                                "section": "Contrôle du devis",
+                                "text": "Un écart inférieur ou égal à 10 % permet d’accepter le devis sans ajustement.",
+                            },
                         ],
                     },
                 },
             },
         },
-        "extracted_fields": {
-            "constat:NumeroSinistre": {"field_name": "NumeroSinistre", "value": "SIN-AG-241118-01", "confidence": 0.95, "source_file": "constat_amiable.pdf"},
-            "constat:NumeroPolice": {"field_name": "NumeroPolice", "value": "AUTO-PRV-7724519", "confidence": 0.97, "source_file": "constat_amiable.pdf"},
-            "constat:NomAssure": {"field_name": "NomAssure", "value": "GARCIA Antonio", "confidence": 0.98, "source_file": "constat_amiable.pdf"},
-            "constat:DateSinistre": {"field_name": "DateSinistre", "value": "15/11/2024", "confidence": 0.96, "source_file": "constat_amiable.pdf"},
-            "DateDeclaration": {"value": "18/11/2024", "confidence": 0.97},
-            "DateCloture": {"value": "20/12/2024", "confidence": 0.95},
-            "constat:AnneeVehicule": {"field_name": "AnneeVehicule", "value": "2021", "confidence": 0.97, "source_file": "constat_amiable.pdf"},
-            "constat:MarqueVehicule": {"field_name": "MarqueVehicule", "value": "Renault", "confidence": 0.96, "source_file": "constat_amiable.pdf"},
-            "constat:ModeleVehicule": {"field_name": "ModeleVehicule", "value": "Clio V", "confidence": 0.96, "source_file": "constat_amiable.pdf"},
-            "constat:Immatriculation": {"field_name": "Immatriculation", "value": "FG-472-MK", "confidence": 0.93, "source_file": "constat_amiable.pdf"},
-            "constat:DescriptionDommages": {"field_name": "DescriptionDommages", "value": "Dommages pare-chocs arrière et coffre suite à collision arrière", "confidence": 0.92, "source_file": "constat_amiable.pdf"},
-            "devis:MontantReparation": {"field_name": "MontantReparation", "value": "1900.00", "confidence": 0.95, "source_file": "devis_reparation.pdf"},
-            "rapport:NumeroRapport": {"field_name": "NumeroRapport", "value": "PV-2024-TLS-88214", "confidence": 0.94, "source_file": "rapport_police.pdf"},
-            "rapport:AssureurTiers": {"field_name": "AssureurTiers", "value": "MAIF", "confidence": 0.91, "source_file": "rapport_police.pdf"},
+        extra_fields={
+            "rapport:NumeroRapport": ("PV-2024-TLS-88214", "rapport_police.pdf"),
+            "rapport:AssureurTiers": ("Mutuelle Garonnelle Assurances", "rapport_police.pdf"),
         },
-        "confidence_summary": {
-            "total_fields": 12,
-            "average_confidence": 0.95,
-            "high_confidence_count": 11,
-            "medium_confidence_count": 1,
-            "low_confidence_count": 0,
-            "high_confidence_fields": [
-                {"name": "constat:NomAssure", "confidence": 0.98},
-                {"name": "constat:NumeroPolice", "confidence": 0.97},
-                {"name": "constat:AnneeVehicule", "confidence": 0.97},
-                {"name": "constat:MarqueVehicule", "confidence": 0.96},
-                {"name": "constat:ModeleVehicule", "confidence": 0.96},
-                {"name": "constat:DateSinistre", "confidence": 0.96},
-                {"name": "constat:NumeroSinistre", "confidence": 0.95},
-                {"name": "devis:MontantReparation", "confidence": 0.95},
-                {"name": "rapport:NumeroRapport", "confidence": 0.94},
-                {"name": "constat:Immatriculation", "confidence": 0.93},
-                {"name": "constat:DescriptionDommages", "confidence": 0.92},
-            ],
-            "medium_confidence_fields": [
-                {"name": "rapport:AssureurTiers", "confidence": 0.91},
-            ],
-            "low_confidence_fields": [],
-        },
-    }
+    )
 
 
 def _rousseau_marc_health() -> Dict[str, Any]:
@@ -479,46 +439,26 @@ def _rousseau_marc_health() -> Dict[str, Any]:
 
 def _arnaud_thierry_auto() -> Dict[str, Any]:
     """PRV-025 ARNAUD Thierry — collision frontale majeure, risque de fraude, enquête SIU."""
-    return {
-        "id": "app-pp-auto-001",
-        "created_at": "2024-12-03T11:48:00Z",
-        "external_reference": "PRV-025",
-        "status": "under_investigation",
-        "persona": "automotive_claims",
-        "files": [
-            {"filename": "constat_amiable.pdf", "path": "applications/app-pp-auto-001/constat_amiable.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "photo_dommages_avant.jpg", "path": "applications/app-pp-auto-001/photo_dommages_avant.jpg", "content_type": "image/jpeg", "media_type": "image"},
-            {"filename": "photo_dommages_lateral.jpg", "path": "applications/app-pp-auto-001/photo_dommages_lateral.jpg", "content_type": "image/jpeg", "media_type": "image"},
-            {"filename": "devis_reparation.pdf", "path": "applications/app-pp-auto-001/devis_reparation.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "facture_remorquage.pdf", "path": "applications/app-pp-auto-001/facture_remorquage.pdf", "content_type": "application/pdf", "media_type": "document"},
-        ],
-        "llm_outputs": {
+    case = MOTOR_BY_ID["app-pp-auto-001"]
+    return motor_application(
+        case,
+        {
             "damage_assessment": {
                 "visual_damage_analysis": {
                     "section": "damage_assessment",
                     "subsection": "visual_damage_analysis",
                     "raw": (
-                        "Véhicule assuré : BMW Série 3 320d (2022), photographié au garage Prestige "
+                        "Scénario fictif : BMW Série 3 320d (2022), garage Prestige "
                         "Carrosserie Nancy. Dommages frontaux significatifs : pare-chocs avant détruit, "
                         "calandre brisée, capot plié avec déformation en V profonde. Traverse avant "
-                        "repoussée d'environ 15 cm. Les deux blocs optiques fissurés. Ailes avant "
+                        "repoussée, à contrôler au démontage. Les deux blocs optiques fissurés. Ailes avant "
                         "présentant des plis de contrainte. À noter : rayures et oxydation préexistantes "
-                        "sur l'aile avant gauche et la portière conducteur — incohérent avec un véhicule "
-                        "de 2022 dans l'état déclaré. Le montant A côté droit semble intact, ce qui "
-                        "est inhabituel compte tenu du scénario d'évitement déclaré."
+                        "sur l'aile avant gauche et la portière conducteur à distinguer du choc."
                     ),
                     "parsed": {
                         "summary": "Dommages frontaux majeurs sur BMW Série 3. Le schéma de dommages soulève des interrogations — impact frontal direct incohérent avec la manœuvre d'évitement déclarée. Usure préexistante sur panneaux adjacents.",
                         "overall_severity": "severe",
-                        "damage_areas": [
-                            {"location": "Pare-chocs avant", "severity": "severe", "description": "Complètement détruit ; plastique fragmenté et détaché des points de fixation", "estimated_cost": 2800.00, "confidence": 0.88},
-                            {"location": "Capot", "severity": "severe", "description": "Déformation en V profonde indiquant impact frontal direct ; décollement peinture aux pliures", "estimated_cost": 3200.00, "confidence": 0.86},
-                            {"location": "Calandre et traverse avant", "severity": "severe", "description": "Calandre brisée ; traverse repoussée d'environ 15 cm vers l'arrière", "estimated_cost": 4500.00, "confidence": 0.84},
-                            {"location": "Blocs optiques", "severity": "moderate", "description": "Les deux blocs fissurés ; optique gauche partiellement délogée", "estimated_cost": 1800.00, "confidence": 0.87},
-                            {"location": "Ailes avant", "severity": "moderate", "description": "Plis de contrainte des deux côtés ; rayures et oxydation préexistantes sur aile gauche incohérentes avec l'âge du véhicule", "estimated_cost": 2200.00, "confidence": 0.79},
-                            {"location": "Portière conducteur", "severity": "minor", "description": "Rayures et oxydation préexistantes — non cohérentes avec un véhicule de 2022", "estimated_cost": 0.00, "confidence": 0.72},
-                        ],
-                        "total_damage_estimate": 14500.00,
+                        "excluded_pre_existing": "Rayures et oxydation : aile avant gauche et portière conducteur.",
                         "airbag_deployment": False,
                         "vehicle_drivable": False,
                         "recommended_action": "Suspendre pour enquête SIU — incohérences dans le schéma de dommages",
@@ -529,24 +469,24 @@ def _arnaud_thierry_auto() -> Dict[str, Any]:
                     "subsection": "estimate_validation",
                     "raw": (
                         "Devis du garage Prestige Carrosserie Nancy totalisant 14 500 €. Les tarifs "
-                        "pièces OEM pour BMW Série 3 sont dans la fourchette haute mais conformes aux "
-                        "prix catalogue BMW. La main-d'œuvre à 35 heures est à la limite supérieure "
+                        "des pièces d'origine sont à vérifier. La main-d'œuvre à 35 heures est élevée "
                         "pour l'étendue des dommages documentés. Plusieurs postes nécessitent "
                         "des éclaircissements : le devis inclut un raccord peinture sur les panneaux "
                         "arrière qui ne sont pas adjacents à la zone d'impact. Peinture et matériaux "
-                        "à 2 200 € dépassant la fourchette habituelle pour une remise en état frontale."
+                        "à 2 780 € TTC dont 580 € pour le raccord arrière contesté."
                     ),
                     "parsed": {
                         "summary": "Devis dans la fourchette haute. Plusieurs postes nécessitent justification.",
                         "estimate_id": "DEV-AT-2024-0891",
                         "parts_breakdown": 7800.00,
                         "labor_hours": 35,
-                        "labor_rate_per_hour": 85.00,
-                        "labor_cost": 2975.00,
+                        "labor_rate_per_hour": 102.00,
+                        "labor_cost": 3570.00,
                         "sublet_items": ["Equilibrage/géométrie : 350 €"],
-                        "paint_materials": 2200.00,
+                        "paint_materials": 2780.00,
+                        "paint_outside_impact": 580.00,
                         "estimate_accuracy": "Fourchette haute — justification requise",
-                        "comparison_market": "Au-dessus de la médiane",
+                        "comparison_market": "Au-dessus du chiffrage indicatif de démonstration",
                         "recommended_action": "Demander justification avant approbation",
                     },
                 },
@@ -559,18 +499,16 @@ def _arnaud_thierry_auto() -> Dict[str, Any]:
                         "Le constat amiable rapporte que l'assuré a effectué une manœuvre d'évitement "
                         "sur la RN57 près de Nancy pour éviter un animal traversant la chaussée. "
                         "Le véhicule aurait percuté un poteau en béton. Aucun témoin indépendant. "
-                        "L'absence de traces de freinage et le schéma de dommages (impact frontal "
-                        "direct) sont difficiles à concilier avec un scénario d'évitement latéral. "
+                        "Le schéma de dommages (impact frontal direct) est à rapprocher du "
+                        "scénario d'évitement latéral. "
                         "Les dommages préexistants sur l'aile gauche questionnent l'état antérieur "
                         "du véhicule."
                     ),
                     "parsed": {
                         "summary": "Responsabilité contestée. Le scénario déclaré est incohérent avec les constatations physiques.",
                         "fault_determination": "En cours d'investigation",
-                        "fault_percentage": 100,
                         "contributing_factors": [
                             "Aucun témoin indépendant",
-                            "Absence de traces de freinage",
                             "Schéma de dommages incohérent avec le scénario déclaré",
                             "Dommages préexistants sur panneaux adjacents",
                         ],
@@ -584,23 +522,17 @@ def _arnaud_thierry_auto() -> Dict[str, Any]:
                     "section": "fraud_detection",
                     "subsection": "red_flag_analysis",
                     "raw": (
-                        "Plusieurs indicateurs de fraude détectés. 1) Dommages préexistants sur "
-                        "un véhicule de 2022 : rayures et oxydation de l'aile gauche et de la portière "
-                        "incompatibles avec l'âge du véhicule. 2) Non-déploiement des airbags malgré "
-                        "un impact frontal sévère avec traverse repoussée de 15 cm. 3) Incohérence "
-                        "entre le scénario déclaré (évitement) et le schéma de dommages (impact "
-                        "frontal direct). 4) Historique de sinistres multiples de l'assuré (3 sinistres "
-                        "en 2 ans sur 2 véhicules différents). 5) Le devis inclut des réparations hors "
-                        "zone d'impact (raccord peinture arrière). Transfert recommandé au Service "
-                        "Investigation et Fraude (SIF)."
+                        "Points à vérifier : antériorité des rayures et de l'oxydation, non-déploiement "
+                        "des airbags dans ce scénario fictif, cohérence du choc frontal avec l'évitement "
+                        "déclaré et raccord peinture arrière hors de la zone d'impact. "
+                        "Transfert recommandé au Service Investigation et Fraude (SIF)."
                     ),
                     "parsed": {
-                        "summary": "5 indicateurs de fraude majeurs détectés. Transfert au SIF recommandé.",
+                        "summary": "Quatre points à vérifier par le SIF, sans conclusion de fraude.",
                         "red_flags": [
-                            {"category": "vehicle_condition", "indicator": "Dommages préexistants (rayures, oxydation) incohérents avec l'âge du véhicule (2022)", "severity": "high"},
-                            {"category": "damage_pattern", "indicator": "Non-déploiement airbags malgré impact frontal sévère (traverse 15 cm)", "severity": "high"},
+                            {"category": "vehicle_condition", "indicator": "Antériorité des rayures et de l'oxydation à vérifier", "severity": "high"},
+                            {"category": "damage_pattern", "indicator": "Non-déploiement des airbags malgré un choc frontal important", "severity": "high"},
                             {"category": "scenario_inconsistency", "indicator": "Impact frontal direct incohérent avec manœuvre d'évitement déclarée", "severity": "high"},
-                            {"category": "claims_history", "indicator": "3 sinistres en 2 ans sur 2 véhicules — fréquence anormale", "severity": "medium"},
                             {"category": "estimate_padding", "indicator": "Devis inclut réparations hors zone d'impact (raccord peinture arrière)", "severity": "medium"},
                         ],
                         "fraud_risk": "Élevé",
@@ -619,67 +551,36 @@ def _arnaud_thierry_auto() -> Dict[str, Any]:
                         "et comporte des postes discutables. Expertise contradictoire recommandée. "
                         "Si le sinistre est confirmé, l'indemnisation devrait être limitée aux dommages "
                         "directement liés à l'accident, excluant les dommages préexistants et les "
-                        "réparations hors zone d'impact. Franchise de 600 € applicable (malus suite "
-                        "aux sinistres précédents)."
+                        "réparations hors zone d'impact. Franchise contractuelle de 600 €."
                     ),
                     "parsed": {
                         "summary": "Indemnisation suspendue. Expertise contradictoire et enquête SIF requises.",
                         "recommended_amount": 0.00,
-                        "deductible": 600.00,
-                        "insured_responsibility": 14500.00,
+                        "deductible": case.policy.deductible,
                         "subrogation_target": "Aucun — sinistre sans tiers identifié",
                         "final_approval": False,
                         "rationale": "Multiples incohérences détectées. Enquête SIF en cours. Expertise contradictoire mandatée.",
                         "policy_citations": [
-                            {"policy_id": "AC-PRV-010", "title": "Conditions Générales Auto PrevaIQ — Art. 15.3", "section": "Fraude et fausse déclaration", "text": "En cas de fausse déclaration ou de fraude avérée, l'assureur peut refuser l'indemnisation et résilier le contrat.", "relevance": 0.97},
-                            {"policy_id": "AC-PRV-011", "title": "Conditions Générales Auto PrevaIQ — Art. 9.1", "section": "Expertise contradictoire", "text": "L'assureur peut mandater un expert pour vérifier les circonstances du sinistre et le montant des dommages.", "relevance": 0.94},
-                            {"policy_id": "AC-PRV-012", "title": "Conditions Générales Auto PrevaIQ — Art. 8.5", "section": "Exclusion dommages préexistants", "text": "Les dommages préexistants au sinistre sont exclus de l'indemnisation.", "relevance": 0.91},
+                            {
+                                "policy_id": "PAY-001-C",
+                                "title": "Relecture de démonstration — référentiel auto 2026",
+                                "section": "Contrôle du devis",
+                                "text": "Si le devis dépasse le chiffrage de plus de 25 %, demander une expertise indépendante et documenter les postes contestés.",
+                            },
                         ],
                     },
                 },
             },
         },
-        "extracted_fields": {
-            "constat:NumeroSinistre": {"field_name": "NumeroSinistre", "value": "SIN-AT-241203-01", "confidence": 0.95, "source_file": "constat_amiable.pdf"},
-            "constat:NumeroPolice": {"field_name": "NumeroPolice", "value": "AUTO-PRV-2538714", "confidence": 0.93, "source_file": "constat_amiable.pdf"},
-            "constat:NomAssure": {"field_name": "NomAssure", "value": "ARNAUD Thierry", "confidence": 0.97, "source_file": "constat_amiable.pdf"},
-            "constat:DateSinistre": {"field_name": "DateSinistre", "value": "01/12/2024", "confidence": 0.94, "source_file": "constat_amiable.pdf"},
-            "constat:AnneeVehicule": {"field_name": "AnneeVehicule", "value": "2022", "confidence": 0.96, "source_file": "constat_amiable.pdf"},
-            "constat:MarqueVehicule": {"field_name": "MarqueVehicule", "value": "BMW", "confidence": 0.97, "source_file": "constat_amiable.pdf"},
-            "constat:ModeleVehicule": {"field_name": "ModeleVehicule", "value": "Série 3 320d", "confidence": 0.95, "source_file": "constat_amiable.pdf"},
-            "constat:Immatriculation": {"field_name": "Immatriculation", "value": "GH-892-LP", "confidence": 0.91, "source_file": "constat_amiable.pdf"},
-            "constat:Circonstances": {"field_name": "Circonstances", "value": "Manœuvre d'évitement d'un animal sur RN57 — impact poteau béton", "confidence": 0.88, "source_file": "constat_amiable.pdf"},
-            "devis:MontantReparation": {"field_name": "MontantReparation", "value": "14500.00", "confidence": 0.94, "source_file": "devis_reparation.pdf"},
-            "remorquage:Montant": {"field_name": "Montant", "value": "285.00", "confidence": 0.92, "source_file": "facture_remorquage.pdf"},
-            "remorquage:Societe": {"field_name": "Societe", "value": "Lorraine Dépannage Auto", "confidence": 0.65, "source_file": "facture_remorquage.pdf"},
-            "DateDeclaration": {"value": "03/12/2024", "confidence": 0.96},
+        extra_fields={
+            "constat:Circonstances": (
+                "Manœuvre d'évitement d'un animal sur RN57 — impact poteau béton",
+                "constat_amiable.pdf",
+            ),
+            "remorquage:Montant": ("285.00", "facture_remorquage.pdf"),
+            "remorquage:Societe": ("Lorraine Dépannage Auto", "facture_remorquage.pdf"),
         },
-        "confidence_summary": {
-            "total_fields": 12,
-            "average_confidence": 0.92,
-            "high_confidence_count": 8,
-            "medium_confidence_count": 3,
-            "low_confidence_count": 1,
-            "high_confidence_fields": [
-                {"name": "constat:NomAssure", "confidence": 0.97},
-                {"name": "constat:MarqueVehicule", "confidence": 0.97},
-                {"name": "constat:AnneeVehicule", "confidence": 0.96},
-                {"name": "constat:NumeroSinistre", "confidence": 0.95},
-                {"name": "constat:ModeleVehicule", "confidence": 0.95},
-                {"name": "devis:MontantReparation", "confidence": 0.94},
-                {"name": "constat:DateSinistre", "confidence": 0.94},
-                {"name": "constat:NumeroPolice", "confidence": 0.93},
-            ],
-            "medium_confidence_fields": [
-                {"name": "remorquage:Montant", "confidence": 0.92},
-                {"name": "constat:Immatriculation", "confidence": 0.91},
-                {"name": "constat:Circonstances", "confidence": 0.88},
-            ],
-            "low_confidence_fields": [
-                {"name": "remorquage:Societe", "confidence": 0.65},
-            ],
-        },
-    }
+    )
 
 
 def _girard_laurent_habitation() -> Dict[str, Any]:
@@ -896,121 +797,6 @@ def _moreau_isabelle_health() -> Dict[str, Any]:
         },
         "extracted_fields": {"beneficiaire": {"value": "MOREAU Isabelle", "confidence": 0.98}, "praticien": {"value": "Dr Blanchard — Paris 8e", "confidence": 0.95}, "montant_devis": {"value": "2 600,00 €", "confidence": 0.99}, "DateDeclaration": {"value": "05/03/2026", "confidence": 0.98}},
         "risk_analysis": {"risk_level": "low", "decision": "conditions", "fraud_indicators": []},
-    }
-
-
-# =========================================================================
-# Additional Sinistres Auto — 3 more apps to reach 5 total
-# =========================================================================
-
-def _bernard_thomas_auto() -> Dict[str, Any]:
-    """PRV-003 BERNARD Thomas — accrochage parking Lyon, jeune conducteur."""
-    return {
-        "id": "app-auto-003",
-        "created_at": "2025-06-12T16:20:00Z",
-        "external_reference": "PRV-003",
-        "status": "completed",
-        "persona": "automotive_claims",
-        "files": [
-            {"filename": "constat_amiable.pdf", "path": "applications/app-auto-003/constat_amiable.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "photo_aile_droite.jpg", "path": "applications/app-auto-003/photo_aile_droite.jpg", "content_type": "image/jpeg", "media_type": "image"},
-            {"filename": "devis_carrosserie.pdf", "path": "applications/app-auto-003/devis_carrosserie.pdf", "content_type": "application/pdf", "media_type": "document"},
-        ],
-        "llm_outputs": {
-            "damage_assessment": {"visual_damage_analysis": {"section": "damage_assessment", "subsection": "visual_damage_analysis", "raw": "Véhicule assuré : Peugeot 208 (2023), immatriculée FS-234-AB. Accrochage en marche arrière au parking du centre commercial La Part-Dieu, Lyon. Rayure profonde aile avant droite (40 cm) avec enfoncement léger + déformation pare-chocs avant droit. Peinture arrachée jusqu'au métal. Responsabilité 100% assuré (case 15 constat amiable — marche arrière). Véhicule tiers : Renault Twingo stationné, aile AR gauche rayée. Devis Carrosserie Lyonnaise : 980€.", "parsed": {"summary": "Accrochage parking — rayure profonde aile droite + pare-chocs", "overall_severity": "minor", "total_damage_estimate": 980.00, "vehicle_drivable": True, "liability": "100% assuré", "recommended_action": "Approuver — appliquer franchise"}}},
-            "liability_assessment": {"fault_determination": {"section": "liability_assessment", "subsection": "fault_determination", "raw": "Constat amiable signé des deux parties. Case 15 cochée (marche arrière). Article IRSA : responsabilité entière du véhicule en marche arrière. Bonus-malus actuel : 0.50 (jeune conducteur 3e année). Impact : +0.125 → nouveau CRM 0.625.", "parsed": {"liability": "100% assuré", "fault_code": "case_15", "conventional_rule": "IRSA art.15 — véhicule en recul", "crm_before": 0.50, "crm_after": 0.625}}},
-        },
-        "extracted_fields": {"assure": {"value": "BERNARD Thomas", "confidence": 0.97}, "vehicule": {"value": "Peugeot 208 (2023)", "confidence": 0.96}, "montant_devis": {"value": "980,00 €", "confidence": 0.98}, "DateDeclaration": {"value": "12/06/2025", "confidence": 0.97}, "DateCloture": {"value": "28/06/2025", "confidence": 0.96}},
-        "risk_analysis": {"risk_level": "low", "decision": "approve", "fraud_indicators": []},
-    }
-
-
-def _lefebvre_nathalie_auto() -> Dict[str, Any]:
-    """PRV-010 LEFEBVRE Nathalie — bris de glace pare-brise A1 Lille–Paris."""
-    return {
-        "id": "app-auto-004",
-        "created_at": "2025-10-08T09:00:00Z",
-        "external_reference": "PRV-010",
-        "status": "completed",
-        "persona": "automotive_claims",
-        "files": [
-            {"filename": "declaration_bris_glace.pdf", "path": "applications/app-auto-004/declaration_bris_glace.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "facture_carglass.pdf", "path": "applications/app-auto-004/facture_carglass.pdf", "content_type": "application/pdf", "media_type": "document"},
-        ],
-        "llm_outputs": {
-            "damage_assessment": {"visual_damage_analysis": {"section": "damage_assessment", "subsection": "visual_damage_analysis", "raw": "Véhicule assuré : Citroën C3 Aircross (2020), immatriculée EK-567-CD. Impact gravillons sur autoroute A1 Lille–Paris le 05/10/2025 km 178. Éclat pare-brise côté conducteur avec fissuration progressive (30 cm en 3 jours). Remplacement complet pare-brise athermique. Intervention Carglass Lille Euralille. Facture : 620€ TTC. Garantie bris de glace sans franchise (contrat tous risques PrevaIQ).", "parsed": {"summary": "Bris de glace pare-brise — impact gravillons autoroute, remplacement Carglass", "overall_severity": "minor", "total_damage_estimate": 620.00, "franchise": 0.00, "recommended_action": "Prise en charge directe réseau Carglass"}}},
-        },
-        "extracted_fields": {"assure": {"value": "LEFEBVRE Nathalie", "confidence": 0.98}, "vehicule": {"value": "Citroën C3 Aircross (2020)", "confidence": 0.97}, "montant_facture": {"value": "620,00 €", "confidence": 0.99}, "DateDeclaration": {"value": "08/10/2025", "confidence": 0.98}, "DateCloture": {"value": "22/10/2025", "confidence": 0.97}},
-        "risk_analysis": {"risk_level": "low", "decision": "approve", "fraud_indicators": []},
-    }
-
-
-def _roux_frederic_auto() -> Dict[str, Any]:
-    """PRV-011 ROUX Frédéric — vol Golf retrouvé endommagé, enquête SIU."""
-    return {
-        "id": "app-auto-005",
-        "created_at": "2026-02-18T07:30:00Z",
-        "external_reference": "PRV-011",
-        "status": "under_investigation",
-        "persona": "automotive_claims",
-        "files": [
-            {"filename": "depot_plainte.pdf", "path": "applications/app-auto-005/depot_plainte.pdf", "content_type": "application/pdf", "media_type": "document"},
-            {"filename": "photo_vehicule_retrouve.jpg", "path": "applications/app-auto-005/photo_vehicule_retrouve.jpg", "content_type": "image/jpeg", "media_type": "image"},
-            {"filename": "rapport_expert.pdf", "path": "applications/app-auto-005/rapport_expert.pdf", "content_type": "application/pdf", "media_type": "document"},
-        ],
-        "llm_outputs": {
-            "damage_assessment": {"visual_damage_analysis": {"section": "damage_assessment", "subsection": "visual_damage_analysis", "raw": "Véhicule assuré : Volkswagen Golf 8 GTD (2021), immatriculée FT-890-EF. Déclaré volé le 15/02/2026 à Bordeaux (6 rue Victor Hugo, domicile de l'assuré). Retrouvé le 17/02 à Mérignac, parking zone industrielle, abandonné. Dommages constatés : colonne de direction forcée, barillet serrure conducteur arraché, neiman cassé. Compteur +550 km en 2 jours. Rayures multiples carrosserie. Intérieur souillé (mégots, canettes). Rapport expert Mondéal : réparations estimées 4 800€. Point d'attention : aucune trace de bris de vitre — mode d'effraction indéterminé.", "parsed": {"summary": "Vol véhicule retrouvé endommagé — expertise + enquête SIU", "overall_severity": "significant", "total_damage_estimate": 4800.00, "vehicle_drivable": False, "fraud_flags": ["Aucun bris de vitre malgré vol déclaré", "Compteur +550 km en 2 jours", "Véhicule retrouvé à 15 km du domicile"], "recommended_action": "Enquête SIU — demander géolocalisation GPS assureur"}}},
-        },
-        "extracted_fields": {"assure": {"value": "ROUX Frédéric", "confidence": 0.97}, "vehicule": {"value": "Volkswagen Golf 8 GTD (2021)", "confidence": 0.98}, "date_vol": {"value": "15/02/2026", "confidence": 0.96}, "lieu_vol": {"value": "6 rue Victor Hugo, 33000 Bordeaux", "confidence": 0.94}, "DateDeclaration": {"value": "18/02/2026", "confidence": 0.97}},
-        "risk_analysis": {"risk_level": "high", "decision": "investigate", "fraud_indicators": ["Absence de bris de vitre", "Kilométrage suspect (+550 km)", "Véhicule retrouvé intact hormis colonne direction"]},
-    }
-
-
-# =========================================================================
-# Additional seed dossiers — Auto (3 new)
-# =========================================================================
-
-def _vincent_emilie_auto() -> Dict[str, Any]:
-    return {
-        "id": "app-auto-006", "created_at": "2025-08-14T11:00:00Z",
-        "external_reference": "PRV-018", "status": "completed",
-        "persona": "automotive_claims",
-        "files": [{"filename": "constat_amiable.pdf", "path": "applications/app-auto-006/constat_amiable.pdf", "content_type": "application/pdf", "media_type": "document"}],
-        "llm_outputs": {"damage_assessment": {"visual_damage_analysis": {"section": "damage_assessment", "subsection": "visual_damage_analysis",
-            "raw": "Véhicule assuré : Toyota Yaris Cross (2023), immatriculée GH-123-IJ. Accrochage sur la Promenade des Anglais, Nice. Rayure portière passager + rétroviseur cassé. Tiers identifié. Devis Carrosserie Azur : 1 350€.",
-            "parsed": {"summary": "Accrochage latéral Promenade des Anglais — rayure portière + rétroviseur", "overall_severity": "minor", "total_damage_estimate": 1350.00, "vehicle_drivable": True, "liability": "tiers 100%", "recommended_action": "Approuver + recours tiers"}}}},
-        "extracted_fields": {"assure": {"value": "VINCENT Émilie", "confidence": 0.97}, "vehicule": {"value": "Toyota Yaris Cross (2023)", "confidence": 0.98}, "montant_devis": {"value": "1 350,00 €", "confidence": 0.98}, "DateDeclaration": {"value": "14/08/2025", "confidence": 0.97}, "DateCloture": {"value": "20/09/2025", "confidence": 0.96}},
-        "risk_analysis": {"risk_level": "low", "decision": "approve", "fraud_indicators": []},
-        "confidence_summary": {"total_fields": 3, "average_confidence": 0.98, "high_confidence_count": 3},
-    }
-
-
-def _fournier_camille_auto() -> Dict[str, Any]:
-    return {
-        "id": "app-auto-007", "created_at": "2025-12-01T08:30:00Z",
-        "external_reference": "PRV-012", "status": "error",
-        "persona": "automotive_claims",
-        "files": [{"filename": "declaration_sinistre.pdf", "path": "applications/app-auto-007/declaration_sinistre.pdf", "content_type": "application/pdf", "media_type": "document"}],
-        "llm_outputs": {},
-        "extracted_fields": {},
-        "risk_analysis": {"risk_level": "unknown", "decision": "retry"},
-        "confidence_summary": {"total_fields": 0, "average_confidence": 0.0, "high_confidence_count": 0},
-        "processing_error": "Erreur extraction : document numérisé illisible (résolution < 150 DPI). Veuillez rescanner en 300 DPI.",
-    }
-
-
-def _renard_christophe_auto() -> Dict[str, Any]:
-    return {
-        "id": "app-auto-008", "created_at": "2026-03-22T15:45:00Z",
-        "external_reference": "PRV-023", "status": "pending",
-        "persona": "automotive_claims",
-        "files": [{"filename": "declaration_flotte.pdf", "path": "applications/app-auto-008/declaration_flotte.pdf", "content_type": "application/pdf", "media_type": "document"}, {"filename": "photos_dommages.zip", "path": "applications/app-auto-008/photos_dommages.zip", "content_type": "application/zip", "media_type": "document"}],
-        "llm_outputs": {"damage_assessment": {"visual_damage_analysis": {"section": "damage_assessment", "subsection": "visual_damage_analysis",
-            "raw": "Véhicule flotte : Renault Kangoo (2022) immatriculée HJ-456-KL. Collision en marche arrière lors de livraison. Pare-chocs arrière + feux de recul. Contrat flotte PrevaIQ PRO. Devis initial : 1 680€. En attente validation responsable flotte.",
-            "parsed": {"summary": "Sinistre flotte — Kangoo livraison, collision marche arrière", "overall_severity": "minor", "total_damage_estimate": 1680.00, "vehicle_drivable": True, "liability": "100% assuré", "recommended_action": "En attente approbation responsable"}}}},
-        "extracted_fields": {"assure": {"value": "RENARD Christophe (flotte SARL Renard Transport)", "confidence": 0.96}, "vehicule": {"value": "Renault Kangoo (2022)", "confidence": 0.97}, "montant_devis": {"value": "1 680,00 €", "confidence": 0.97}, "DateDeclaration": {"value": "22/03/2026", "confidence": 0.97}},
-        "risk_analysis": {"risk_level": "low", "decision": "pending_approval", "fraud_indicators": []},
-        "confidence_summary": {"total_fields": 3, "average_confidence": 0.97, "high_confidence_count": 3},
     }
 
 
@@ -1263,7 +1049,8 @@ def _dasilva_carlos_habitation() -> Dict[str, Any]:
 
 
 def get_claims_apps() -> List[Dict[str, Any]]:
-    """Return seed data for claims: 7 habitation + 8 health + 8 automotive."""
+    """Return seed data for habitation, health and motor claims."""
+    detailed = {"app-sc-auto-001": _garcia_antonio_auto, "app-pp-auto-001": _arnaud_thierry_auto}
     return [
         _girard_laurent_habitation(),
         _leroy_jeanmarc_habitation(),
@@ -1281,13 +1068,8 @@ def get_claims_apps() -> List[Dict[str, Any]]:
         _picard_delphine_health(),
         _lemaire_sylvie_health(),
         _fournier_camille_health(),
-        # Sinistres Auto (8)
-        _garcia_antonio_auto(),
-        _arnaud_thierry_auto(),
-        _bernard_thomas_auto(),
-        _lefebvre_nathalie_auto(),
-        _roux_frederic_auto(),
-        _vincent_emilie_auto(),
-        _fournier_camille_auto(),
-        _renard_christophe_auto(),
+        *(
+            detailed[case.app_id]() if case.app_id in detailed else motor_application(case)
+            for case in MOTOR_CLAIMS
+        ),
     ]

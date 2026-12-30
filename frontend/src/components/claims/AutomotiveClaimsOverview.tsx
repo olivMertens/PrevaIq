@@ -9,7 +9,7 @@
 
 import React, { useState, useCallback, useRef } from 'react';
 import {
-  Car, FileText, AlertTriangle, XCircle,
+  Car, FileText, AlertTriangle, XCircle, ScanSearch,
   Upload, RefreshCw, Shield, Sparkles, RotateCcw,
   Play, Clock, ChevronRight, Eye
 } from 'lucide-react';
@@ -25,9 +25,10 @@ import { MediaItem, getMediaUrl, runUnderwritingAnalysis, getApplication } from 
 import { previewUrl } from '@/lib/media';
 import { getApplicationDisplayTitle, textValue } from '@/lib/applicationDisplay';
 import { damageLocation, damageSummary } from '@/lib/damageDisplay';
+import { isTwoWheeler } from '@/lib/motorEstimate';
 import useAutomotiveClaimData from './useAutomotiveClaimData';
 import { useTranslations, useLocale } from 'next-intl';
-import { formatAmount } from '@/lib/currency';
+import { formatAmount, isCurrencyCode } from '@/lib/currency';
 import { useApplicationCurrency } from '@/lib/CurrencyProvider';
 
 interface AutomotiveClaimsOverviewProps {
@@ -67,29 +68,37 @@ function getExtractedText(extractedFields: Record<string, unknown>, keys: string
   return '';
 }
 
-export function AutomotiveClaimsOverview({
+export function AutomotiveClaimsOverview(props: AutomotiveClaimsOverviewProps) {
+  const data = useAutomotiveClaimData(props.applicationId);
+  return <MotorOverview {...props} data={data} />;
+}
+
+export function MotorOverview({
   applicationId,
+  data: d,
   displayTitle,
   isLoading = false,
   analysisControls,
-}: AutomotiveClaimsOverviewProps) {
-  const d = useAutomotiveClaimData(applicationId);
+}: AutomotiveClaimsOverviewProps & { data: ReturnType<typeof useAutomotiveClaimData> }) {
   const t = useTranslations('claimsModals');
   const td = useTranslations('damage');
   const tPersona = useTranslations('persona.labels');
   const locale = useLocale();
-  const currency = useApplicationCurrency(d.application);
+  const applicationCurrency = useApplicationCurrency(d.application);
+  const estimate = d.assessment?.repair_estimate;
+  const currency = isCurrencyCode(estimate?.currency) ? estimate.currency : applicationCurrency;
+  const Icon = !d.assessment || d.unidentified || isTwoWheeler(d.vehicleType) ? ScanSearch : Car;
   const formatCurrency = (value: number | null) =>
     value == null ? td('zoneEstimate.notPriced') : formatAmount(value, currency, locale, { maximumFractionDigits: 0 });
   const payout = formatCurrency(d.estimatedAmount);
-  const needsReview = d.estimatedAmount == null || (d.assessment?.fraud_indicators?.length ?? 0) > 0;
 
   const [selectedPDF, setSelectedPDF] = useState<MediaItem | null>(null);
   const [selectedImage, setSelectedImage] = useState<MediaItem | null>(null);
   const [showVideoModal, setShowVideoModal] = useState(false);
   const [aiAnalyzing, setAiAnalyzing] = useState(false);
+  const needsReview = d.needsReview || d.isRefreshing || d.isUploading || aiAnalyzing;
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const resolvedDisplayTitle = d.application
+  const resolvedDisplayTitle = d.unidentified ? undefined : d.application
     ? getApplicationDisplayTitle(d.application, locale)
     : displayTitle;
 
@@ -133,17 +142,17 @@ export function AutomotiveClaimsOverview({
       <div className="bg-white border-b border-slate-200 px-4 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3 break-words">
-            <div className="p-1.5 bg-red-100 rounded-lg"><Car className="h-5 w-5 text-red-600" /></div>
+            <div className="p-1.5 bg-slate-100 rounded-lg"><Icon className="h-5 w-5 text-slate-700" aria-hidden /></div>
             <div>
               <h1 className="text-lg font-semibold text-slate-900">{resolvedDisplayTitle || `${t('automotiveClaimTitle')}${applicationId}`}</h1>
-              <p className="text-xs text-slate-500">{d.mediaItems.length} {t('evidenceFiles').toLowerCase()}</p>
+              <p className="text-xs text-slate-500">{estimate && <>{td(`vehicleTypes.${d.vehicleType}`)} · </>}{d.mediaItems.length} {t('evidenceFiles').toLowerCase()}</p>
             </div>
           </div>
           {/* Payout KPI strip */}
           <div className="flex flex-wrap items-center gap-3 xl:gap-6">
             <div className="text-right">
               <p className="text-[10px] text-emerald-600 font-medium uppercase tracking-wider">{t('recommendedPayout')}</p>
-              <p className={`text-2xl font-bold ${d.estimatedAmount == null ? 'text-amber-700' : 'text-emerald-700'}`}>{payout}</p>
+              <p className={`font-bold ${needsReview ? 'text-base text-amber-700' : 'text-2xl text-emerald-700'}`}>{needsReview ? t('reviewRequired') : payout}</p>
             </div>
             <div className="h-10 w-px bg-slate-200" />
             <div className="flex gap-4 text-center text-xs text-slate-500">
@@ -173,7 +182,7 @@ export function AutomotiveClaimsOverview({
       </div>
 
       {/* ── Decision bar — sticky below header (like Habitation) ── */}
-      <UnderwritingDecisionFooter applicationId={applicationId} position="top" />
+      <UnderwritingDecisionFooter applicationId={applicationId} position="top" hasBlockingFindings={needsReview} blockConditionalApproval />
 
       {/* ── Fraud analysis — surfaced right below the decision banner (like Habitation) ── */}
       <div className="mx-4 mt-2">
@@ -217,7 +226,7 @@ export function AutomotiveClaimsOverview({
           {/* Synthèse IA — col 1-5 */}
           <div className="min-w-0 lg:col-span-5">
             <div className="px-3 py-2 border-b border-slate-100 flex flex-wrap items-center gap-2 bg-slate-50">
-              <Car className="w-4 h-4 text-red-600" />
+              <Icon className="w-4 h-4 text-slate-700" aria-hidden />
               <span className="font-semibold text-slate-900 text-sm">{t('claimSummary')}</span>
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-50 text-indigo-600 border border-indigo-100"><Sparkles className="w-3 h-3" />{t('aiAnalysis')}</span>
               <span className={`ml-auto inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-xs font-medium ${d.severityInfo.bgColor} ${d.severityInfo.textColor} border ${d.severityInfo.borderColor}`}>
@@ -225,11 +234,16 @@ export function AutomotiveClaimsOverview({
               </span>
             </div>
             <div className="p-3 text-xs text-slate-700 space-y-3">
-              {d.claimSummaryText ? (
+              {estimate && !d.settlement ? (
+                <div role="status" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+                  <strong>{td('estimate.review')}</strong>
+                  {d.reasons.map(reason => <p key={reason}>{td(`estimate.reason.${reason}`)}</p>)}
+                </div>
+              ) : d.claimSummaryText ? (
                 <p className="leading-relaxed">{d.claimSummaryText}</p>
               ) : d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
                   <p className="leading-relaxed">
-                    {t('claimDamageSummary', { zones: d.assessment.damage_areas.length, total: formatCurrency(d.assessment.total_estimated_damage) })}
+                    {t('claimDamageSummary', { zones: d.damageAreas.length, total: formatCurrency(d.totalEstimate) })}
                     {d.assessment.fraud_indicators && d.assessment.fraud_indicators.length > 0 && <> <span className="text-amber-600">⚠ {t('fraudIndicatorsDetected', { count: d.assessment.fraud_indicators.length })}</span></>}
                   </p>
                 ) : (
@@ -299,7 +313,7 @@ export function AutomotiveClaimsOverview({
                     {needsReview ? t('reviewRequired') : t('approve')}
                   </span>
                 </div>
-                <p className="text-slate-600 mt-1">{t.rich('recommendedAmount', { amount: payout, strong: (chunks) => <strong className="text-slate-900">{chunks}</strong> })}</p>
+                {!needsReview && d.estimatedAmount != null && <p className="text-slate-600 mt-1">{t.rich('recommendedAmount', { amount: payout, strong: (chunks) => <strong className="text-slate-900">{chunks}</strong> })}</p>}
               </div>
             </div>
           </div>
@@ -316,11 +330,11 @@ export function AutomotiveClaimsOverview({
                 <div>
                   <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">{t('photos')} ({d.images.length})</div>
                   {d.images.map((img) => (
-                    <div key={img.media_id} className="flex items-center gap-2 p-1 rounded hover:bg-slate-50 cursor-pointer" onClick={() => setSelectedImage(img)}>
-                      <div className="w-8 h-8 rounded overflow-hidden bg-slate-100 flex-shrink-0"><img src={previewUrl(getMediaUrl(img.url), 'thumb')} alt={img.filename} loading="lazy" decoding="async" className="w-full h-full object-cover" /></div>
-                      <p className="text-[11px] text-slate-900 truncate flex-1">{img.filename}</p>
+                    <button type="button" key={img.media_id} className="flex w-full items-center gap-2 p-1 rounded text-left hover:bg-slate-50" onClick={() => setSelectedImage(img)}>
+                      <span className="w-8 h-8 rounded overflow-hidden bg-slate-100 flex-shrink-0"><img src={previewUrl(getMediaUrl(img.url), 'thumb')} alt="" loading="lazy" decoding="async" className="w-full h-full object-cover" /></span>
+                      <span className="text-[11px] text-slate-900 truncate flex-1">{img.filename}</span>
                       <Eye className="w-3 h-3 text-slate-400" />
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -329,11 +343,11 @@ export function AutomotiveClaimsOverview({
                 <div>
                   <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">{t('documents')} ({d.documents.length})</div>
                   {d.documents.map((doc) => (
-                    <div key={doc.media_id} className="flex items-center gap-2 p-1 rounded hover:bg-slate-50 cursor-pointer" onClick={() => setSelectedPDF(doc)}>
-                      <div className="w-6 h-8 rounded bg-rose-50 border border-rose-200 flex items-center justify-center flex-shrink-0"><FileText className="w-3 h-3 text-rose-500" /></div>
-                      <p className="text-[11px] text-slate-900 truncate flex-1">{doc.filename}</p>
+                    <button type="button" key={doc.media_id} className="flex w-full items-center gap-2 p-1 rounded text-left hover:bg-slate-50" onClick={() => setSelectedPDF(doc)}>
+                      <span className="w-6 h-8 rounded bg-rose-50 border border-rose-200 flex items-center justify-center flex-shrink-0"><FileText className="w-3 h-3 text-rose-500" /></span>
+                      <span className="text-[11px] text-slate-900 truncate flex-1">{doc.filename}</span>
                       <Eye className="w-3 h-3 text-slate-400" />
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -342,11 +356,11 @@ export function AutomotiveClaimsOverview({
                 <div>
                   <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">{t('videos')} ({d.videos.length})</div>
                   {d.videos.map((vid) => (
-                    <div key={vid.media_id} className="flex items-center gap-2 p-1 rounded hover:bg-slate-50 cursor-pointer" onClick={() => setShowVideoModal(true)}>
-                      <div className="w-8 h-8 rounded bg-slate-800 flex items-center justify-center flex-shrink-0"><Play className="w-3 h-3 text-white" /></div>
-                      <p className="text-[11px] text-slate-900 truncate flex-1">{vid.filename}</p>
+                    <button type="button" key={vid.media_id} className="flex w-full items-center gap-2 p-1 rounded text-left hover:bg-slate-50" onClick={() => setShowVideoModal(true)}>
+                      <span className="w-8 h-8 rounded bg-slate-800 flex items-center justify-center flex-shrink-0"><Play className="w-3 h-3 text-white" /></span>
+                      <span className="text-[11px] text-slate-900 truncate flex-1">{vid.filename}</span>
                       <ChevronRight className="w-3 h-3 text-slate-400" />
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -382,13 +396,15 @@ export function AutomotiveClaimsOverview({
             <div className="px-3 py-2 border-b border-slate-100 flex items-center gap-2 bg-slate-50 flex-shrink-0">
               <AlertTriangle className="w-4 h-4 text-amber-600" />
               <span className="font-semibold text-slate-900 text-sm">{t('damagesObserved')}</span>
-              <span className="ml-auto text-xs text-slate-500">{t('damageZoneCount', { count: d.assessment?.damage_areas?.length || 0 })}</span>
+              {d.damageAreas.length > 0 && (
+                <span className="ml-auto text-xs text-slate-500">{t('damageZoneCount', { count: d.damageAreas.length })}</span>
+              )}
             </div>
             <div className="p-3">
-              {d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
-                <DamageViewer damageAreas={d.assessment.damage_areas} totalEstimate={d.assessment.total_estimated_damage}
-                  currency={currency} vatRate={d.assessment.repair_estimate?.vat_rate} images={d.images} onOpenImage={setSelectedImage} />
-              ) : (
+              {d.damageAreas.length > 0 ? (
+                <DamageViewer damageAreas={d.damageAreas} totalEstimate={d.totalEstimate} vehicleType={d.vehicleType} partial={d.partial}
+                  currency={currency} vatRate={estimate?.vat_rate} images={d.images} onOpenImage={setSelectedImage} />
+              ) : !d.reasons.includes('unassigned_vehicle') && (
                 <p className="text-xs text-slate-500 italic text-center py-4">{t('automotive.noDamage')}</p>
               )}
               {d.assessment?.repair_estimate && <RepairEstimatePanel estimate={d.assessment.repair_estimate} />}

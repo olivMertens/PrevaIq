@@ -7,25 +7,34 @@ import { useLocale, useTranslations } from 'next-intl';
 import { brand } from '@/lib/brand';
 import ConfidenceIndicator from '../ConfidenceIndicator';
 import ProvenanceBadge, { provenanceDetails, provenanceKind } from './ProvenanceBadge';
+import FraudDeclarationCheck from './FraudDeclarationCheck';
 import { discrepancyLabel } from './fraudDiscrepancy';
 
 type ReasoningEffort = 'low' | 'medium' | 'high';
 
+function VehicleObservations({ observations }: { observations?: string[] }) {
+  const t = useTranslations('fraudAnalysis');
+  if (!observations?.length) return null;
+  return (
+    <div className="mb-3 text-sm text-slate-700">
+      <h4 className="font-semibold">{t('vehicleObservations')}</h4>
+      <ul className="mt-1 list-disc space-y-1 pl-5">
+        {observations.map((observation, i) => <li key={i}>{observation}</li>)}
+      </ul>
+    </div>
+  );
+}
+
 // Full-screen detail dialog for a single section
 function SectionDetailDialog({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [open, onClose]);
+  const t = useTranslations('fraudAnalysis');
   if (!open) return null;
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" onClick={onClose}>
+    <div role="dialog" aria-modal="true" aria-label={title} className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50" onClick={onClose}>
       <div className="bg-white rounded-xl shadow-2xl w-full max-w-4xl 2xl:max-w-6xl max-h-[90vh] flex flex-col overflow-hidden mx-4" onClick={e => e.stopPropagation()}>
         <div className="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-shrink-0">
           <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition-colors">
+          <button onClick={onClose} aria-label={t('close')} className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-400 hover:text-slate-600 transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -197,6 +206,9 @@ export default function FraudAnalysisPanel({
     if (!analysisInFlight.current) void handleAnalyze();
   }, [startRequest, handleAnalyze]);
 
+  const observations = result?.declaration_verification?.visual_observations;
+  const cause = !Array.isArray(observations) && typeof observations?.cause_indicators === 'string'
+    ? observations.cause_indicators.trim() : '';
   const generateMarkdown = useCallback((): string => {
     if (!result) return '';
     const lines: string[] = [];
@@ -265,6 +277,9 @@ export default function FraudAnalysisPanel({
           const details = provenanceDetails(img.provenance);
           lines.push(`- ${t('provenance.reportLine')} : ${t(`provenance.label.${provenanceKind(img.provenance)}`)}${details ? ` (${details})` : ''}`);
         }
+        if (img.vehicle_observations?.length) {
+          lines.push(`**${t('vehicleObservations')}**`, ...img.vehicle_observations.map(text => `- ${text}`));
+        }
         if (img.filename_concordance) {
           const fc = img.filename_concordance;
           if (!fc.filename_is_descriptive) {
@@ -294,19 +309,27 @@ export default function FraudAnalysisPanel({
     const dv = result.declaration_verification;
     if (dv) {
       lines.push(`## ${t('report.declarationVerification')}`);
-      lines.push(`**${t('report.overallConsistency')}** : ${dv.overall_consistent ? `✅ ${t('report.consistent')}` : `❌ ${t('report.inconsistencies')}`} — ${Math.round((dv.consistency_score || 0) * 100)}%`);
+      const verdict = dv.overall_consistent == null ? t('declarationUnresolved')
+        : dv.overall_consistent ? `✅ ${t('report.consistent')}` : `❌ ${t('report.inconsistencies')}`;
+      const score = dv.overall_consistent != null && dv.consistency_score != null
+        ? ` — ${Math.round(dv.consistency_score * 100)}%` : '';
+      lines.push(`**${t('report.overallConsistency')}** : ${verdict}${score}`);
+      if (cause) lines.push(`**${t('causeIndicators')}** : ${cause}`);
       if (dv.discrepancies && dv.discrepancies.length > 0) {
         lines.push('');
         for (const d of dv.discrepancies) {
           lines.push(`- **${discrepancyLabel(d, t)}** : ${t('report.declared')}: ${d.declared} | ${t('report.observed')}: ${d.observed}`);
         }
       }
+      if (dv.clarification_questions?.length) {
+        lines.push('', `**${t('clarificationQuestions')}**`, ...dv.clarification_questions.map(q => `- ${q}`));
+      }
       lines.push('');
     }
 
     // Web Intelligence
     const wi = result.web_intelligence;
-    if (wi && !wi.error) {
+    if (wi && !wi.error && !wi.skipped) {
       lines.push(`## ${t('report.webIntelligence')}`);
       if (wi.event_verified !== undefined && wi.event_verified !== null) {
         lines.push(`**${t('report.eventVerified')}** : ${wi.event_verified ? `✅ ${t('report.confirmed')}` : `❌ ${t('report.notConfirmed')}`}`);
@@ -351,7 +374,7 @@ export default function FraudAnalysisPanel({
     lines.push('---');
     lines.push(`*${t('report.generatedBy', { brand: brand.name, date: new Date().toLocaleString(locale) })}*`);
     return lines.join('\n');
-  }, [result, locale, t]);
+  }, [result, locale, t, cause]);
 
   const handleCopy = useCallback(async () => {
     const md = generateMarkdown();
@@ -373,13 +396,16 @@ export default function FraudAnalysisPanel({
     }
   }, [generateMarkdown]);
 
-  // Close on Escape
   useEffect(() => {
     if (!dialogOpen) return;
-    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') setDialogOpen(false); };
+    const handler = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (expandedSection) setExpandedSection(null);
+      else setDialogOpen(false);
+    };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [dialogOpen, setDialogOpen]);
+  }, [dialogOpen, expandedSection, setDialogOpen]);
 
   // Close on backdrop click
   const handleBackdropClick = (e: React.MouseEvent) => {
@@ -590,9 +616,7 @@ export default function FraudAnalysisPanel({
                               <div className="flex items-center gap-2">
                                 {img.error ? (
                                 <span className="text-xs text-rose-600">
-                                  {img.error.includes('"') || img.error.includes('\\n') || img.error.startsWith('{')
-                                    ? t('analysisError')
-                                    : img.error}
+                                  {t('analysisError')}
                                 </span>
                                 ) : (
                                   <>
@@ -613,6 +637,7 @@ export default function FraudAnalysisPanel({
                             {img.provenance && (
                               <div className="mb-2"><ProvenanceBadge provenance={img.provenance} /></div>
                             )}
+                            <VehicleObservations observations={img.vehicle_observations} />
                             {/* Filename concordance indicator */}
                             {img.filename_concordance && (
                               <div className="mb-2">
@@ -663,47 +688,19 @@ export default function FraudAnalysisPanel({
                   {result.declaration_verification && (
                     <div>
                       <SectionHeader title={t('declarationCheck')} onExpand={() => setExpandedSection('declaration')} />
-                      <div className={`p-4 rounded-lg border ${
-                        result.declaration_verification.overall_consistent
-                          ? 'bg-emerald-50 border-emerald-200'
-                          : 'bg-amber-50 border-amber-200'
-                      }`}>
-                        <div className="flex items-center gap-2 mb-2">
-                          {result.declaration_verification.overall_consistent ? (
-                            <CheckCircle className="w-4 h-4 text-emerald-600" />
-                          ) : (
-                            <AlertTriangle className="w-4 h-4 text-amber-600" />
-                          )}
-                          <span className={`text-sm font-medium ${
-                            result.declaration_verification.overall_consistent ? 'text-emerald-700' : 'text-amber-700'
-                          }`}>
-                            {result.declaration_verification.overall_consistent ? t('declarationConsistent') : t('declarationInconsistent')}
-                          </span>
-                          <span className="text-xs text-slate-500 ml-auto">
-                            {Math.round((result.declaration_verification.consistency_score || 0) * 100)}%
-                          </span>
-                        </div>
-                        {result.declaration_verification.discrepancies?.map((d, i) => (
-                          <div key={i} className="mt-2 p-2 bg-white rounded text-xs border border-amber-100">
-                            <div className="font-medium text-slate-800">{discrepancyLabel(d, t)}</div>
-                            <div className="text-slate-600 mt-1">
-                              <span className="text-rose-600">{t('declared')}: </span>{d.declared}
-                            </div>
-                            <div className="text-slate-600">
-                              <span className="text-emerald-600">{t('observed')}: </span>{d.observed}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
+                      <FraudDeclarationCheck declaration={result.declaration_verification} cause={cause} />
                     </div>
                   )}
 
                   {/* Web intelligence findings */}
-                  {result.web_intelligence && !result.web_intelligence.error && (
+                  {result.web_intelligence?.error && (
+                    <p role="status" className="text-xs text-amber-700">{t('webVerificationUnavailable')}</p>
+                  )}
+                  {result.web_intelligence && !result.web_intelligence.error && !result.web_intelligence.skipped && (
                     <div>
                       <SectionHeader title={t('webIntelligence')} onExpand={() => setExpandedSection('webintel')} />
                       <div className={`p-4 rounded-lg border ${
-                        result.web_intelligence.event_verified
+                        result.web_intelligence.event_verified === true
                           ? 'bg-emerald-50 border-emerald-200'
                           : result.web_intelligence.event_verified === false
                           ? 'bg-rose-50 border-rose-200'
@@ -726,11 +723,8 @@ export default function FraudAnalysisPanel({
                             </span>
                           )}
                         </div>
-                        {result.web_intelligence.overall_assessment && !result.web_intelligence.overall_assessment.match(/sorry|cannot assist|can't assist|je ne peux pas/i) && (
+                        {result.web_intelligence.overall_assessment && (
                           <p className="text-xs text-slate-600 mb-2">{String(result.web_intelligence.overall_assessment)}</p>
-                        )}
-                        {result.web_intelligence.overall_assessment?.match(/sorry|cannot assist|can't assist|je ne peux pas/i) && (
-                          <p className="text-xs text-amber-600 mb-2">{t('webVerificationUnavailable')}</p>
                         )}
                         {result.web_intelligence.findings?.map((f, i) => {
                           const { title, summary, sourceUrl, supportsClaim, relevance, examples } = normalizeFinding(f);
@@ -820,7 +814,7 @@ export default function FraudAnalysisPanel({
                               <p className="text-sm font-medium text-amber-800">{ind.indicator_type}</p>
                               <p className="text-xs text-amber-700">{ind.description}</p>
                             </div>
-                            {ind.confidence && <ConfidenceIndicator confidence={ind.confidence} />}
+                            {ind.confidence != null && <ConfidenceIndicator confidence={ind.confidence} />}
                           </div>
                         ))}
                       </div>
@@ -878,7 +872,7 @@ export default function FraudAnalysisPanel({
       )}
 
       {/* Expanded section dialogs */}
-      {result && (
+      {dialogOpen && result && (
         <>
           {/* Attention Items — expanded */}
           <SectionDetailDialog title={t('attentionItems')} open={expandedSection === 'attention'} onClose={() => setExpandedSection(null)}>
@@ -951,6 +945,7 @@ export default function FraudAnalysisPanel({
                   {img.provenance && (
                     <div className="mb-2"><ProvenanceBadge provenance={img.provenance} size="md" /></div>
                   )}
+                  <VehicleObservations observations={img.vehicle_observations} />
                   {img.filename_concordance && !img.filename_concordance.filename_is_descriptive && (
                     <div className="flex items-center gap-2 text-sm text-slate-400 mb-2"><Info className="w-4 h-4" />{t('genericFilename')}</div>
                   )}
@@ -980,34 +975,13 @@ export default function FraudAnalysisPanel({
           {/* Declaration — expanded */}
           <SectionDetailDialog title={t('declarationCheck')} open={expandedSection === 'declaration'} onClose={() => setExpandedSection(null)}>
             {result.declaration_verification && (
-              <div>
-                <div className="flex items-center gap-3 mb-4">
-                  {result.declaration_verification.overall_consistent
-                    ? <CheckCircle className="w-5 h-5 text-emerald-600" />
-                    : <AlertTriangle className="w-5 h-5 text-amber-600" />}
-                  <span className="text-lg font-medium">
-                    {result.declaration_verification.overall_consistent ? t('declarationConsistent') : t('declarationInconsistent')}
-                  </span>
-                  <span className="text-sm text-slate-500">{Math.round((result.declaration_verification.consistency_score || 0) * 100)}%</span>
-                </div>
-                <div className="space-y-3">
-                  {result.declaration_verification.discrepancies?.map((d, i) => (
-                    <div key={i} className="p-4 bg-white rounded-lg border border-amber-200">
-                      <div className="text-base font-medium text-slate-800 mb-2">{discrepancyLabel(d, t)}</div>
-                      <div className="grid grid-cols-2 gap-3 text-sm">
-                        <div><span className="text-rose-600 font-medium">{t('declared')}</span><p className="text-slate-600 mt-1">{d.declared}</p></div>
-                        <div><span className="text-emerald-600 font-medium">{t('observed')}</span><p className="text-slate-600 mt-1">{d.observed}</p></div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              <FraudDeclarationCheck declaration={result.declaration_verification} cause={cause} expanded />
             )}
           </SectionDetailDialog>
 
           {/* Web Intelligence — expanded */}
           <SectionDetailDialog title={t('webIntelligence')} open={expandedSection === 'webintel'} onClose={() => setExpandedSection(null)}>
-            {result.web_intelligence && (
+            {result.web_intelligence && !result.web_intelligence.error && !result.web_intelligence.skipped && (
               <div>
                 <div className="flex items-center gap-3 mb-4">
                   <Globe className="w-5 h-5 text-indigo-600" />
@@ -1083,7 +1057,7 @@ export default function FraudAnalysisPanel({
                     <p className="text-base font-medium text-amber-800">{ind.indicator_type}</p>
                     <p className="text-sm text-amber-700 mt-1 leading-relaxed">{ind.description}</p>
                   </div>
-                  {ind.confidence && <ConfidenceIndicator confidence={ind.confidence} />}
+                  {ind.confidence != null && <ConfidenceIndicator confidence={ind.confidence} />}
                 </div>
               ))}
             </div>

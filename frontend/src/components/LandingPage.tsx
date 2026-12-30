@@ -12,7 +12,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { usePersona } from '@/lib/PersonaContext';
-import { ApplicationListItem } from '@/lib/types';
+import type { ApplicationListItem, ClaimIntake } from '@/lib/types';
 import { getApplicationDisplayTitle } from '@/lib/applicationDisplay';
 import { createApplication, startProcessing, getApplication } from '@/lib/api';
 import clsx from 'clsx';
@@ -21,6 +21,7 @@ import { useToast } from '@/lib/ToastProvider';
 import ProcessingBanner from './landing/ProcessingBanner';
 import PriorityQueues from './landing/PriorityQueues';
 import ApplicationsList from './landing/ApplicationsList';
+import ConstaquickInbox from './claims/ConstaquickInbox';
 import { brand } from '@/lib/brand';
 
 type ProcessingStep = 'idle' | 'uploading' | 'extracting' | 'analyzing' | 'complete' | 'error';
@@ -178,14 +179,14 @@ export default function LandingPage({
     }
   };
 
-  const handleFiles = async (files: File[]) => {
+  const handleFiles = async (files: File[], intake?: Omit<ClaimIntake, 'simulated'>) => {
     setUploading(true);
     setProcessingStep('uploading');
     setProcessingMessage('Uploading documents...');
     setProcessingAppId(null);
     setError(null);
     try {
-      const app = await createApplication(files, undefined, currentPersona);
+      const app = await createApplication(files, undefined, currentPersona, intake);
       setProcessingAppId(app.id);
       await startProcessing(
         app.id,
@@ -333,6 +334,11 @@ export default function LandingPage({
           </div>
         )}
       </div>
+
+      {isAutomotiveClaims && (
+        <ConstaquickInbox applications={applications} busy={uploading}
+          onCreate={(files, intake) => handleFiles(files, intake)} onSelectApp={onSelectApp} />
+      )}
 
       {/* Priority Queues */}
       <PriorityQueues

@@ -31,6 +31,37 @@
         "178 cm"
       ],
       "expected_citations": ["hypertension", "Amlodipine"]
+    },
+    {
+      "id": "auto-clio",
+      "persona": "automotive_claims",
+      "files": [
+        "assets/demo-prevaiq/seeded/app-sc-auto-001/constat_amiable.pdf",
+        "assets/demo-prevaiq/seeded/app-sc-auto-001/devis_reparation.pdf",
+        "assets/demo-prevaiq/seeded/app-sc-auto-001/photo_pare_chocs_arriere.jpg"
+      ],
+      "expected_values": ["SIN-AG-241118-01", "AUTO-PRV-7724519", "FG-472-MK", "GARCIA", "Clio V"],
+      "expected_citations": ["Clio", "rear_bumper"]
+    },
+    {
+      "id": "scooter-pcx",
+      "persona": "automotive_claims",
+      "files": [
+        "assets/demo-prevaiq/seeded/app-auto-009/declaration_sinistre.pdf",
+        "assets/demo-prevaiq/seeded/app-auto-009/devis_reparation.pdf"
+      ],
+      "expected_values": ["SIN-JP-260406-01", "MOTO-PRV-3102458", "GW-624-RD", "PERRIN", "PCX 125"],
+      "expected_citations": ["fairing_right", "mirror_right"]
+    },
+    {
+      "id": "moto-cb500f",
+      "persona": "automotive_claims",
+      "files": [
+        "assets/demo-prevaiq/seeded/app-auto-010/declaration_sinistre.pdf",
+        "assets/demo-prevaiq/seeded/app-auto-010/devis_reparation.pdf"
+      ],
+      "expected_values": ["SIN-HD-260519-01", "MOTO-PRV-3206871", "GG-518-VD", "DELMAS", "CB500F"],
+      "expected_citations": ["lever_left", "footrest_left", "engine_cover_left"]
     }
   ]
 }

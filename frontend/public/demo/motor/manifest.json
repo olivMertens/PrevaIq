@@ -1,0 +1,74 @@
+{
+  "synthetic": true,
+  "generator": "GitHub Copilot",
+  "scenes": [
+    {
+      "id": "niort",
+      "city": "Niort",
+      "postcode": "79000",
+      "photoSha256": "6738b478bea549dddde826953a038592faa594b5b356c69b359ca1d9a8742f1a",
+      "consistent": "a",
+      "messageVariants": [
+        "a",
+        "b",
+        "c"
+      ],
+      "messagePreview": "bjr, la 208 en face sur la photo c apres."
+    },
+    {
+      "id": "chauray",
+      "city": "Chauray",
+      "postcode": "79180",
+      "photoSha256": "1bf616a6347ed3602fd3b9b4279f4d00c27374bc935f683886574bfab1973966",
+      "consistent": "b",
+      "messageVariants": [
+        "a",
+        "b"
+      ],
+      "messagePreview": "Le rétro fendu je l’ai vu une fois le scoot relevé sur la béquille a l’écart."
+    },
+    {
+      "id": "la-rochelle",
+      "city": "La Rochelle",
+      "postcode": "17000",
+      "photoSha256": "22e61deffe848b73413ea0381c7f2a7b9cb5ca2290e7522cedb3dd404b218c7b",
+      "consistent": "b",
+      "messageVariants": [
+        "a",
+        "b"
+      ],
+      "messagePreview": "Je complète pour le carter G de ma moto : éraflé, vu en la remettant sur béquille."
+    },
+    {
+      "id": "nantes",
+      "city": "Nantes",
+      "postcode": "44300",
+      "photoSha256": "92cfe04d29bdff9076633aff4867739d2c4eac3e48715653de529069894ac76a",
+      "consistent": "a",
+      "messageVariants": [
+        "a",
+        "b"
+      ],
+      "messagePreview": "Re, les traces jaunes c sur le PC AVG de la petite noire."
+    }
+  ],
+  "comparison": {
+    "photo": "niort/scene.png",
+    "claims": [
+      {
+        "owner": "Maëlle Verdier",
+        "vehicle": "Renault Clio V bleue, citadine de 2022",
+        "reference": "SIN-79-260423-18",
+        "pdf": "niort/message-a.pdf",
+        "excerpt": "bjr, la 208 en face sur la photo c apres. on a dégagé la rue et il a fait demi tour pr se garer. au moment du choc il etait arreté derriere moi dans le meme sens. je reculais tt doucement de ma place, les parechocs ont touché."
+      },
+      {
+        "owner": "Luc Gautier",
+        "vehicle": "Peugeot 208 gris argent, citadine de 2020",
+        "reference": "SIN-79-260423-27",
+        "pdf": "niort/message-208.pdf",
+        "excerpt": "Bonjour, pour la photo c’est moi qui ai fait demi-tour après, pour dégager la rue. Avant ça j’étais derrière la Clio, un peu sur sa droite, on était ds le même sens. Elle reculait de sa place. J’ai freiné mais ma 208 avançait encore un peu au moment du choc, j’étais pas à l’arrêt."
+      }
+    ]
+  }
+}

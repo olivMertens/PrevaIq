@@ -43,22 +43,42 @@ The video is kept for documentation only and is excluded from deployment images.
 This local UI example uses the [parking-impact photo](assets/demo-prevaiq/automotive-claims/parking-impact/)
 and a simulated assessment, not a live model result. The missing repair estimate
 is a prompt to check the file, **not a finding of fraud**. The handler can request
-evidence, run a separate fraud analysis or record a decision. Weather stays in
-**Weather & map** unless there is saved evidence or a retrieval error.
+evidence, run a separate fraud analysis or record a decision. An ordinary collision
+shows the claim location, not Aurora. Weather checks require a declared weather event.
 
 ![Reference repair estimate of a BMW 3 Series: parts, labour, paint, VAT, deductible and a garage quote 22% above the reference](docs/images/auto-estimate.png)
 
-The photo analysis names the damaged parts; it never prices them. A deterministic
-**reference repair estimate** prices them with invented but consistent rates for the
-make's range, the vehicle's age and the market (France EUR, Switzerland CHF), checks the
-garage quote against it and applies the deductible. The **Simulated** estimate counts
-each part once. The diagram and cards show **Already included** for costs assigned to
-another zone and **Not priced** for insufficient evidence. If no zone can be priced,
-there is no payout recommendation. The screenshot shows a live analysis of the
-fictitious seeded BMW claim.
+Agents identify the insured vehicle and code damage from photos or documents. A
+declaration alone is not visual proof. The same [repair API](docs/development.md#standalone-vehicle-simulations)
+serves stored claims, Ask IQ and standalone simulations for **cars, motorcycles and
+scooters**. It uses fictional rates for parts, labour and fees, accounting for make,
+generation, age and market (France EUR, Switzerland CHF). It counts each part once,
+checks the garage quote and applies the deductible. The BMW screenshot illustrates
+an earlier tariff; it is not the current seed's expected quote variance.
 
-The [standalone simulation API](docs/development.md#standalone-vehicle-simulations)
-also accepts an explicit body type or a separate scooter tariff, without creating a claim.
+**Already included** means the part is priced in another zone. **Not priced** means
+there is insufficient evidence. An incomplete assessment can show a subtotal but
+not a payout. Try the [Honda PCX 125](assets/demo-prevaiq/seeded/app-auto-009/)
+and [Honda CB500F](assets/demo-prevaiq/seeded/app-auto-010/) demo files: each
+contains a declaration and garage quote, without photographs. The first shows a
+settled claim; the second needs an independent appraisal.
+
+For a controlled fraud comparison, open **Demo guide → Auto Claims · Two vehicles**.
+Choose Niort, Chauray, La Rochelle or Nantes. For each trial, create a new case
+with the original PNG and **one** French PDF. Compare a form with the same letter
+in text-message style, then A with B in one format. Niort's message C needs a
+clarifying question, not a guessed impact side. Compare the observations for each
+vehicle before revealing the [answer key](assets/demo-prevaiq/README.md#two-vehicle-photo-comparisons).
+
+To compare **different drivers** instead of alternative versions, open **Demo guide →
+Auto Claims · Two policyholders**. Create [two separate Niort claims](assets/demo-prevaiq/README.md#two-policyholders-one-collision)
+and use **Analysis & facts → Claim comparison**. Both drivers describe the same
+contact areas. Was the Peugeot still moving? Compare their own words without
+merging the cases or treating a disagreement as evidence of fraud.
+
+To show how a handler **receives** declarations, open **Demo guide → Auto Claims ·
+Constaquick intake**. The Auto Claims home page lists [simulated Constaquick sends](assets/demo-prevaiq/README.md#constaquick-intake):
+create Maëlle's case, simulate Luc's send, create his case, then compare them.
 
 <details>
 <summary>Try the full scenario: account menu → Demo guide → Auto Claims → Upload documents</summary>
@@ -89,7 +109,7 @@ observed weather, evidence of the loss, or proof of a successful Azure model cal
 
 - **Traceable extraction**: Content Understanding GA when a usable analyzer is available, MarkItDown for office formats, and explicit layout/LLM or GPT vision fallbacks. Provenance distinguishes model-inferred fields from analyzer confidence; fallback output requires review.
 - **Bounded orchestration**: time, token and re-extraction budgets; only executable prompt steps run, not persona descriptions or metadata. Up to 4 files are extracted and up to 4 analysis prompts run at once. Express, Complete and Fraud Investigation are Microsoft Agent Framework `WorkflowBuilder` graphs whose independent branches run in parallel, with conditional routing and no open-ended agent loop.
-- **Optional intent routing**: [Azure OpenAI v1 and Decisions](docs/architecture.md) can route an Auto-mode chat question to policy lookup or analysis. This requires a separate GPT-6 Luna deployment and is off by default. It does not determine coverage or payment.
+- **Optional intent routing**: [Azure OpenAI v1 and Decisions](docs/architecture.md) can route an Auto-mode chat question to policy lookup, analysis or fraud investigation. This requires a separate GPT-6 Luna deployment and is off by default. It does not determine coverage or payment.
 - **Fraud detection**: image authenticity, declaration-versus-evidence consistency, policy RAG (pgvector) and optional web checks, merged into a risk score and an SIU recommendation.
 - **Assisted decision**: next best action (straight-through, human review, escalation, SIU) with a confidence level and a draft customer message.
 - **Human-in-the-loop learning**: handler corrections are embedded and reused as few-shot examples on similar cases.
@@ -219,6 +239,10 @@ research and sample-data assets.
 C'est un projet de démonstration : l'assureur, les clients et les dossiers sont fictifs. L'interface existe en anglais, français, allemand et allemand suisse ; les scénarios incluent des documents français et suisses, conservés dans leur langue d'origine. Les analyses traduites restent distinctes des pièces sources.
 
 La [capture Auto](#auto-claims-from-a-photo-to-a-review) illustre un choc en stationnement avec une photo de démonstration et une évaluation simulée. L’absence de devis appelle une vérification, pas une conclusion de fraude. Pour retrouver les deux PDF et la photo, ouvrez le guide de démo depuis le menu du compte et choisissez le scénario Auto.
+
+Dans **Guide de démonstration → Sinistres Auto · Deux véhicules**, choisissez une ville puis comparez deux dossiers distincts : la même photo avec la déclaration A, puis avec la B. Le corrigé explique l’écart à rechercher dans le rapport fraude.
+
+Pour l’auto, la moto et le scooter, les agents identifient les pièces et l’API applique un barème fictif par type de véhicule, modèle et génération. Les dossiers Honda PCX 125 et CB500F reposent sur une déclaration et un devis, sans photo. Le premier illustre un règlement après franchise, le second une expertise à demander. La capture BMW illustre un barème antérieur.
 
 Les autres captures montrent des dossiers fictifs enregistrés. La météo illustrée est une **simulation explicitement autorisée**, pas une observation ni une inférence Azure attestée. La réanalyse conserve les décisions et les résultats météo. Le routage facultatif des questions par Decisions est désactivé par défaut. La décision finale reste humaine.
 

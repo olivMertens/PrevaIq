@@ -67,6 +67,73 @@ def test_an_empty_declaration_is_profiled_without_a_model_call(monkeypatch):
     assert profile["source"] == "empty" and profile["perils"] == []
 
 
+def test_original_motor_message_and_late_correction_reach_the_classifier(monkeypatch):
+    from app.processing import generate_context_tasks
+
+    seen = []
+    claim = _claim(NatureSinistre="Grêle ?")
+    claim.files = [SimpleNamespace(filename="message.pdf"), SimpleNamespace(filename="auto.png")]
+    claim.fraud_analysis = None
+    claim.sentiment_analysis = None
+    claim.markdown_pages = [
+        {"file": "message.pdf", "markdown": "bjr je reculais, " + "suite " * 900},
+        {"file": "auto.png", "markdown": "Photo : verglas"},
+        {"file": "suite.eml", "markdown": "rectif : pas de grèle, juste la 208 à ma drte"},
+    ]
+    claim.extracted_fields["auto.png:WeatherConditions"] = {"value": "Verglas"}
+
+    def classify(text, settings):
+        seen.append(text)
+        return normalize_profile({"perils": ["collision"], "has_statement": True})
+
+    monkeypatch.setattr(claim_profile, "_classify", classify)
+    assert ensure_claim_profile(claim, None)
+    [sent] = seen
+    assert len(sent) <= 4000 and "Grêle ?" in sent and "bjr je reculais" in sent
+    assert sent.endswith(claim.markdown_pages[-1]["markdown"])
+    assert "verglas" not in sent.lower() and not weather_declared(claim)
+    missing = {t["key"]: t["task"] for t in generate_context_tasks(claim)}
+    assert "Déclaration" not in missing["collect_missing_docs"]
+    claim.markdown_pages[-1]["markdown"] = "nouveau message"
+    assert not profile_is_current(claim) and claim_profile.has_statement(claim) is None
+
+
+def test_motor_garage_quote_is_not_a_statement_despite_the_filename():
+    from app.processing import generate_context_tasks
+    from app.storage import ApplicationMetadata, StoredFile
+
+    claim = ApplicationMetadata(
+        "auto",
+        "2026-01-01",
+        None,
+        "completed",
+        [StoredFile("devis-sinistre.pdf", "devis.pdf")],
+        "automotive_claims",
+        document_markdown="Devis du garage. Dépose du bouclier.",
+    )
+    claim.claim_profile = {
+        "declaration_hash": claim_profile.declaration_hash(claim_profile.declaration_text(claim)),
+        "has_statement": False,
+    }
+    tasks = {task["key"]: task["task"] for task in generate_context_tasks(claim)}
+    assert "Déclaration de sinistre" in tasks["collect_missing_docs"]
+
+
+@pytest.mark.parametrize("raw", [{}, {"has_statement": None}, {"has_statement": "no"}])
+def test_incomplete_profile_does_not_request_an_already_supplied_statement(monkeypatch, raw):
+    from app.processing import generate_context_tasks
+
+    claim = _claim()
+    claim.document_markdown = "bjr, le feu ARD est cassé"
+    claim.files = [SimpleNamespace(filename="declaration.pdf")]
+    claim.fraud_analysis = claim.sentiment_analysis = None
+    monkeypatch.setattr(claim_profile, "_classify", lambda *_: normalize_profile(raw))
+
+    assert ensure_claim_profile(claim, None)
+    assert claim_profile.has_statement(claim) is None
+    assert not any("Déclaration de sinistre" in t["task"] for t in generate_context_tasks(claim))
+
+
 def test_non_claim_personas_get_no_profile(monkeypatch):
     monkeypatch.setattr(claim_profile, "_classify", pytest.fail)
 

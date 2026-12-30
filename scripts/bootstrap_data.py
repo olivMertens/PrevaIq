@@ -39,15 +39,17 @@ async def create_rag_schema() -> None:
 
 
 async def create_claims_tables() -> None:
-    """Create the claims chunk tables the PDF indexer writes to (before the brand migration)."""
+    """Prepare the claims index, media and assessment tables before the brand migration."""
     from app.config import load_settings
     from app.database.pool import close_pool, init_pool
+    from app.multimodal.repository import ClaimsMediaRepository
     import index_pdf_policies
 
     settings = load_settings()
     await init_pool(settings.database)
     try:
         await index_pdf_policies._ensure_tables(settings.database.schema or "workbenchiq")
+        await ClaimsMediaRepository().initialize_tables()
     finally:
         await close_pool()
 

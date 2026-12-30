@@ -1,10 +1,11 @@
 'use client';
 
 import BrandMark from './BrandMark';
+import MotorPhotoDemo, { MotorComparisonDemo } from './MotorPhotoDemo';
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { HelpCircle, X, ChevronDown, ChevronRight, Upload, MessageSquare, CheckCircle, Search, CloudRain, CloudHail, Watch, FileText, ClipboardList, Car, Home, Shield, Users, Stethoscope } from 'lucide-react';
+import { HelpCircle, X, ChevronDown, ChevronRight, Upload, MessageSquare, CheckCircle, Search, CloudRain, CloudHail, Watch, FileText, ClipboardList, Car, Home, Shield, Users, Stethoscope, Inbox, Send } from 'lucide-react';
 import clsx from 'clsx';
 import { brand, readableAccent } from '@/lib/brand';
 
@@ -75,7 +76,7 @@ const SCENARIOS: Scenario[] = [
   {
     id: "auto",
     icon: Car,
-    color: "#dc2626",
+    color: brand.primary,
     demoPdf: `${DEMO_DIR}/automotive-claims/parking-impact/thread2-01-client-accident-auto.pdf`,
     steps: [
       { icon: Car },
@@ -85,6 +86,27 @@ const SCENARIOS: Scenario[] = [
       { icon: MessageSquare },
       { icon: CheckCircle },
     ],
+  },
+  {
+    id: "auto-pair",
+    icon: Search,
+    color: brand.primary,
+    demoPdf: "frontend/public/demo/motor/",
+    steps: [{ icon: Upload }, { icon: Search }, { icon: MessageSquare }],
+  },
+  {
+    id: "auto-cross",
+    icon: Users,
+    color: brand.primary,
+    demoPdf: "frontend/public/demo/motor/niort/",
+    steps: [{ icon: Upload }, { icon: Search }, { icon: MessageSquare }],
+  },
+  {
+    id: "auto-constaquick",
+    icon: Inbox,
+    color: brand.primary,
+    demoPdf: "frontend/public/demo/constaquick/",
+    steps: [{ icon: Inbox }, { icon: FileText }, { icon: Send }, { icon: Search }],
   },
   {
     id: "sante",
@@ -183,7 +205,7 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
       <div className="fixed inset-0 bg-black/40 z-50" onClick={() => setIsOpen(false)} />
 
       {/* Modal */}
-      <div className="fixed top-1/2 left-1/2 z-50 flex max-h-[92vh] w-[96vw] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+      <div role="dialog" aria-label={t('title')} className="fixed top-1/2 left-1/2 z-50 max-h-[92vh] w-[96vw] max-w-6xl -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl bg-white shadow-2xl">
         {/* Header */}
         <div
           className="flex items-center justify-between px-6 py-4 border-b border-slate-200 rounded-t-2xl"
@@ -208,6 +230,7 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
           <div className="flex items-center gap-2">
             <button
               onClick={() => setIsOpen(false)}
+              aria-label={t('close')}
               className="p-1 text-white/70 hover:text-white rounded-lg hover:bg-white/15"
             >
               <X className="w-5 h-5" />
@@ -224,9 +247,10 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
             return (
               <button
                 key={s.id}
+                aria-pressed={active}
                 onClick={() => { setScenarioIdx(i); setExpandedStep(0); }}
                 className={clsx(
-                  'flex items-center gap-2 rounded-t-xl border-b-2 px-4 py-3 text-sm font-semibold whitespace-nowrap transition-colors',
+                  'flex max-w-full items-center gap-2 rounded-t-xl border-b-2 px-4 py-3 text-left text-sm font-semibold transition-colors',
                   active
                     ? 'bg-white border-current shadow-sm'
                     : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -265,8 +289,11 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
           )}
         </div>
 
+        {scenario.id === 'auto-pair' && <MotorPhotoDemo />}
+        {scenario.id === 'auto-cross' && <MotorComparisonDemo />}
+
         {/* Steps */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 space-y-2">
+        <div className="px-6 py-4 space-y-2">
           {scenario.steps.map((step, i) => {
             const isExpanded = expandedStep === i;
             const Icon = step.icon;
@@ -274,6 +301,7 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
             return (
               <div key={i} className="border border-slate-200 rounded-lg overflow-hidden">
                 <button
+                  aria-expanded={isExpanded}
                   onClick={() => setExpandedStep(isExpanded ? null : i)}
                   className={clsx(
                     'w-full flex items-center gap-3 px-4 py-3 text-left transition-colors',
@@ -313,7 +341,7 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
         </div>
 
         {/* Footer */}
-        <div className="flex min-h-[88px] items-center justify-between gap-5 rounded-b-2xl border-t border-slate-200 bg-slate-50 px-6 py-4">
+        <div className="flex min-h-[88px] flex-wrap items-center justify-between gap-5 rounded-b-2xl border-t border-slate-200 bg-slate-50 px-6 py-4">
           <div className="flex flex-shrink-0 items-center gap-3">
             <div data-theme-static className="flex h-14 items-center rounded-xl bg-white px-4 shadow-sm ring-1 ring-slate-200">
               <img src="/microsoft-logo-gray.avif" alt="Microsoft" className="h-10 w-auto opacity-100" />
@@ -323,7 +351,7 @@ export default function DemoGuideModal({ open, onOpenChange }: DemoGuideModalPro
               <BrandMark surface="light" />
             </div>
           </div>
-          <p className="hidden flex-1 text-center text-xs font-medium text-slate-700 sm:block">
+          <p className="min-w-0 flex-1 basis-44 text-center text-xs font-medium text-slate-700 [overflow-wrap:anywhere]">
             {scenario.demoPdf
               ? t('fileLabel', { path: scenario.demoPdf })
               : t('demoLabel', { name: scenarioContent.emptyDemo })}
