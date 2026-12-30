@@ -1671,10 +1671,13 @@ export interface RepairEstimateZone {
 /** Simulated repair cost reference (app/claims/repair_costs.py): invented, coherent prices. */
 export interface RepairEstimate {
   generator: { name: string; version: string; simulated: boolean };
+  /** At least one repair line could be priced. Unpriced zones are listed separately. */
+  priced: boolean;
   currency: string;
   country: string;
   vat_rate: number;
   vehicle: {
+    type: 'car' | 'hatchback' | 'sedan' | 'suv' | 'scooter';
     make: string;
     model: string;
     year: number | null;
@@ -1715,7 +1718,7 @@ export interface RepairEstimate {
     deductible: number;
     deductible_known: boolean;
     net: number;
-  };
+  } | null;
   unpriced_areas: string[];
 }
 
@@ -1743,7 +1746,7 @@ export interface PolicyCitationClaim {
 }
 
 export interface PayoutRecommendation {
-  recommended_amount: number;
+  recommended_amount: number | null;
   min_amount: number | null;
   max_amount: number | null;
   breakdown: Record<string, number>;
@@ -1757,7 +1760,7 @@ export interface ClaimAssessmentResponse {
   claim_id: string;
   status: string;
   overall_severity: 'minor' | 'moderate' | 'severe' | 'total_loss';
-  total_estimated_damage: number;
+  total_estimated_damage: number | null;
   damage_areas: DamageArea[];
   liability: LiabilityAssessment;
   fraud_indicators: FraudIndicator[];

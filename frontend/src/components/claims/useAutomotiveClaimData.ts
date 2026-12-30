@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
+  APIError,
   ClaimAssessmentResponse,
   MediaItem,
   Keyframe,
@@ -45,7 +46,13 @@ export default function useAutomotiveClaimData(applicationId: string) {
     setError(null);
     try {
       const [assessmentData, mediaData, appData] = await Promise.all([
-        getClaimAssessment(applicationId).catch(() => null),
+        getClaimAssessment(applicationId).catch((err: unknown) => {
+          if (!(err instanceof APIError && err.status === 404)) {
+            console.error('Failed to fetch claim assessment:', err);
+            setError(t('automotive.loadFailed'));
+          }
+          return null;
+        }),
         getClaimMedia(applicationId),
         getApplication(applicationId),
       ]);
@@ -146,41 +153,10 @@ export default function useAutomotiveClaimData(applicationId: string) {
   const documents = mediaItems.filter((m) => m.media_type === 'document');
   const selectedVideo = mediaItems.find((m) => m.media_id === selectedVideoId);
 
-  // Compute estimated amount from LLM outputs (claims engine returns 0 as default)
-  const estimatedAmount = (() => {
-    // Priority 1: repair cost reference, net of the deductible (also the payout recommendation)
-    const reference = assessment?.repair_estimate?.settlement?.net;
-    if (reference && reference > 0) return reference;
-    // Priority 2: claims engine payout_recommendation
-    const payoutAmt = assessment?.payout_recommendation?.recommended_amount;
-    if (payoutAmt && payoutAmt > 0) return payoutAmt;
-    // Priority 3: LLM damage estimate from application metadata
-    const llm = (application as unknown as Record<string, unknown>)?.llm_outputs as Record<string, Record<string, { parsed?: Record<string, unknown> }>> | undefined;
-    if (llm) {
-      for (const section of Object.values(llm)) {
-        if (!section || typeof section !== 'object') continue;
-        for (const sub of Object.values(section)) {
-          const parsed = sub?.parsed;
-          if (!parsed) continue;
-          for (const key of ['total_damage_estimate', 'montant_indemnisation_recommande', 'recommended_amount', 'net_claim', 'claim_amount']) {
-            const v = parsed[key];
-            if (typeof v === 'number' && v > 0) return v;
-          }
-        }
-      }
-    }
-    // Priority 4: extracted fields
-    const ef = application?.extracted_fields || {};
-    for (const [k, val] of Object.entries(ef)) {
-      if (k.toLowerCase().includes('montant')) {
-        const raw = String(typeof val === 'object' && val !== null && 'value' in val ? (val as { value: unknown }).value : val);
-        const cleaned = raw.replace(/[€\s]/g, '').replace(',', '.');
-        const num = parseFloat(cleaned);
-        if (!isNaN(num) && num > 0) return num;
-      }
-    }
-    return 0;
-  })();
+  // A deductible can reduce the net to zero. A missing settlement is not a zero payout.
+  const estimatedAmount = assessment?.repair_estimate
+    ? assessment.repair_estimate.settlement?.net ?? null
+    : assessment?.payout_recommendation?.recommended_amount ?? null;
 
   // Build timeline events from application metadata
   const timelineEvents = (() => {

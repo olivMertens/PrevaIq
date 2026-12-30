@@ -208,7 +208,7 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `POST` | `/api/claims/submit` | Submit a claim with files |
 | `GET` | `/api/claims/{id}/assessment` | Get claim assessment (motor amounts from the repair cost reference) |
 | `GET` | `/api/claims/{id}/repair-estimate` | Simulated repair cost reference of a motor claim: parts, labour, paint, fees, VAT, quote check, payout |
-| `POST` | `/api/claims/repair-estimate` | Price damage zones of a vehicle (make, year, country, zones or part codes) without a stored claim |
+| `POST` | `/api/claims/repair-estimate` | Simulate car or scooter repairs by `vehicle_type`, make, year, country and zones or part codes without storing a claim |
 | `POST` | `/api/claims/policies/search` | Search claims policies |
 | **Chat and RAG** | | |
 | `POST` | `/api/applications/{id}/chat` | Send a chat message with context |
@@ -225,6 +225,33 @@ For Azure Container Apps, read the FQDNs for `ca-frontend-demo` and `ca-api-demo
 | `POST` | `/api/policies` | Create an underwriting policy |
 | `GET` | `/api/analyzer/status` | Get custom analyzer status |
 | `POST` | `/api/analyzer/create` | Create a custom analyzer |
+
+### Standalone vehicle simulations
+
+Send JSON to `POST /api/claims/repair-estimate` with the usual API authentication.
+The `vehicle_type` is an explicit code, never guessed from the model name. Omitting
+it keeps the existing `car` tariff. For the same make, the simulated parts and
+vehicle value factors are `hatchback` 0.85, `sedan` 1.0 and `suv` 1.2. These are
+illustrative rates, not supplier prices. The vehicle age determines the garage.
+
+```json
+{"vehicle_type":"hatchback","make":"Renault","model":"Clio V","year":2021,"country":"FR","areas":[{"location":"rear_right","severity":"moderate"}],"deductible":300,"seed":"demo"}
+```
+
+```json
+{"vehicle_type":"scooter","make":"Yamaha","model":"NMAX 125","year":2024,"country":"FR","areas":[{"location":"right_side","severity":"moderate"}],"deductible":150,"seed":"demo"}
+```
+
+`scooter` has separate workshop rates, parts, towing, alignment and vehicle values.
+Use `front`, `rear`, `left_side`, `right_side`, the four corners (`rear_right`, etc.)
+or individual part codes such as
+`front_fairing`, `fairing_right`, `mirror_left`, `headlight`, `fork` and `wheel_front`.
+Check `vehicle.type`, `priced`, `unpriced_areas`, `totals.total` (including VAT)
+and `settlement.net` (after the deductible). `settlement` is null if nothing can
+be priced. Unsupported vehicle types return HTTP 422. This standalone API does not
+change the car photo analyser, the vehicle diagram or stored claims.
+
+### Conversations and navigation
 
 Ask IQ conversations are stored with their application, as hidden files
 `.conversation-<id>.json` among the application's files (Blob Storage or local storage).

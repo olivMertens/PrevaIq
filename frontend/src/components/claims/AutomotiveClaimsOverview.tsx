@@ -79,8 +79,10 @@ export function AutomotiveClaimsOverview({
   const tPersona = useTranslations('persona.labels');
   const locale = useLocale();
   const currency = useApplicationCurrency(d.application);
-  const formatCurrency = (value: number) =>
-    formatAmount(value, currency, locale, { maximumFractionDigits: 0 });
+  const formatCurrency = (value: number | null) =>
+    value == null ? td('zoneEstimate.notPriced') : formatAmount(value, currency, locale, { maximumFractionDigits: 0 });
+  const payout = formatCurrency(d.estimatedAmount);
+  const needsReview = d.estimatedAmount == null || (d.assessment?.fraud_indicators?.length ?? 0) > 0;
 
   const [selectedPDF, setSelectedPDF] = useState<MediaItem | null>(null);
   const [selectedImage, setSelectedImage] = useState<MediaItem | null>(null);
@@ -141,7 +143,7 @@ export function AutomotiveClaimsOverview({
           <div className="flex flex-wrap items-center gap-3 xl:gap-6">
             <div className="text-right">
               <p className="text-[10px] text-emerald-600 font-medium uppercase tracking-wider">{t('recommendedPayout')}</p>
-              <p className="text-2xl font-bold text-emerald-700">{formatCurrency(d.estimatedAmount || 0)}</p>
+              <p className={`text-2xl font-bold ${d.estimatedAmount == null ? 'text-amber-700' : 'text-emerald-700'}`}>{payout}</p>
             </div>
             <div className="h-10 w-px bg-slate-200" />
             <div className="flex gap-4 text-center text-xs text-slate-500">
@@ -227,7 +229,7 @@ export function AutomotiveClaimsOverview({
                 <p className="leading-relaxed">{d.claimSummaryText}</p>
               ) : d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
                   <p className="leading-relaxed">
-                    {t('claimDamageSummary', { zones: d.assessment.damage_areas.length, total: formatCurrency(d.assessment.total_estimated_damage || 0) })}
+                    {t('claimDamageSummary', { zones: d.assessment.damage_areas.length, total: formatCurrency(d.assessment.total_estimated_damage) })}
                     {d.assessment.fraud_indicators && d.assessment.fraud_indicators.length > 0 && <> <span className="text-amber-600">⚠ {t('fraudIndicatorsDetected', { count: d.assessment.fraud_indicators.length })}</span></>}
                   </p>
                 ) : (
@@ -293,11 +295,11 @@ export function AutomotiveClaimsOverview({
               <div className="pt-2 border-t border-slate-100">
                 <div className="text-[10px] font-medium text-slate-500 uppercase tracking-wider mb-1">{t('payoutRecommendation')}</div>
                 <div className="flex items-center gap-2">
-                  <span className={`text-sm font-semibold ${(d.assessment?.fraud_indicators?.length || 0) > 0 ? 'text-amber-600' : 'text-emerald-600'}`}>
-                    {(d.assessment?.fraud_indicators?.length || 0) > 0 ? t('reviewRequired') : t('approve')}
+                  <span className={`text-sm font-semibold ${needsReview ? 'text-amber-600' : 'text-emerald-600'}`}>
+                    {needsReview ? t('reviewRequired') : t('approve')}
                   </span>
                 </div>
-                <p className="text-slate-600 mt-1">{t.rich('recommendedAmount', { amount: formatCurrency(d.estimatedAmount || 0), strong: (chunks) => <strong className="text-slate-900">{chunks}</strong> })}</p>
+                <p className="text-slate-600 mt-1">{t.rich('recommendedAmount', { amount: payout, strong: (chunks) => <strong className="text-slate-900">{chunks}</strong> })}</p>
               </div>
             </div>
           </div>
@@ -384,7 +386,7 @@ export function AutomotiveClaimsOverview({
             </div>
             <div className="p-3">
               {d.assessment?.damage_areas && d.assessment.damage_areas.length > 0 ? (
-                <DamageViewer damageAreas={d.assessment.damage_areas} totalEstimate={d.assessment.total_estimated_damage || 0}
+                <DamageViewer damageAreas={d.assessment.damage_areas} totalEstimate={d.assessment.total_estimated_damage}
                   currency={currency} vatRate={d.assessment.repair_estimate?.vat_rate} images={d.images} onOpenImage={setSelectedImage} />
               ) : (
                 <p className="text-xs text-slate-500 italic text-center py-4">{t('automotive.noDamage')}</p>

@@ -11,7 +11,7 @@ import RepairLines from './RepairLines';
 
 interface DamageViewerProps {
   damageAreas: DamageArea[];
-  totalEstimate: number;
+  totalEstimate: number | null;
   currency?: CurrencyCode;
   /** VAT rate of the repair cost reference, when the zones were priced with it. */
   vatRate?: number;
@@ -48,6 +48,14 @@ const severityConfig = {
   },
 };
 
+function zoneCost(damage: DamageArea, currency: CurrencyCode, locale: string, t: (key: string) => string) {
+  if (damage.priced === false) return t('zoneEstimate.notPriced');
+  if (damage.included_in?.length && !damage.repair_lines?.length && damage.estimated_cost === 0) {
+    return t('zoneEstimate.included');
+  }
+  return formatAmount(damage.estimated_cost, currency, locale, { maximumFractionDigits: 0 });
+}
+
 interface DamageCardProps {
   currency: CurrencyCode;
   vatRate: number;
@@ -76,12 +84,6 @@ const DamageCard: React.FC<DamageCardProps> = ({
   const lines = damage.repair_lines ?? [];
   const includedParts = damage.included_parts ?? [];
   const includedIn = damage.included_in ?? [];
-  const notPriced = damage.priced === false;
-  const cost = notPriced
-    ? t('zoneEstimate.notPriced')
-    : !damage.estimated_cost && includedIn.length > 0
-      ? t('zoneEstimate.included')
-      : formatAmount(damage.estimated_cost, currency, locale, { maximumFractionDigits: 0 });
 
   return (
     <div
@@ -117,7 +119,7 @@ const DamageCard: React.FC<DamageCardProps> = ({
           </span>
         </span>
         <span className="flex flex-col items-end gap-1 text-lg font-semibold text-gray-900">
-          {cost}
+          {zoneCost(damage, currency, locale, t)}
           {isExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
         </span>
       </button>
@@ -139,7 +141,7 @@ const DamageCard: React.FC<DamageCardProps> = ({
               {t('zoneEstimate.includedIn', { zones: includedIn.map(zoneLabel).join(', ') })}
             </p>
           )}
-          {notPriced && <p className="mt-2 text-xs text-amber-700">{t('zoneEstimate.notPricedHint')}</p>}
+          {damage.priced === false && <p className="mt-2 text-xs text-amber-700">{t('zoneEstimate.notPricedHint')}</p>}
 
           {/* Source Media Link */}
           {onOpenSource && (
@@ -180,6 +182,17 @@ const VehicleDiagram: React.FC<VehicleDiagramProps> = ({
   t,
 }) => {
   const locale = useLocale();
+  // Several parts can share a point on the diagram (e.g. rear and rear bumper).
+  const groups = new Map<string, { x: number; y: number; markers: { damage: DamageArea; index: number }[] }>();
+  damageAreas.forEach((damage, index) => {
+    const position = positions[vehiclePart(damage.location) ?? ''];
+    if (!position) return;
+    const [x, y] = position;
+    const key = `${x},${y}`;
+    const group = groups.get(key) ?? { x, y, markers: [] };
+    group.markers.push({ damage, index });
+    groups.set(key, group);
+  });
 
   return (
     <div className="relative bg-gray-50 rounded-xl p-6">
@@ -212,33 +225,31 @@ const VehicleDiagram: React.FC<VehicleDiagramProps> = ({
         </svg>
 
         {/* Damage indicators */}
-        {damageAreas.map((damage, index) => {
-          const position = positions[vehiclePart(damage.location) ?? ''];
-          if (!position) return null;
-          const config = severityConfig[damage.severity];
-          const isSelected = damage.area_id === selectedDamageId;
-          const cost = formatAmount(damage.estimated_cost, currency, locale, { maximumFractionDigits: 0 });
-
-          return (
-            <button
-              key={damage.area_id}
-              onClick={() => onAreaClick?.(damage)}
-              className={`absolute transform -translate-x-1/2 -translate-y-1/2 transition-all duration-200 ${
-                isSelected ? 'scale-125 z-10' : 'hover:scale-110'
-              }`}
-              style={{ left: `${position[0]}%`, top: `${position[1]}%` }}
-              title={`${damageLocation(damage.location, t)}: ${t(config.labelKey)} - ${cost}`}
-            >
-              <div
-                className={`w-6 h-6 rounded-full ${config.barColor} flex items-center justify-center text-white text-xs font-bold shadow-lg ${
-                  isSelected ? 'ring-2 ring-offset-2 ring-red-500' : ''
-                }`}
-              >
-                {index + 1}
-              </div>
-            </button>
-          );
-        })}
+        {Array.from(groups, ([key, { x, y, markers }]) => (
+          <div key={key} className="absolute flex w-max max-w-28 -translate-x-1/2 -translate-y-1/2 flex-wrap justify-center gap-1"
+            style={{ left: `${x}%`, top: `${y}%` }}>
+            {markers.map(({ damage, index }) => {
+              const config = severityConfig[damage.severity];
+              const isSelected = damage.area_id === selectedDamageId;
+              const label = `${damageLocation(damage.location, t)}: ${t(config.labelKey)} - ${zoneCost(damage, currency, locale, t)}`;
+              return (
+                <button
+                  type="button"
+                  key={damage.area_id}
+                  onClick={() => onAreaClick?.(damage)}
+                  className={`h-6 w-6 rounded-full ${config.barColor} text-xs font-bold text-white shadow-lg motion-safe:transition-transform ${
+                    isSelected ? 'z-10 ring-2 ring-red-500 ring-offset-2' : 'hover:scale-110'
+                  }`}
+                  title={label}
+                  aria-label={label}
+                  aria-expanded={isSelected}
+                >
+                  {index + 1}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       </div>
 
       {/* Legend */}
@@ -268,7 +279,9 @@ const DamageViewer: React.FC<DamageViewerProps> = ({
   const locale = useLocale();
   const { currency: referenceCurrency } = useReferenceCurrency();
   const currency = explicitCurrency ?? referenceCurrency;
-  const formattedTotal = formatAmount(totalEstimate, currency, locale, { maximumFractionDigits: 0 });
+  const formattedTotal = totalEstimate == null || damageAreas.every(area => area.priced === false)
+    ? t('zoneEstimate.notPriced')
+    : formatAmount(totalEstimate, currency, locale, { maximumFractionDigits: 0 });
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'severity' | 'cost'>('severity');
   const toggleDamage = (damage: DamageArea) => {

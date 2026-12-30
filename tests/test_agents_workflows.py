@@ -829,35 +829,23 @@ def test_express_workflow_result_shape(monkeypatch):
 
 
 def test_complet_runs_four_branches_concurrently_and_degrades(monkeypatch):
-    lock, running, peak = threading.Lock(), 0, 0
-
-    def _enter():
-        nonlocal running, peak
-        with lock:
-            running += 1
-            peak = max(peak, running)
-
-    def _leave():
-        nonlocal running
-        with lock:
-            running -= 1
+    # Wait for the fraud sub-workflow too, without assuming a scheduler latency.
+    all_running = threading.Event()
+    branches = threading.Barrier(4, action=all_running.set, timeout=5)
 
     async def _fake_run(agent, prompt, *, agent_name, language="en", max_retries=1):
-        _enter()
-        await asyncio.sleep(0.05)
-        _leave()
+        if agent_name != "RiskAgent":
+            await asyncio.to_thread(branches.wait)
         return f"[{agent_name}] ok"
 
     def _failing_pipeline(settings, app_id, language):
-        _enter()
-        time.sleep(0.05)
-        _leave()
+        branches.wait()
         raise RuntimeError("vision unavailable")
 
     _stub_workflow(monkeypatch, _fake_run, fraud=_failing_pipeline)
     result = asyncio.run(wf.create_complet_workflow(object(), "APP-1"))
 
-    assert peak == 4
+    assert all_running.is_set()
     steps = {s["agent"]: s["text"] for s in result["steps"]}
     assert list(steps) == [
         "ExtractAgent",

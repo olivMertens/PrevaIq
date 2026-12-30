@@ -151,13 +151,64 @@ test('priced zones show their repair lines with VAT, included parts and unpriced
       {area_id: 'bumper', location: 'rear_right', severity: 'moderate', estimated_cost: 900, priced: true},
       {area_id: 'rear', location: 'rear', severity: 'moderate', estimated_cost: 0, priced: true,
         included_parts: ['rear_bumper'], included_in: ['bumper']},
-      {area_id: 'odd', location: 'undercarriage', severity: 'minor', estimated_cost: 0, priced: false},
+      {area_id: 'odd', location: 'left', severity: 'minor', estimated_cost: 0, priced: false},
+      {area_id: 'partial', location: 'rear_left', severity: 'minor', estimated_cost: 250, priced: true,
+        included_parts: ['rear_bumper'], included_in: ['bumper'], repair_lines: [{part: 'rear_panel'}]},
     ],
-    totalEstimate: 900, vatRate: 0.2, images: [], onOpenImage() {},
+    totalEstimate: 1150, vatRate: 0.2, images: [], onOpenImage() {},
   }));
-  assert.match(html, />Included</);
+  assert.match(html, />Already included</);
   assert.match(html, />Not priced</);
-  assert.doesNotMatch(html, /zoneEstimate/);
+  for (const attr of ['aria-label', 'title']) {
+    assert.ok(html.includes(`${attr}="Rear: Moderate - Already included"`));
+    assert.ok(html.includes(`${attr}="Left: Minor - Not priced"`));
+    assert.match(html, new RegExp(`${attr}="Rear left: Minor - [^"]*250`));
+  }
+  assert.doesNotMatch(html, /zoneEstimate|€0\b/);
+});
+
+test('an unpriced claim does not display a monetary total or a settlement', () => {
+  for (const locale of ['en', 'fr', 'de']) {
+    const labels = messages(locale).damage;
+    const Viewer = component(path.join('claims', 'DamageViewer.tsx'), locale, {
+      '@/lib/CurrencyProvider': { useReferenceCurrency: () => ({ currency: 'EUR' }) },
+      './RepairLines': repairLines(locale),
+    });
+    const Panel = component(path.join('claims', 'RepairEstimatePanel.tsx'), locale);
+    const viewer = renderToStaticMarkup(React.createElement(Viewer, {
+      damageAreas: [{area_id: 'x', location: 'rear', severity: 'severe', estimated_cost: 99999, priced: false}],
+      totalEstimate: null, images: [], onOpenImage() {},
+    }));
+    const panel = renderToStaticMarkup(React.createElement(Panel, {
+      estimate: { priced: false, settlement: null, unpriced_areas: ['x'] },
+    }));
+    assert.equal(viewer.split(`>${labels.zoneEstimate.notPriced}<`).length - 1, 2);
+    assert.ok(panel.includes(labels.zoneEstimate.notPriced));
+    assert.ok(panel.includes(labels.estimate.missingParts));
+    assert.doesNotMatch(viewer + panel, /€|PAY-001/);
+  }
+});
+
+test('a missing settlement and a zero payout both override old claim amounts', () => {
+  const application = {
+    llm_outputs: { payout: { analysis: { parsed: { recommended_amount: 8000 } } } },
+    extracted_fields: { MontantReparation: { value: '9000 €' } },
+  };
+  for (const net of [null, 0, 1500]) {
+    const state = [{
+      repair_estimate: { priced: net !== null, settlement: net === null ? null : { net } },
+      payout_recommendation: { recommended_amount: 7000 },
+    }, application];
+    const useClaim = component(path.join('claims', 'useAutomotiveClaimData.ts'), 'fr', {
+      '@/lib/api': {},
+      react: { useState: initial => [state.length ? state.shift() : initial, empty], useEffect: empty, useCallback: fn => fn },
+    });
+    function PayoutProbe() {
+      const { estimatedAmount } = useClaim('demo-auto');
+      return JSON.stringify(estimatedAmount);
+    }
+    assert.equal(renderToStaticMarkup(React.createElement(PayoutProbe)), JSON.stringify(net));
+  }
 });
 
 test('claims use six ordered business views and every detail has one primary destination', () => {

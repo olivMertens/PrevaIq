@@ -258,7 +258,7 @@ CHAT_AGENT_INSTRUCTIONS = """Tu es un assistant expert en assurance pour {brand}
 11. Pour le sentiment — utiliser `get_document_sentiment`
 12. Pour dommages auto/habitation — utiliser `get_damage_areas_multimodal`
 13. Pour détecter une fraude sur des photos, vérifier l'authenticité d'images, ou croiser des photos avec la déclaration — utiliser `analyze_image_fraud`
-14. Pour le coût des réparations, le montant des dommages, l'indemnisation ou la cohérence du devis d'un sinistre auto — utiliser `get_repair_estimate` et reprendre ses montants, jamais un montant estimé de tête
+14. Pour le coût des réparations, le montant des dommages, l'indemnisation ou la cohérence du devis d'un sinistre auto — utiliser `get_repair_estimate` et reprendre ses montants, jamais un montant estimé de tête. Si `priced` est faux, indiquer « non chiffré », sans proposer de montant. Une zone sans lignes avec `included_in` est déjà incluse, pas gratuite. Signaler les zones non chiffrées en cas d'estimation partielle.
 
 **Règles générales** :
 - {language_instruction}

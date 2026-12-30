@@ -92,6 +92,19 @@ def test_a_part_named_by_two_zones_is_priced_in_the_narrower_one():
     ]
 
 
+def test_scooter_corner_uses_the_right_side_and_never_bills_a_repeated_area_twice():
+    area = {"area_id": "impact", "location": "front_right", "severity": "moderate"}
+    vehicle = {"make": "Honda", "model": "PCX 125", "vehicle_type": "scooter", "deductible": 150}
+    single = _estimate(**vehicle, areas=[area])
+    repeated = _estimate(**vehicle, areas=[area, area])
+    first, second = repeated["zones"]
+    assert {line["part"] for line in first["lines"]} == {"front_fairing", "mirror_right"}
+    assert first["area_id"] != second["area_id"]
+    assert second["included_in"] == ["impact"] and not second["lines"]
+    assert repeated["totals"] == single["totals"]
+    assert repeated["settlement"]["net"] == pytest.approx(single["totals"]["total"] - 150)
+
+
 def test_totals_add_up():
     estimate = _estimate(make="BMW", year=2022, airbag_deployed=True)
     totals = estimate["totals"]
@@ -144,6 +157,25 @@ def test_unknown_locations_are_returned_unpriced():
     estimate = _estimate(areas=[{"area_id": "x", "location": "undercarriage"}])
     assert estimate["unpriced_areas"] == ["x"]
     assert estimate["totals"]["total"] == 0 and estimate["immobilisation_days"] == 0
+
+
+def test_towing_alone_cannot_justify_a_payout_or_quote_comparison():
+    estimate = _estimate(
+        year=2021,
+        areas=[{"location": "unknown", "severity": "severe"}],
+        airbag_deployed=True,
+        quote_total=4000,
+    )
+    assert estimate["priced"] is False
+    assert estimate["totals"]["total"] == 0
+    assert estimate["settlement"] is estimate["quote"] is estimate["total_loss"] is None
+
+
+def test_repair_cost_below_the_deductible_has_a_real_zero_payout():
+    estimate = _estimate(areas=[{"location": "hood", "severity": "minor"}], deductible=5000)
+    assert estimate["priced"] is True
+    assert estimate["settlement"]["gross"] > 0
+    assert estimate["settlement"]["net"] == 0
 
 
 def test_an_old_cheap_car_with_heavy_damage_is_an_economic_total_loss():
