@@ -1587,8 +1587,12 @@
     },
     "automotive": {
       "loadFailed": "Failed to load data",
-      "uploadSuccess": "Files uploaded successfully",
+      "uploadSuccess": "{count, plural, one {# file added} other {# files added}}: extraction and analysis restarted",
       "uploadFailed": "File upload failed",
+      "uploadDuplicates": "Already in the case, not added: {files}",
+      "uploadUnsupported": "File type not supported for this case",
+      "uploadBusy": "The case is being processed: try again when the analysis has finished",
+      "uploadProcessingFailed": "The analysis of the added files failed",
       "decisionSaved": "Decision “{decision}” saved",
       "decisionSaveFailed": "Failed to save the decision",
       "declaredClaim": "Reported automotive claim",
@@ -4290,6 +4294,7 @@
     },
     "fraudTab": {
       "rerun": "Run again",
+      "stale": "This analysis does not cover the case as it is now (files added since, or a partial analysis): run it again to include them.",
       "none": "No fraud analysis yet.",
       "run": "Run fraud analysis",
       "openReport": "Open full report",

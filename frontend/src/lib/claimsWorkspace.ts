@@ -65,3 +65,10 @@ export function savedClaimFraud(application: ApplicationMetadata | null): FraudA
   const saved = application?.fraud_analysis;
   return isSavedFraud(saved) ? saved : null;
 }
+
+/** The shown fraud result is the saved one and the case changed since it ran. */
+export function fraudResultIsStale(application: ApplicationMetadata, fraud: FraudAnalysisResponse | null): boolean {
+  const saved = savedClaimFraud(application);
+  return application.fraud_analysis_current === false && !!fraud && !!saved
+    && fraud.analysis_timestamp === saved.analysis_timestamp;
+}

@@ -11,6 +11,7 @@ FastAPI router providing endpoints for:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from datetime import datetime, UTC
 from typing import Any, Dict, List, Literal, Optional
@@ -767,13 +768,24 @@ class ClaimSubmitResponse(BaseModel):
     message: str
 
 
-class FileUploadResponse(BaseModel):
-    """Response from file upload."""
-    file_id: str
+class UploadedClaimFile(BaseModel):
+    """A file added to a claim, under the name it is stored with."""
     filename: str
     media_type: str
-    content_type: str
     size_bytes: int
+
+
+class DuplicateClaimFile(BaseModel):
+    """An uploaded file whose content the claim already holds."""
+    filename: str
+    duplicate_of: str
+
+
+class ClaimUploadResponse(BaseModel):
+    """Files added to a claim and uploads skipped as duplicates."""
+    claim_id: str
+    added: List[UploadedClaimFile]
+    duplicates: List[DuplicateClaimFile]
 
 
 class ProcessingStatusResponse(BaseModel):
@@ -1024,69 +1036,105 @@ async def submit_claim(
     )
 
 
-@router.post("/{claim_id}/upload", response_model=List[FileUploadResponse])
+def _stored_digests(files: List[Any]) -> Dict[str, str]:
+    """SHA-256 of each stored file's content, mapped to its file name."""
+    from ..storage import load_file_content
+
+    digests: Dict[str, str] = {}
+    for stored in files:
+        content = load_file_content(stored)
+        if content is not None:
+            digests.setdefault(hashlib.sha256(content).hexdigest(), stored.filename)
+    return digests
+
+
+def _free_name(filename: str, taken: set[str]) -> str:
+    """The file name, numbered when the claim already has a different file with that name."""
+    if filename not in taken:
+        return filename
+    stem, suffix = Path(filename).stem, Path(filename).suffix
+    index = 2
+    while f"{stem}-{index}{suffix}" in taken:
+        index += 1
+    return f"{stem}-{index}{suffix}"
+
+
+@router.post("/{claim_id}/upload", response_model=ClaimUploadResponse)
 async def upload_claim_files(
     claim_id: str,
     files: List[UploadFile] = File(...),
-) -> List[FileUploadResponse]:
-    """
-    Upload additional files to an existing claim.
+) -> ClaimUploadResponse:
+    """Add evidence files to an existing claim.
 
-    Persists files to application storage and updates metadata so the
-    files appear in the media list and can be served via the file endpoint.
+    A file whose content the claim already holds is skipped and reported as a duplicate,
+    and a new file never replaces an existing one with the same name. The added files are
+    left unextracted: ``POST /api/applications/{id}/process`` extracts them and analyses
+    the claim again.
     """
-    from ..storage import (
-        save_uploaded_files,
-        load_application as load_app,
-        save_application_metadata,
-    )
+    from ..file_capabilities import detect_media_type as media_type_of, is_supported_file
+    from ..storage import save_application_metadata, save_uploaded_files
 
     settings = load_settings()
-    claim_id = _canonical_claim_id(claim_id)
-    responses = []
-    file_data = []
+    root = settings.app.storage_root
+    app_md = await asyncio.to_thread(load_application, root, claim_id)
+    if not app_md:
+        raise HTTPException(status_code=404, detail=f"Claim {claim_id} not found")
+    claim_id = app_md.id
+    if app_md.processing_status in ("extracting", "analyzing"):
+        raise HTTPException(status_code=409, detail="The claim is being processed")
 
+    uploads = []
     for upload_file in files:
-        content = await upload_file.read()
-        detection = detect_media_type(content, upload_file.filename)
+        name = Path((upload_file.filename or "").replace("\\", "/")).name
+        if not is_supported_file(name, app_md.persona):
+            raise HTTPException(
+                status_code=400, detail=f"Unsupported file type: {upload_file.filename}"
+            )
+        uploads.append((name, await upload_file.read()))
 
-        if not detection.is_supported:
-            logger.warning("Skipping unsupported file: %s", upload_file.filename)
+    known = await asyncio.to_thread(_stored_digests, app_md.files)
+    taken = {stored.filename for stored in app_md.files}
+    added: List[UploadedClaimFile] = []
+    duplicates: List[DuplicateClaimFile] = []
+    to_save = []
+    for name, content in uploads:
+        digest = hashlib.sha256(content).hexdigest()
+        if digest in known:
+            duplicates.append(DuplicateClaimFile(filename=name, duplicate_of=known[digest]))
             continue
+        stored_name = _free_name(name, taken)
+        taken.add(stored_name)
+        known[digest] = stored_name
+        to_save.append({"name": stored_name, "content": content})
+        added.append(
+            UploadedClaimFile(
+                filename=stored_name,
+                media_type=media_type_of(stored_name),
+                size_bytes=len(content),
+            )
+        )
 
-        file_data.append({"name": upload_file.filename, "content": content})
-
-        file_id = str(uuid.uuid4())
-        responses.append(FileUploadResponse(
-            file_id=file_id,
-            filename=upload_file.filename,
-            media_type=detection.media_type.value,
-            content_type=detection.mime_type,
-            size_bytes=len(content),
-        ))
-
-    # Persist files to storage and update application metadata
-    if file_data:
-        stored_files = save_uploaded_files(
-            settings.app.storage_root,
+    if to_save:
+        stored_files = await asyncio.to_thread(
+            save_uploaded_files,
+            root,
             claim_id,
-            file_data,
+            to_save,
             public_base_url=settings.app.public_files_base_url,
         )
-        app_md = load_app(settings.app.storage_root, claim_id)
-        if app_md:
-            existing_names = {f.filename for f in app_md.files}
-            for sf in stored_files:
-                if sf.filename not in existing_names:
-                    app_md.files.append(sf)
-            app_md.file_count = len(app_md.files)
-            save_application_metadata(settings.app.storage_root, app_md)
-            logger.info(
-                "Persisted %d files for claim %s (total %d)",
-                len(stored_files), claim_id, app_md.file_count,
-            )
+        for stored in stored_files:
+            stored.media_type = media_type_of(stored.filename)
+        app_md.files.extend(stored_files)
+        app_md.status = "uploaded"
+        await asyncio.to_thread(save_application_metadata, root, app_md)
+        logger.info(
+            "Added %d files to claim %s (%d duplicates skipped)",
+            len(stored_files),
+            claim_id,
+            len(duplicates),
+        )
 
-    return responses
+    return ClaimUploadResponse(claim_id=claim_id, added=added, duplicates=duplicates)
 
 
 @router.post("/{claim_id}/process", response_model=ProcessingStatusResponse)
@@ -1201,16 +1249,41 @@ def _assessment_from_database(row: dict, claim_id: str) -> dict:
     return result
 
 
+def _with_localized_analysis(settings: Any, app_md: Any, language: Optional[str]) -> Any:
+    """The case with its analysis in ``language`` when that translation is ready, else as is.
+
+    Analysis models sometimes write a value in another language than the analysis one: the
+    localized analysis translates it, the canonical one keeps it.
+    """
+    if not app_md or not language:
+        return app_md
+    from dataclasses import replace
+
+    from ..processing import cached_localized_analysis_payload
+
+    localized = cached_localized_analysis_payload(settings, app_md, language)
+    outputs = (localized or {}).get("llm_outputs")
+    return replace(app_md, llm_outputs=outputs) if isinstance(outputs, dict) else app_md
+
+
 @router.get("/{claim_id}/assessment", response_model=ClaimAssessmentResponse)
-async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
+async def get_claim_assessment(
+    claim_id: str, language: Optional[str] = Query(None)
+) -> ClaimAssessmentResponse:
     """
     Get the policy-based assessment for a claim.
     
     Returns damage severity, liability determination, fraud risk, and payout recommendation
-    with policy citations.
+    with policy citations, in ``language`` once the analysis translation is cached.
     
     Falls back to file-based storage if database has no data (backward compatibility).
     """
+    from ..languages import UnsupportedLanguageError, require_language
+
+    try:
+        language = require_language(language) if language else None
+    except UnsupportedLanguageError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     settings = load_settings()
     app_metadata = load_application(settings.app.storage_root, claim_id)
     claim_id = app_metadata.id if app_metadata else claim_id
@@ -1227,7 +1300,9 @@ async def get_claim_assessment(claim_id: str) -> ClaimAssessmentResponse:
     from_database = bool(assessment_data)
     if not from_database:
         logger.info(f"Using file-based fallback for assessment {claim_id}")
-        assessment_data = _get_assessment_from_files(claim_id, app_metadata)
+        assessment_data = _get_assessment_from_files(
+            claim_id, _with_localized_analysis(settings, app_metadata, language)
+        )
     
     if not assessment_data:
         raise HTTPException(status_code=404, detail="Assessment not found")
@@ -2010,8 +2085,10 @@ async def get_habitation_claims_analysis(claim_id: str) -> dict:
 # Fraud Detection Endpoint — 2-model pipeline (vision + reasoning)
 # ============================================================================
 
-def _vehicle_observations(damage: Any) -> list[str]:
+def _vehicle_observations(damage: Any, language: str) -> list[str]:
     """Keep vision's separate accounts, not inferred insurance roles."""
+    from ..agents.tools import zone_text
+
     if not isinstance(damage, dict):
         return []
     others = damage.get("other_vehicles")
@@ -2021,10 +2098,14 @@ def _vehicle_observations(damage: Any) -> list[str]:
     for vehicle in [damage, *others]:
         if not isinstance(vehicle, dict):
             continue
+        zones = vehicle.get("zones") if isinstance(vehicle.get("zones"), list) else []
+        texts = [
+            vehicle.get("subject"),
+            ", ".join(text for text in (zone_text(zone, language) for zone in zones) if text),
+            vehicle.get("summary"),
+        ]
         text = " — ".join(
-            value.strip()
-            for value in (vehicle.get("subject"), vehicle.get("summary"))
-            if isinstance(value, str) and value.strip()
+            value.strip() for value in texts if isinstance(value, str) and value.strip()
         )
         if text:
             observations.append(text)
@@ -2288,7 +2369,7 @@ def run_and_save_fraud_analysis(
             authenticity_score=score,
             is_likely_authentic=img.get("is_likely_authentic", True),
             manipulation_indicators=img.get("manipulation_indicators", []),
-            vehicle_observations=_vehicle_observations(img.get("visible_damage")),
+            vehicle_observations=_vehicle_observations(img.get("visible_damage"), locale),
             filename_concordance=img.get("filename_concordance"),
             provenance=img.get("provenance"),
             error=raw_error,

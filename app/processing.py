@@ -931,6 +931,29 @@ class _FileExtraction:
     analyzer_used: Optional[str]
 
 
+def _reread_sides(
+    settings: Settings,
+    file_bytes: bytes,
+    filename: str,
+    language: Optional[str],
+    reading: Dict[str, Any],
+) -> Tuple[Dict[str, Any], bool]:
+    """One vision-model reading of a photo whose Content Understanding sides contradict.
+
+    Returns the reading to keep and whether it is the vision one; the Content Understanding
+    reading is kept when the vision model fails or gives no structured answer.
+    """
+    logger.info("Content Understanding image facts contradict on %s: vision re-read", filename)
+    try:
+        _, vision = vehicle_photo_analysis.describe_with_vision_model(
+            settings, file_bytes, filename, language=language
+        )
+    except Exception as exc:  # noqa: BLE001 - the CU reading stays usable
+        logger.warning("Vision re-read of %s failed, CU reading kept: %s", filename, exc)
+        return reading, False
+    return (vision, True) if vision else (reading, False)
+
+
 def run_content_understanding_for_files(
     settings: Settings,
     app_md: ApplicationMetadata,
@@ -1159,6 +1182,13 @@ def run_content_understanding_for_files(
                     if vehicle_photo
                     else None
                 )
+                sides_reread = False
+                if image_analysis and vehicle_photo_analysis.sides_contradict(
+                    image_analysis["fields"]
+                ):
+                    image_analysis, sides_reread = _reread_sides(
+                        settings, file_content, stored.filename, language, image_analysis
+                    )
                 if image_analysis:
                     # Structured damage facts live on the photo's page: the Key Facts
                     # extraction of the case documents is left untouched.
@@ -1193,6 +1223,7 @@ def run_content_understanding_for_files(
                         "analyzer_id": image_analyzer_id,
                         "field_count": image_field_count,
                         "page_count": 1,
+                        **({"sides_reread_by": settings.openai.model_name} if sides_reread else {}),
                     }
                 )
 
@@ -1781,8 +1812,11 @@ def run_content_understanding_for_files(
 
     # Merge markdown: prepend existing if we're doing incremental
     if app_md.markdown_pages and all_markdown_parts and all_pages:
-        # Keep existing pages + append new
+        # Keep existing pages + append new, numbered after them
         existing_pages = app_md.markdown_pages or []
+        last_page = max((page.get("page_number") or 0 for page in existing_pages), default=0)
+        for page in all_pages:
+            page["page_number"] += last_page
         all_pages = existing_pages + all_pages
         if app_md.document_markdown:
             combined_md = app_md.document_markdown + "\n\n---\n\n" + combined_md

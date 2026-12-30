@@ -13,7 +13,7 @@ import SummaryTab from './SummaryTab';
 import AuroraEvidenceSummary from '@/components/case/AuroraEvidenceSummary';
 import WebCheckTab from './WebCheckTab';
 import { getFieldValue, parseAiSummary } from './propertyClaimHelpers';
-import { claimExternalChecks } from '@/lib/claimsWorkspace';
+import { claimExternalChecks, fraudResultIsStale } from '@/lib/claimsWorkspace';
 import type { usePropertyClaimData } from './usePropertyClaimData';
 
 interface PropertyDeepDiveProps {
@@ -71,7 +71,7 @@ export default function PropertyDeepDive({
         </div>
       );
     case 'fraud':
-      return <FraudTab result={fraud} running={fraudStatus.isLoading} progress={fraudStatus.progress} onOpenReport={onOpenFraudReport} onRun={onRunFraud} />;
+      return <FraudTab result={fraud} running={fraudStatus.isLoading} progress={fraudStatus.progress} stale={fraudResultIsStale(application, fraud)} onOpenReport={onOpenFraudReport} onRun={onRunFraud} />;
     case 'web':
       return <WebCheckTab web={fraud?.web_intelligence} relevant={checks.web} place={checks.place} running={fraudStatus.isLoading} onRun={onRunFraud} />;
     case 'cover':

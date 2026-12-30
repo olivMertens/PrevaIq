@@ -126,6 +126,10 @@ Constaquick, run `npm ci` in it, then from this repository:
 python scripts\generate_constaquick_envois.py --constaquick <constaquick-checkout>
 ```
 
+`--only camille-durand-issy` (or any other send id) regenerates only that send: the
+others keep their files, reference and acknowledgement, so cases already created from
+them in the inbox stay linked.
+
 The script needs Node.js 24 and Python Playwright with Chromium.
 
 ## Two policyholders, one collision

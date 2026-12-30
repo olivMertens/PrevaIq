@@ -14,6 +14,7 @@ import {
   getVideoKeyframes,
   updateAdjusterDecision,
   uploadClaimFiles,
+  startProcessing,
   searchClaimsPolicies,
   ClaimsPolicySearchResult,
   getApplication,
@@ -25,7 +26,21 @@ import { applicationCurrency, formatAmount, isCurrencyCode, parseAmount } from '
 import { motorClaimDisplay, motorVehicleName } from '@/lib/motorEstimate';
 import { parseTimelineDate } from '@/lib/timelineDates';
 
-export default function useAutomotiveClaimData(applicationId: string, fraud?: FraudOverallAssessment) {
+// Extraction of the added files and the new analysis of the whole claim.
+const PROCESSING_TIMEOUT_MS = 300_000;
+
+interface ClaimDataOptions {
+  fraud?: FraudOverallAssessment;
+  /** Language the case analysis is shown in: the assessment is reloaded when it changes. */
+  analysisLanguage?: string | null;
+  /** Receives the case once the files added from this view have been processed. */
+  onCaseUpdate?: (application: ApplicationMetadata) => void;
+}
+
+export default function useAutomotiveClaimData(
+  applicationId: string,
+  { fraud, analysisLanguage, onCaseUpdate }: ClaimDataOptions = {},
+) {
   const { addToast } = useToast();
   const t = useTranslations('claims');
   const locale = useLocale();
@@ -50,7 +65,7 @@ export default function useAutomotiveClaimData(applicationId: string, fraud?: Fr
     setError(null);
     try {
       const [assessmentData, mediaData, appData] = await Promise.all([
-        getClaimAssessment(applicationId).catch((err: unknown) => {
+        getClaimAssessment(applicationId, locale).catch((err: unknown) => {
           if (!(err instanceof APIError && err.status === 404)) {
             console.error('Failed to fetch claim assessment:', err);
             setError(t('automotive.loadFailed'));
@@ -58,7 +73,7 @@ export default function useAutomotiveClaimData(applicationId: string, fraud?: Fr
           return null;
         }),
         getClaimMedia(applicationId),
-        getApplication(applicationId),
+        getApplication(applicationId, locale),
       ]);
       setAssessment(assessmentData);
       setApplication(appData);
@@ -77,39 +92,50 @@ export default function useAutomotiveClaimData(applicationId: string, fraud?: Fr
     } finally {
       setIsRefreshing(false);
     }
-  }, [applicationId, t]);
+    // analysisLanguage: reload once the analysis translation is ready.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applicationId, t, locale, analysisLanguage]);
 
   useEffect(() => {
     fetchClaimData();
   }, [fetchClaimData]);
 
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
+    const input = event.target;
+    const files = Array.from(input.files ?? []);
+    input.value = ''; // the same file can be chosen again
+    if (files.length === 0) return;
     setIsUploading(true);
     setError(null);
+    const fail = (message: string) => {
+      setError(message);
+      addToast('error', message);
+    };
     try {
-      await uploadClaimFiles(applicationId, Array.from(files));
-      addToast('success', t('automotive.uploadSuccess'));
-      // Poll until backend processing completes (avoids flicker from stale data)
-      const poll = setInterval(async () => {
-        try {
-          const res = await fetch(`/api/applications/${applicationId}`);
-          if (res.ok) {
-            const app = await res.json();
-            if (!app.processing_status || app.processing_status === 'error') {
-              clearInterval(poll);
-              await fetchClaimData();
-              setIsUploading(false);
-            }
-          }
-        } catch { /* ignore polling errors */ }
-      }, 3000);
-      // Failsafe timeout
-      setTimeout(() => { clearInterval(poll); setIsUploading(false); }, 120000);
+      const { added, duplicates } = await uploadClaimFiles(applicationId, files);
+      if (duplicates.length > 0) {
+        addToast('warning', t('automotive.uploadDuplicates', { files: duplicates.map((file) => file.filename).join(', ') }));
+      }
+      if (added.length === 0) return;
+      await startProcessing(applicationId, undefined, locale);
+      addToast('success', t('automotive.uploadSuccess', { count: added.length }));
+      const deadline = Date.now() + PROCESSING_TIMEOUT_MS;
+      let updated: ApplicationMetadata | null = null;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        const current = await getApplication(applicationId).catch(() => null);
+        if (current && (!current.processing_status || current.processing_status === 'error')) {
+          updated = current;
+          break;
+        }
+      }
+      if (updated?.processing_status === 'error') fail(t('automotive.uploadProcessingFailed'));
+      if (updated) onCaseUpdate?.(updated);
+      await fetchClaimData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('automotive.uploadFailed'));
-      addToast('error', t('automotive.uploadFailed'));
+      const status = err instanceof APIError ? err.status : 0;
+      fail(status === 400 ? t('automotive.uploadUnsupported') : status === 409 ? t('automotive.uploadBusy') : t('automotive.uploadFailed'));
+    } finally {
       setIsUploading(false);
     }
   };

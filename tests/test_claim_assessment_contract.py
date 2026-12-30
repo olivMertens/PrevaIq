@@ -578,3 +578,40 @@ def test_database_assessment_uses_current_evidence_and_preserves_review(tmp_path
     assert result["liability"]["fault_percentage"] == 50
     assert result["fraud_indicators"][0]["description"] == "Invoice mismatch"
     assert result["adjuster_decision"]["notes"] == "Verify invoice"
+
+
+@pytest.mark.parametrize(
+    ("cached", "expected"),
+    [(True, "Incohérence de localisation des dégâts"), (False, "Damage-location inconsistency")],
+)
+def test_assessment_text_follows_the_cached_analysis_translation(tmp_path, cached, expected):
+    from app.storage import ApplicationMetadata
+
+    def outputs(indicator: str) -> dict:
+        return {"fraud_detection": {"red_flag_analysis": {"parsed": {"red_flags": [
+            {"category": "Damage", "indicator": indicator}
+        ]}}}}  # fmt: skip
+
+    claim = ApplicationMetadata("auto", "2026-01-01", None, "completed", [], "automotive_claims")
+    claim.llm_outputs = outputs("Damage-location inconsistency")
+    localized = {"llm_outputs": outputs("Incohérence de localisation des dégâts")}
+    application = FastAPI()
+    application.include_router(router)
+    repository = AsyncMock()
+    repository.get_claim_assessment.return_value = None
+    with (
+        patch("app.claims.api.load_settings") as settings,
+        patch("app.claims.api.load_application", return_value=claim),
+        patch("app.claims.api.ClaimsMediaRepository", return_value=repository),
+        patch(
+            "app.processing.cached_localized_analysis_payload",
+            return_value=localized if cached else None,
+        ) as translation,
+    ):
+        settings.return_value.app.storage_root = str(tmp_path)
+        client = TestClient(application)
+        result = client.get("/api/claims/auto/assessment?language=fr").json()
+        assert client.get("/api/claims/auto/assessment?language=xx").status_code == 400
+    assert result["fraud_indicators"][0]["description"] == expected
+    assert translation.call_args.args[2] == "fr"
+    assert claim.llm_outputs == outputs("Damage-location inconsistency")

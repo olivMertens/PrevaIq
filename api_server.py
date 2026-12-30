@@ -446,6 +446,15 @@ class DecisionRequest(BaseModel):
     risk_level: Optional[str] = None
 
 
+def _fraud_analysis_current(app_md: ApplicationMetadata) -> Optional[bool]:
+    """Whether the stored fraud analysis still describes the claim; None without one."""
+    if not app_md.fraud_analysis:
+        return None
+    from app.agents.fraud_evidence import current_fraud_analysis
+
+    return current_fraud_analysis(app_md) is not None
+
+
 def application_to_dict(app_md: ApplicationMetadata) -> dict:
     """Convert ApplicationMetadata to JSON-serializable dict."""
     jurisdiction = application_jurisdiction(app_md)
@@ -475,6 +484,8 @@ def application_to_dict(app_md: ApplicationMetadata) -> dict:
         "sentiment_analysis": app_md.sentiment_analysis,
         # Fraud analysis
         "fraud_analysis": app_md.fraud_analysis,
+        # False when files or extracted content changed since the fraud analysis ran
+        "fraud_analysis_current": _fraud_analysis_current(app_md),
         # Context labels (backend-driven badges/alerts)
         "context_labels": app_md.context_labels,
         # Context tasks (backend-driven action items)

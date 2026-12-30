@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+import json
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -104,6 +106,99 @@ def test_vision_answer_that_is_not_json_is_kept_as_text() -> None:
 
     assert analysis is None
     assert markdown == "# Analyse photo : a.jpg\n\nBumper dented"
+
+
+@pytest.mark.parametrize(
+    ("front", "face", "position", "location", "expected"),
+    [
+        # Niort: rear three-quarter view, hidden front at the right of the photo.
+        ("right", "rear", "visible_side_corner", "rear_left", "rear_right"),
+        ("left", "front", "visible_side_corner", "front_right", "front_left"),
+        ("left", "rear", "far_corner", "rear_left", "rear_right"),
+        ("toward_camera", "front", "photo_left", "front_left", "front_right"),
+        ("away_from_camera", "rear", "photo_left", "rear_right", "rear_left"),
+        ("right", "side", "unknown", "front_left", "front_right"),
+        ("left", "side", "unknown", "right_side", "left_side"),
+        ("right", "rear", "middle", "rear_left", "rear"),
+        # Contradictory facts (a corner next to a flank, but no flank): the zone is kept.
+        ("toward_camera", "front", "visible_side_corner", "front_right", "front_right"),
+    ],
+)
+def test_damage_side_is_derived_from_what_the_photo_shows(
+    front, face, position, location, expected
+) -> None:
+    assert photos.oriented_zone(front, face, position, location) == expected
+
+
+def test_vision_reading_takes_its_sides_from_the_image_facts() -> None:
+    """Measured on the Niort photo: CU and the vision model both read rear-right as rear_left."""
+    answer = {
+        "FrontInPhoto": "right",
+        "Viewpoint": "rear_left",
+        "DamageAreas": [
+            {
+                "face": "rear",
+                "facePosition": "visible_side_corner",
+                "location": "rear_left",
+                "parts": ["rear_bumper", "tail_light_left", "rear_quarter_left"],
+                "components": ["tail_light_left", "rear bumper"],
+            }
+        ],
+        "OtherVehicles": [
+            {
+                "subject": "silver 208",
+                "frontInPhoto": "left",
+                "damageFace": "front",
+                "damagePosition": "visible_side_corner",
+                "damageLocation": "front_right",
+            }
+        ],
+    }
+    settings = SimpleNamespace(openai=SimpleNamespace(model_name="m"), brand_name="PrevaIQ")
+    with patch.object(photos, "chat_completion", return_value={"content": json.dumps(answer)}):
+        _, analysis = photos.describe_with_vision_model(settings, b"jpeg", "scene.png", "fr")
+
+    fields = analysis["fields"]
+    assert fields["Viewpoint"] == "rear_right"
+    [area] = fields["DamageAreas"]
+    assert area["location"] == "rear_right"
+    assert area["parts"] == ["rear_bumper", "tail_light_right", "rear_quarter_right"]
+    assert area["components"] == ["tail_light_right", "rear bumper"]
+    summary = photos.damage_summary_text(analysis, include_others=True)
+    assert "autre véhicule : silver 208 — zone front_left" in summary
+
+
+def test_reading_without_image_facts_keeps_its_sides() -> None:
+    """Analyses stored before the image facts keep the sides the model gave."""
+    fields = {
+        "Viewpoint": "rear_left",
+        "DamageAreas": [{"location": "rear_left", "parts": ["tail_light_right"]}],
+        "OtherVehicles": [{"subject": "car", "damageLocation": "front_right"}],
+    }
+
+    assert photos.orient_fields(copy.deepcopy(fields)) == fields
+
+
+@pytest.mark.parametrize(
+    ("front", "flank", "viewpoint", "contradict"),
+    [
+        # Measured with Content Understanding: Niort (rear view, front at the right) and the
+        # Clio of degats-a.jpg each had one of the two facts wrong.
+        ("right", "photo_left", "rear_right", True),
+        ("left", "photo_right", "rear_left", True),
+        ("right", "photo_right", "rear_right", False),
+        ("left", "photo_right", "front_left", False),
+        ("right", "photo_right", "front_right", True),
+        ("left", "photo_right", "left_side", False),
+        ("right", "none", "rear_right", False),
+        ("toward_camera", "photo_left", "front", False),
+    ],
+)
+def test_front_and_flank_facts_that_disagree_are_detected(
+    front, flank, viewpoint, contradict
+) -> None:
+    fields = {"FrontInPhoto": front, "FlankInPhoto": flank, "Viewpoint": viewpoint}
+    assert photos.sides_contradict(fields) is contradict
 
 
 def test_vision_damage_types_given_as_text_are_split_and_ordered() -> None:

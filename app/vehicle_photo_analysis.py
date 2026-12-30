@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from .brands import DEFAULT_BRAND
 from .config import Settings
@@ -22,6 +22,7 @@ from .openai_client import chat_completion
 from .personas import (
     AUTOMOTIVE_CLAIMS_IMAGE_FIELD_SCHEMA as SCHEMA,
     AUTOMOTIVE_CLAIMS_IMAGE_SCHEMA_VERSION as SCHEMA_VERSION,
+    VEHICLE_PARTS,
 )
 
 ANALYZER_DESCRIPTION = "PrevaIQ vehicle damage photo analyzer"
@@ -321,11 +322,140 @@ def _normalize(definition: Dict[str, Any], value: Any) -> Any:
 
 
 def normalize_fields(raw: Dict[str, Any]) -> Dict[str, Any]:
-    """Coerce raw field values to the schema: known codes only, typed booleans, lists."""
+    """Coerce raw field values to the schema, then set the sides from the image facts."""
     raw = raw if isinstance(raw, dict) else {}
-    return {
-        name: _normalize(definition, raw.get(name)) for name, definition in SCHEMA["fields"].items()
-    }
+    fields = SCHEMA["fields"]
+    return orient_fields({name: _normalize(fields[name], raw.get(name)) for name in fields})
+
+
+# Straight-on views: facing the front, the photo's left is the vehicle's right; facing the
+# rear, it is the vehicle's left.
+_STRAIGHT_ON_SIDE = {
+    ("front", "photo_left"): "right",
+    ("front", "photo_right"): "left",
+    ("rear", "photo_left"): "left",
+    ("rear", "photo_right"): "right",
+}
+_MIRRORED_PART = {
+    part: twin
+    for part in VEHICLE_PARTS
+    for side, other in (("_left", "_right"), ("_right", "_left"))
+    if part.endswith(side) and (twin := part[: -len(side)] + other) in VEHICLE_PARTS
+}
+
+
+def _opposite(side: str) -> str:
+    return "right" if side == "left" else "left"
+
+
+def vehicle_side(front_in_photo: Any, face: Any, position: Any) -> Optional[str]:
+    """The vehicle's own side (left, right or middle) of a damage, None if the photo can't tell.
+
+    The flank visible in the photo is the one on the side the front points to: with the front
+    at the left of the photo, it is the left flank, whether the front or the rear faces the
+    camera. A corner of the front or rear face next to that flank is on the same side.
+    """
+    flank = front_in_photo if front_in_photo in ("left", "right") else None
+    if face == "side":
+        return flank
+    if face not in ("front", "rear"):
+        return None
+    if position == "middle":
+        return "middle"
+    if position == "visible_side_corner":
+        return flank
+    if position == "far_corner":
+        return _opposite(flank) if flank else None
+    return _STRAIGHT_ON_SIDE.get((face, position))
+
+
+def _end(location: Any) -> Optional[str]:
+    code = str(location or "")
+    if code.startswith(("front", "rear")):
+        return code.split("_")[0]
+    return "side" if code.endswith("_side") else None
+
+
+def _zone(face: Any, location: Any, side: str) -> Optional[str]:
+    end = face if face in ("front", "rear") else _end(location)
+    if side == "middle":
+        return end if end in ("front", "rear") else None
+    return f"{end}_{side}" if end in ("front", "rear") else f"{side}_side"
+
+
+def oriented_zone(front_in_photo: Any, face: Any, position: Any, location: Any) -> Any:
+    """The zone code of a damage with its side derived from the image facts, else ``location``."""
+    side = vehicle_side(front_in_photo, face, position)
+    return (_zone(face, location, side) if side else None) or location
+
+
+def oriented_viewpoint(front_in_photo: Any, viewpoint: Any) -> Any:
+    """The viewpoint code with its side derived from where the front is in the photo."""
+    end = _end(viewpoint)
+    if front_in_photo in ("left", "right") and end:
+        return f"{end}_{front_in_photo}" if end in ("front", "rear") else f"{front_in_photo}_side"
+    if (front_in_photo, end) in (("toward_camera", "front"), ("away_from_camera", "rear")):
+        return end
+    return viewpoint
+
+
+# Where the flank lies next to the visible end face, for each way the front can point: behind
+# the vehicle the flank recedes towards the front, facing it the flank trails away from it.
+_FLANK_OF_FRONT = {
+    ("rear", "left"): "photo_left",
+    ("rear", "right"): "photo_right",
+    ("front", "left"): "photo_right",
+    ("front", "right"): "photo_left",
+}
+
+
+def sides_contradict(fields: Dict[str, Any]) -> bool:
+    """True when FrontInPhoto and FlankInPhoto point the main vehicle opposite ways.
+
+    Content Understanding sometimes gets one of the two wrong on three-quarter views; the
+    contradiction is the sign that its sides cannot be trusted for this photo.
+    """
+    expected = _FLANK_OF_FRONT.get((_end(fields.get("Viewpoint")), fields.get("FrontInPhoto")))
+    flank = fields.get("FlankInPhoto")
+    return expected is not None and flank in ("photo_left", "photo_right") and flank != expected
+
+
+def sided_parts(codes: Any, zone: Any) -> list:
+    """Part codes moved to the zone's side; free-text names are kept as written."""
+    side = str(zone or "").replace("_side", "").rsplit("_", 1)[-1]
+    if side not in ("left", "right"):
+        return list(codes or [])
+    return [
+        _MIRRORED_PART[code] if code in _MIRRORED_PART and code.endswith(_opposite(side)) else code
+        for code in codes or []
+    ]
+
+
+def orient_fields(fields: Dict[str, Any]) -> Dict[str, Any]:
+    """Set Viewpoint, damage zones and part sides from the image facts the model reported.
+
+    Readings without those facts (analyses of an older schema) are returned unchanged.
+    """
+    front = fields.get("FrontInPhoto")
+    fields["Viewpoint"] = oriented_viewpoint(front, fields.get("Viewpoint"))
+    for area in fields.get("DamageAreas") or []:
+        if not isinstance(area, dict):
+            continue
+        facts = (front, area.get("face"), area.get("facePosition"))
+        if vehicle_side(*facts) is None:
+            continue
+        area["location"] = oriented_zone(*facts, area.get("location"))
+        area["parts"] = sided_parts(area.get("parts"), area["location"])
+        area["components"] = sided_parts(area.get("components"), area["location"])
+    for other in fields.get("OtherVehicles") or []:
+        if isinstance(other, dict):
+            other["damageLocation"] = oriented_zone(
+                other.get("frontInPhoto"),
+                other.get("damageFace"),
+                other.get("damagePosition"),
+                other.get("damageLocation"),
+            )
+    return fields
 
 
 def from_content_understanding(
@@ -374,9 +504,9 @@ def vision_prompt(brand: str, language: str) -> str:
     """System prompt of the vision fallback, derived from the analyzer schema."""
     return (
         f"Tu es un expert en sinistres automobiles pour {brand}. Analyse les dommages visibles "
-        "sur cette photo de véhicule. **CRUCIAL : les côtés gauche/droite se déterminent du "
-        "point de vue du conducteur assis dans le véhicule, PAS du point de vue du "
-        "photographe.** "
+        "sur cette photo de véhicule. **CRUCIAL : FrontInPhoto, face et facePosition (et "
+        "leurs équivalents dans OtherVehicles) décrivent l'image telle qu'elle apparaît, sans "
+        "conversion ; l'application en déduit les côtés gauche/droite du véhicule.** "
         f"{SCHEMA['description']}\n\n"
         "Return only a JSON object with exactly these keys:\n"
         + "\n".join(_schema_lines(SCHEMA["fields"]))
@@ -414,7 +544,8 @@ def describe_with_vision_model(
         ],
         max_tokens=10000,
         temperature=0.0,
-        # Measured on the demo photos: "low" sometimes mirrors left and right, "medium" did not.
+        # Left and right are derived from image facts (orient_fields). On the demo photos,
+        # "low" got those facts wrong in 2 of 21 fraud photo readings, "medium" in none of 14.
         # Medium reasoning once spent a 4,000-token budget without answering: same budget as
         # the fraud reasoning calls at this effort.
         reasoning_effort="medium",
@@ -438,12 +569,19 @@ def describe_with_vision_model(
     return render_markdown(analysis, filename), analysis
 
 
-def _other_vehicles(fields: Dict[str, Any]) -> list[str]:
-    return [
-        " — ".join(str(other[key]) for key in ("subject", "observations") if other.get(key))
-        for other in fields.get("OtherVehicles") or []
-        if isinstance(other, dict) and (other.get("subject") or other.get("observations"))
-    ]
+def _other_vehicles(fields: Dict[str, Any], zone_text: Callable[[str], str]) -> list[str]:
+    texts = []
+    for other in fields.get("OtherVehicles") or []:
+        if not isinstance(other, dict) or not (other.get("subject") or other.get("observations")):
+            continue
+        zone = other.get("damageLocation")
+        parts = [
+            str(other.get("subject") or ""),
+            zone_text(zone) if zone not in (None, "", "unknown", "none") else "",
+            str(other.get("observations") or ""),
+        ]
+        texts.append(" — ".join(part for part in parts if part))
+    return texts
 
 
 def damage_summary_text(analysis: Dict[str, Any], *, include_others: bool = False) -> str:
@@ -478,7 +616,10 @@ def damage_summary_text(analysis: Dict[str, Any], *, include_others: bool = Fals
     if not fields.get("DamageAreas"):
         parts.append("aucun dommage relevé")
     if include_others:
-        parts.extend(f"autre véhicule : {text}" for text in _other_vehicles(fields))
+        parts.extend(
+            f"autre véhicule : {text}"
+            for text in _other_vehicles(fields, lambda zone: f"zone {zone}")
+        )
     return " ; ".join(parts)
 
 
@@ -562,7 +703,7 @@ def render_markdown(analysis: Dict[str, Any], filename: str) -> str:
         lines.append(f"- {' · '.join(safety)}")
     if fields.get("AssessmentLimitations"):
         lines.append(item("limits", fields["AssessmentLimitations"]))
-    others = _other_vehicles(fields)
+    others = _other_vehicles(fields, lambda zone: vehicle_zone_label(zone, language))
     if others:
         lines += ["", f"## {labels['others']}", *(f"- {text}" for text in others)]
     if analysis.get("source") == "content-understanding":
